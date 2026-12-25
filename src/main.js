@@ -22,11 +22,13 @@ import { SegmentLayouts } from './layouts.js';
 import { FX_CFG } from './config.js';
 import { patchHeightFog, installHdri, installFx } from './fx.js';
 import { EdgeDressing } from './edges.js';
+import { installTouch } from './touch.js';
 
 const params = new URLSearchParams(window.location.search);
 const FRESH_SAVE = params.get('new') === '1';
 const FREE_DRIVE = params.get('drive') === '1';
 const AUTO_START = params.get('autostart') === '1';
+const LITE = params.get('lite') === '1';   // phones: set by index.html (?mobile=0 for the full look)
 const FIXED_DT = 1 / 60;
 
 // Screenshot harness (?cam=a|b|c|e|f|h|i): fixed camera, no HUD / story, seeded Math.random. See orchestration/QUALITY_GATES.md.
@@ -68,6 +70,7 @@ async function boot() {
   const shared = createShaderUniforms();
 
   const look = new LookSystem(renderer, scene, camera, shared);
+  if (LITE) look.setQuality(false);   // no GTAO / CAS, lower pixel ratio, tighter shadow box
   const fxReady = installFx(look);   // ?fx=1: N8AO + grain (src/fx.js)
   const physics = new PhysicsWorld();
   const audio = new AudioSystem();
@@ -378,6 +381,7 @@ async function boot() {
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
+  installTouch({ keys, player, isPlaying: () => welcomeEl.classList.contains('hidden') && !hud.phoneOpen && !hud.helpOpen });
 
   let pointerLockBlocked = false;
   const safePointerLock = () => {

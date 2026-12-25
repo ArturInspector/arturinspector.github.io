@@ -6,6 +6,16 @@
   <title>Бишкек · Проспект Чуй (Three.js)</title>
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="./styles.css" />
+  <script>
+    // Phones and tablets: lite look unless the URL already says otherwise (?mobile=0 keeps the full desktop look).
+    (() => {
+      const q = new URLSearchParams(location.search);
+      const coarse = matchMedia('(pointer: coarse)').matches;
+      if (q.get('mobile') === '0' || !(coarse || q.get('mobile') === '1')) return;
+      for (const [k, v] of [['lite', '1'], ['fx', '0'], ['pbr', '0'], ['peds', '120']]) if (!q.has(k)) q.set(k, v);
+      history.replaceState(null, '', location.pathname + '?' + q + location.hash);
+    })();
+  </script>
   <script type="importmap">
     {
       "imports": {

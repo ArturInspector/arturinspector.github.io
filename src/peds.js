@@ -44,7 +44,7 @@ const MODELS = [
   { id: 'Business_Female_01', sex: 'f', dir: 'rocketbox', tex: true, rb: true },
 ];
 
-const TOTAL = 340;
+const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 340;   // ?peds=N (phones: 120)
 const REAL_SHARE = Number(new URLSearchParams(location.search).get('real') ?? 1);
 const NEAR_MAX = 32;
 // V-12: the near tier is only Mint people; a low-poly Quaternius walker turns into one before it gets
