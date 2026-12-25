@@ -1,0 +1,22 @@
+{
+ "osm_id": 283552642,
+ "osm_type": "node",
+ "pos": [
+  11.8,
+  -32.2
+ ],
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Памятник «Айкөл Манас». Точка - OSM node 283552642. Конь смотрит на юг, к площади (сверено по трём фото). Колонна 11.3 м, фигура ~7 м.",
+ "model": "manas_monument_lod0.glb",
+ "lods": [
+  "manas_monument_lod0.glb",
+  "manas_monument_lod1.glb",
+  "manas_monument_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  220,
+  600
+ ]
+}

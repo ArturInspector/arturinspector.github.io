@@ -1,0 +1,42 @@
+{
+ "osm_id": 36823765,
+ "group": "city",
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Театр оперы и балета им. Малдыбаева (Абдрахманова 167). Портик из 8 колонн на запад, к Абдрахманова; розовая штукатурка, белые колонны и наличники, серая металлическая кровля. По фото Commons (refs.json).",
+ "model": "opera_ballet_lod0.glb",
+ "lods": [
+  "opera_ballet_lod0.glb",
+  "opera_ballet_lod1.glb",
+  "opera_ballet_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  180,
+  520
+ ],
+ "refs": [
+  "assets/refs_streetlevel/city/36823765/refs.json"
+ ],
+ "build": "blender -b -P scripts/blender/city/opera_ballet.py",
+ "stats": [
+  {
+   "file": "opera_ballet_lod0.glb",
+   "tris": 8682,
+   "materials": 5,
+   "bytes": 291096
+  },
+  {
+   "file": "opera_ballet_lod1.glb",
+   "tris": 1316,
+   "materials": 5,
+   "bytes": 120400
+  },
+  {
+   "file": "opera_ballet_lod2.glb",
+   "tris": 380,
+   "materials": 4,
+   "bytes": 8492
+  }
+ ]
+}

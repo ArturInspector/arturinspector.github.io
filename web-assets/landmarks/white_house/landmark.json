@@ -1,0 +1,17 @@
+{
+ "osm_id": 3532396,
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Белый дом (Жогорку Кенеш). 7 этажей, 29.5 м до конька кровли, 31 м над залом. Два внутренних двора = holes OSM. Карниз выступает на 1.6 м за контур, лестница - на 6 м к югу.",
+ "model": "white_house_lod0.glb",
+ "lods": [
+  "white_house_lod0.glb",
+  "white_house_lod1.glb",
+  "white_house_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  220,
+  600
+ ]
+}

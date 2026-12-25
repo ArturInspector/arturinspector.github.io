@@ -1,0 +1,45 @@
+{
+ "osm_id": 16779942,
+ "group": "city",
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Национальный музей изобразительных искусств им. Айтиева (Абдрахманова 196): входной блок с наклонными стенами в белом мраморе под плоской плитой, по бокам серые корпуса с ленточными окнами. По фото Commons.",
+ "model": "fine_arts_museum_lod0.glb",
+ "lods": [
+  "fine_arts_museum_lod0.glb",
+  "fine_arts_museum_lod1.glb",
+  "fine_arts_museum_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  180,
+  520
+ ],
+ "refs": [
+  "assets/refs_streetlevel/city/16779942/refs.json"
+ ],
+ "build": "blender -b -P scripts/blender/city/fine_arts_museum.py",
+ "stats": [
+  {
+   "file": "fine_arts_museum_lod0.glb",
+   "tris": 2340,
+   "materials": 4,
+   "bytes": 187216
+  },
+  {
+   "file": "fine_arts_museum_lod1.glb",
+   "tris": 212,
+   "materials": 4,
+   "bytes": 104256
+  },
+  {
+   "file": "fine_arts_museum_lod2.glb",
+   "tris": 98,
+   "materials": 4,
+   "bytes": 5484
+  }
+ ],
+ "hide_osm": [
+  2348664
+ ]
+}

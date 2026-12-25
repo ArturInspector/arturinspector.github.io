@@ -1,0 +1,42 @@
+{
+ "osm_id": 16779941,
+ "group": "city",
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Музей им. Айтиева, западный корпус (тот же фасад: серые ленты окон, белый карниз).",
+ "model": "fine_arts_museum_west_lod0.glb",
+ "lods": [
+  "fine_arts_museum_west_lod0.glb",
+  "fine_arts_museum_west_lod1.glb",
+  "fine_arts_museum_west_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  180,
+  520
+ ],
+ "refs": [
+  "assets/refs_streetlevel/city/16779942/refs.json"
+ ],
+ "build": "blender -b -P scripts/blender/city/fine_arts_museum.py",
+ "stats": [
+  {
+   "file": "fine_arts_museum_west_lod0.glb",
+   "tris": 1966,
+   "materials": 3,
+   "bytes": 178588
+  },
+  {
+   "file": "fine_arts_museum_west_lod1.glb",
+   "tris": 94,
+   "materials": 3,
+   "bytes": 101868
+  },
+  {
+   "file": "fine_arts_museum_west_lod2.glb",
+   "tris": 46,
+   "materials": 2,
+   "bytes": 2956
+  }
+ ]
+}

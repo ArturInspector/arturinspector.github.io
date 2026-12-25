@@ -1,0 +1,17 @@
+{
+ "osm_id": 36782029,
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "ЦУМ «Айчүрөк». Фасад на Чуй (юг) как в 2026: стекло, белая рама «ЦУМ», два LED (материал led_screen), вывеска «АЙЧҮРӨК» на крыше. Экран из chuy_block.json screens[0] совпадает с левым LED - его нужно убрать или наложить на led_screen.",
+ "model": "tsum_aichurek_lod0.glb",
+ "lods": [
+  "tsum_aichurek_lod0.glb",
+  "tsum_aichurek_lod1.glb",
+  "tsum_aichurek_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  220,
+  600
+ ]
+}

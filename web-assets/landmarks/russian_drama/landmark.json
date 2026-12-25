@@ -1,0 +1,45 @@
+{
+ "osm_id": 52168657,
+ "group": "city",
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Русский драмтеатр им. Айтматова (Тыныстанова 122, Дубовый парк) после ремонта 2024: низкий фойе со стеклянной лентой в белой раме, ступени, за ним бетонная коробка сцены с россыпью квадратных проёмов. По фото Commons (refs.json).",
+ "model": "russian_drama_lod0.glb",
+ "lods": [
+  "russian_drama_lod0.glb",
+  "russian_drama_lod1.glb",
+  "russian_drama_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  180,
+  520
+ ],
+ "refs": [
+  "assets/refs_streetlevel/city/52168657/refs.json"
+ ],
+ "build": "blender -b -P scripts/blender/city/russian_drama.py",
+ "stats": [
+  {
+   "file": "russian_drama_lod0.glb",
+   "tris": 1843,
+   "materials": 4,
+   "bytes": 193336
+  },
+  {
+   "file": "russian_drama_lod1.glb",
+   "tris": 1191,
+   "materials": 4,
+   "bytes": 124884
+  },
+  {
+   "file": "russian_drama_lod2.glb",
+   "tris": 197,
+   "materials": 4,
+   "bytes": 6472
+  }
+ ],
+ "hide_osm": [
+  1485575482
+ ]
+}

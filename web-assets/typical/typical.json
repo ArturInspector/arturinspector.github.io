@@ -1,0 +1,74 @@
+{
+ "khrushchevka_5f": {
+  "lod0": {
+   "file": "khrushchevka_5f_lod0.glb",
+   "tris": 14997,
+   "bytes": 566524
+  },
+  "size_m": [
+   35.66,
+   16.2,
+   13.12
+  ],
+  "lod1": {
+   "file": "khrushchevka_5f_lod1.glb",
+   "tris": 4499,
+   "bytes": 201524
+  },
+  "lod2": {
+   "file": "khrushchevka_5f_lod2.glb",
+   "tris": 10,
+   "bytes": 52848
+  },
+  "floors": 5,
+  "source": "godot/assets/ready/bishkek_full_khrushchevka_5f (lod0), repacked for the web"
+ },
+ "panel_105_9f": {
+  "lod0": {
+   "file": "panel_105_9f_lod0.glb",
+   "tris": 14989,
+   "bytes": 658604
+  },
+  "size_m": [
+   37.46,
+   28.5,
+   19.99
+  ],
+  "lod1": {
+   "file": "panel_105_9f_lod1.glb",
+   "tris": 4496,
+   "bytes": 220896
+  },
+  "lod2": {
+   "file": "panel_105_9f_lod2.glb",
+   "tris": 10,
+   "bytes": 55992
+  },
+  "floors": 9,
+  "source": "godot/assets/ready/bishkek_full_panel_105_9f (lod0), repacked for the web"
+ },
+ "stalinka_4f": {
+  "lod0": {
+   "file": "stalinka_4f_lod0.glb",
+   "tris": 14998,
+   "bytes": 685308
+  },
+  "size_m": [
+   27.16,
+   16.5,
+   14.94
+  ],
+  "lod1": {
+   "file": "stalinka_4f_lod1.glb",
+   "tris": 4499,
+   "bytes": 231148
+  },
+  "lod2": {
+   "file": "stalinka_4f_lod2.glb",
+   "tris": 10,
+   "bytes": 54312
+  },
+  "floors": 4,
+  "source": "godot/assets/ready/bishkek_full_stalinka_4f (lod0), repacked for the web"
+ }
+}

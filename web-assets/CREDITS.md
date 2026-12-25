@@ -1,0 +1,78 @@
+# Open Asset Credits (`web-three/assets/`)
+
+- **Microsoft Rocketbox** (`characters/rocketbox/`) — MIT License (`github.com/microsoft/Microsoft-Rocketbox`).
+- **Three.js Ferrari 458** (`cars_exotic/ferrari_458.glb`) — MIT License (`github.com/mrdoob/three.js`).
+- **Collect Cars** (`cars_exotic/hypercar.glb`, `endurance.glb`, `rally_raid.glb`) — open repository (`github.com/drcollect/collect-cars`).
+- **Mint.gg Vehicles** (`cars_extra/`) — CC0 1.0 Public Domain (`mint.gg`).
+- **Poly Haven Street Props** (`props_ph/`) — CC0 1.0 Public Domain (`polyhaven.com`).
+- **AmbientCG Paving Textures** (`textures/paving/`) — CC0 1.0 Public Domain (`ambientcg.com`).
+- **Oculus Audio Pack 1** (`audio_extra/amb_*.ogg`, `flag_flap.ogg`, `eng_sport_*.ogg`, `car_*.ogg`) — CC BY 4.0 (`github.com/facebookincubator/Meta-open-sound`).
+- **OpenGameArt Engine/Motor SFX** (`audio_extra/eng_race_*.ogg`, `eng_scooter.ogg`, `horn_alt.mp3`) — CC0 (`opengameart.org`).
+
+## City buildings (`landmarks/<name>/` with `"group": "city"`, `typical/`)
+
+Models are built procedurally in Blender by `scripts/blender/city/*.py` (own work, same licence as the
+repo). Reference photos were only looked at, never shipped or used as textures; their authors and
+licences are in `assets/refs_streetlevel/city/<osm_id>/refs.json` (Wikimedia Commons, CC0 / CC BY / CC BY-SA).
+
+- **ambientCG** — CC0 1.0 (`ambientcg.com`): Marble012, Travertine009 (fetched by
+  `scripts/blender/city/make_city_tex.py`), PaintedPlaster017, Concrete034 (already in
+  `godot/assets/chuy/tex/acg`); downscaled to 512 px and embedded in the glb files.
+- **Typical houses** (`typical/khrushchevka_5f`, `panel_105_9f`, `stalinka_4f`) — the project's own ready
+  models `godot/assets/ready/bishkek_full_*`, repacked for the web by `scripts/blender/city/pack_typical.py`.
+- `opera_ballet` — refs: Commons «Kyrgyz Opera and Ballet Theatre, Bishkek.jpg» (CC BY-SA 4.0),
+  «Bishkek P9170487 11» (t_y_l, CC BY-SA 2.0), «Bishkek, Kyrgyzstan (42851645590)» (Ninara, CC BY 2.0), «Бишкек, театр Малдыбаева сверху» (CC BY-SA 4.0).
+- `agroprom_ala_too` — refs: Commons «Agroprom building, Ala Too Square, Bishkek, Kyrgyzstan.jpg» (Vilya Shoni, CC BY 4.0),
+  «General views of Bishkek, Kyrgyz Republic (30822785691)» (ITU Pictures, CC BY 2.0).
+- `russian_drama` — refs: Commons «Gnrtd fasad 2024 09» (CC BY-SA 4.0) and the CC0 series of 23.04.2025.
+- `fine_arts_museum`, `fine_arts_museum_west` — refs: Commons category «National Museum of Fine Arts Gapar Aitiev» (CC BY-SA 4.0).
+- `krsu_main` — ref: Commons «Kyrgyz-Russian Slavic University.jpg».
+- `chuy98_corner` — ref: Commons «Бишкек, Чуй-Абдрахманова сферопанорама.jpg» (CC BY-SA 4.0), drone sphere panorama.
+- `abdr175_corner`, `abdr175a_brick` — ref: the same Commons sphere panorama of Chuy / Abdrakhmanova (CC BY-SA 4.0).
+
+## materials/ (PBR surface sets, src/pbr.js) and hdri/ (src/fx.js), downloaded 2026-12-25
+
+Packed to 1K WebP (albedo, OpenGL normal, ORM) by `web-three/tools/pack_materials.py`; HDRIs unchanged (1K .hdr,
+used only for image-based light and reflections; 2K would be 6 MB per file and PMREM samples them at 256 px anyway).
+
+| Path | Asset | Author | Licence | Source |
+|---|---|---|---|---|
+| materials/asphalt_cracked | Asphalt026C | ambientCG (Lennart Demes) | CC0 1.0 | https://ambientcg.com/view?id=Asphalt026C |
+| materials/grass_lawn | Grass004 | ambientCG (Lennart Demes) | CC0 1.0 | https://ambientcg.com/view?id=Grass004 |
+| materials/curb_concrete | Concrete034 (repack of `godot/assets/chuy/tex/acg`) | ambientCG (Lennart Demes) | CC0 1.0 | https://ambientcg.com/view?id=Concrete034 |
+| materials/plaster_painted | Painted Plaster Wall | Amal Kumar / Poly Haven | CC0 1.0 | https://polyhaven.com/a/painted_plaster_wall |
+| materials/brick_red | Red Brick | Rob Tuytel / Poly Haven | CC0 1.0 | https://polyhaven.com/a/red_brick |
+| materials/concrete_panel | Concrete Wall 008 | Dario Barresi, Charlotte Baglioni / Poly Haven | CC0 1.0 | https://polyhaven.com/a/concrete_wall_008 |
+| materials/granite_tile | Granite Tile | Charlotte Baglioni / Poly Haven | CC0 1.0 | https://polyhaven.com/a/granite_tile |
+| hdri/urban_street_01_1k.hdr | Urban Street 01 | Andreas Mischok / Poly Haven | CC0 1.0 | https://polyhaven.com/a/urban_street_01 |
+| hdri/highway_bridge_sunset_1k.hdr | Highway Bridge Sunset | Dario Barresi, Jenelle van Heerden / Poly Haven | CC0 1.0 | https://polyhaven.com/a/highway_bridge_sunset |
+
+## vendor/ (code)
+
+| Path | Package | Author | Licence | Source |
+|---|---|---|---|---|
+| ../vendor/n8ao/N8AO.js, LICENSE, package.json | n8ao 1.10.1 (dist, unchanged) | N8python | CC0 1.0 | https://www.npmjs.com/package/n8ao, https://github.com/N8python/n8ao |
+| ../vendor/n8ao/postprocessing-shim.js | stub `Pass` so N8AO.js loads without pmndrs/postprocessing | this project | — | — |
+Downloaded 2026-12-24 as glb, unchanged; clothes are recoloured at runtime.
+| characters/peds_real/asian_man.glb | Realistic asian man (rigged on Quaternius Man by scripts/blender/rig_mint_ped.py) | Mint.gg | CC0 1.0 | https://www.mint.gg (Realistic Humans, free static) |
+| characters/peds_real/young_asian_woman.glb | Realistic young asian woman (rigged on Quaternius Man by scripts/blender/rig_mint_ped.py) | Mint.gg | CC0 1.0 | https://www.mint.gg (Realistic Humans, free static) |
+| characters/peds_real/grandmother_character.glb | Realistic grandmother character (rigged on Quaternius Man by scripts/blender/rig_mint_ped.py) | Mint.gg | CC0 1.0 | https://www.mint.gg (Realistic Humans, free static) |
+| characters/peds_real/grandfather_character.glb | Realistic grandfather character (rigged on Quaternius Man by scripts/blender/rig_mint_ped.py) | Mint.gg | CC0 1.0 | https://www.mint.gg (Realistic Humans, free static) |
+| characters/peds_real/middle_aged_woman.glb | Realistic middle aged woman (rigged on Quaternius Man by scripts/blender/rig_mint_ped.py) | Mint.gg | CC0 1.0 | https://www.mint.gg (Realistic Humans, free static) |
+| characters/peds_real/young_man_in_hoodie.glb | Realistic young man in hoodie (rigged on Quaternius Man by scripts/blender/rig_mint_ped.py) | Mint.gg | CC0 1.0 | https://www.mint.gg (Realistic Humans, free static) |
+| characters/peds_real/young_woman_in_hoodie.glb | Realistic young woman in hoodie (rigged on Quaternius Man by scripts/blender/rig_mint_ped.py) | Mint.gg | CC0 1.0 | https://www.mint.gg (Realistic Humans, free static) |
+| characters/peds_real/man.glb | Realistic man (rigged on Quaternius Man by scripts/blender/rig_mint_ped.py) | Mint.gg | CC0 1.0 | https://www.mint.gg (Realistic Humans, free static) |
+| characters/peds_real/woman.glb | Realistic woman (rigged on Quaternius Man by scripts/blender/rig_mint_ped.py) | Mint.gg | CC0 1.0 | https://www.mint.gg (Realistic Humans, free static) |
+| characters/peds_real/bearded_man.glb | Realistic bearded man (rigged on Quaternius Man by scripts/blender/rig_mint_ped.py) | Mint.gg | CC0 1.0 | https://www.mint.gg (Realistic Humans, free static) |
+| characters/peds_real/old_man.glb | Realistic old man (rigged on Quaternius Man by scripts/blender/rig_mint_ped.py) | Mint.gg | CC0 1.0 | https://www.mint.gg (Realistic Humans, free static) |
+| characters/peds_real/teenager.glb | Realistic teenager (rigged on Quaternius Man by scripts/blender/rig_mint_ped.py) | Mint.gg | CC0 1.0 | https://www.mint.gg (Realistic Humans, free static) |
+
+## landmarks (герои площади Ала-Тоо и центра, S5)
+
+| Папка | Что | Происхождение | Лицензия |
+|---|---|---|---|
+| landmarks/history_museum, white_house, tsum_aichurek, state_flagpole, manas_monument | музей, Белый дом, ЦУМ, флагшток, памятник Манасу | своя работа: `scripts/blender/landmarks/build_ala_too.py`, текстуры `scripts/landmarks/make_ala_too_textures.py` (процедурные). Контуры и точки — OpenStreetMap | модели — проекта; данные OSM © участники OpenStreetMap, ODbL |
+| landmarks/philharmonic, circus, victory_memorial, bakai_statue, kanykei_statue, manas_philharmonic | готовые герои | только landmark.json со ссылкой `ready` на `godot/assets/ready/bishkek_hero_*` и `bishkek_manas_equestrian_hero` (внутренний конвейер image-to-3D проекта), glb не копировались | как у исходных ассетов проекта |
+| landmarks/edges | расстановка готовых пропов по краям | `scripts/landmarks/build_edge_placements.py` по точкам и дорожкам OSM; модели — `godot/assets/ready` по ссылке | данные OSM © участники OpenStreetMap, ODbL |
+
+Фото, по которым сверялись формы (Wikimedia Commons, CC BY-SA 4.0, и `assets/refs*`), в ассеты не входят: ни одного пикселя.

@@ -1,0 +1,15 @@
+{
+ "osm_id": 36825046,
+ "fit": true,
+ "yaw_deg": 0,
+ "note": "Филармония им. Токтогула. Готовая модель из godot/assets/ready/bishkek_hero_philharmonic, без изменений. Контура нет в chuy_block.json: здание на x≈-1307, z≈-211 (за контекстным кольцом). Фасад на +Z (юг, к Чуй).",
+ "model": "bishkek_hero_philharmonic_lod0.glb",
+ "lods": [
+  "bishkek_hero_philharmonic_lod0.glb",
+  "bishkek_hero_philharmonic_lod1.glb",
+  "bishkek_hero_philharmonic_lod2.glb"
+ ],
+ "collision": "bishkek_hero_philharmonic_col.glb",
+ "source": "godot/assets/ready (как есть, по ссылке)",
+ "ready": "bishkek_hero_philharmonic"
+}

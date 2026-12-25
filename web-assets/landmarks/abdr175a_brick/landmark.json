@@ -1,0 +1,42 @@
+{
+ "osm_id": 52118682,
+ "group": "city",
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Абдрахманова 175А: коричневый кирпичный дом, четыре ряда окон, серая двускатная кровля, два больших экрана на каркасе к Чуй (без картинки). По дрон-сферопанораме Commons Чуй-Абдрахманова.",
+ "model": "abdr175a_brick_lod0.glb",
+ "lods": [
+  "abdr175a_brick_lod0.glb",
+  "abdr175a_brick_lod1.glb",
+  "abdr175a_brick_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  180,
+  520
+ ],
+ "refs": [
+  "assets/refs_streetlevel/city/_pano_chuy_abdr/pano.json"
+ ],
+ "build": "blender -b -P scripts/blender/city/abdr175.py",
+ "stats": [
+  {
+   "file": "abdr175a_brick_lod0.glb",
+   "tris": 5766,
+   "materials": 5,
+   "bytes": 169384
+  },
+  {
+   "file": "abdr175a_brick_lod1.glb",
+   "tris": 390,
+   "materials": 5,
+   "bytes": 31728
+  },
+  {
+   "file": "abdr175a_brick_lod2.glb",
+   "tris": 46,
+   "materials": 3,
+   "bytes": 3880
+  }
+ ]
+}

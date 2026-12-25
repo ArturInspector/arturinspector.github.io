@@ -1,0 +1,15 @@
+{
+ "osm_id": 341258329,
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Мемориал Победы (три арки-юрта, вечный огонь). Готовая модель bishkek_hero_victory_arch без изменений, 44 x 44 x 27 м. Контур в ctx_buildings (29 x 18 м - только постамент), поэтому fit=false.",
+ "model": "bishkek_hero_victory_arch_lod0.glb",
+ "lods": [
+  "bishkek_hero_victory_arch_lod0.glb",
+  "bishkek_hero_victory_arch_lod1.glb",
+  "bishkek_hero_victory_arch_lod2.glb"
+ ],
+ "collision": "bishkek_hero_victory_arch_col.glb",
+ "source": "godot/assets/ready (как есть, по ссылке)",
+ "ready": "bishkek_hero_victory_arch"
+}

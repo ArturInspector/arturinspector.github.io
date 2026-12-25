@@ -1,0 +1,45 @@
+{
+ "osm_id": 52459713,
+ "group": "city",
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Угловая сталинка Чуй 98 / Абдрахманова 182: Г-образная, три этажа, кремовая штукатурка, белые тяги, красная кровля, щипец с окулусом и эркером на Чуй, магазины по первому этажу. По дрон-сферопанораме Commons «Бишкек, Чуй-Абдрахманова сферопанорама.jpg».",
+ "model": "chuy98_corner_lod0.glb",
+ "lods": [
+  "chuy98_corner_lod0.glb",
+  "chuy98_corner_lod1.glb",
+  "chuy98_corner_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  180,
+  520
+ ],
+ "refs": [
+  "assets/refs_streetlevel/city/_pano_chuy_abdr/pano.json"
+ ],
+ "build": "blender -b -P scripts/blender/city/chuy98_corner.py",
+ "stats": [
+  {
+   "file": "chuy98_corner_lod0.glb",
+   "tris": 7626,
+   "materials": 5,
+   "bytes": 181528
+  },
+  {
+   "file": "chuy98_corner_lod1.glb",
+   "tris": 593,
+   "materials": 5,
+   "bytes": 33528
+  },
+  {
+   "file": "chuy98_corner_lod2.glb",
+   "tris": 34,
+   "materials": 2,
+   "bytes": 2820
+  }
+ ],
+ "hide_osm": [
+  110002829
+ ]
+}

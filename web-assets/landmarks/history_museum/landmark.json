@@ -1,0 +1,17 @@
+{
+ "osm_id": 36823758,
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Государственный исторический музей, Ала-Тоо. Высота 24 м + надстройка 3 м (OSM: 40.5 м - неверно). Фасад на юг, к площади. Ступени выходят на 3.6 м за контур OSM.",
+ "model": "history_museum_lod0.glb",
+ "lods": [
+  "history_museum_lod0.glb",
+  "history_museum_lod1.glb",
+  "history_museum_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  220,
+  600
+ ]
+}

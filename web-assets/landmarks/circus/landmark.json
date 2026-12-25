@@ -1,0 +1,15 @@
+{
+ "osm_id": 76447982,
+ "fit": true,
+ "yaw_deg": 0,
+ "note": "Цирк. Готовая модель bishkek_hero_circus без изменений. Контур в ctx_buildings (71 x 71 м, x≈863, z≈-556). fit растянет модель 47.5 м в 1.5 раза: высота станет ~36 м - сверить по фото.",
+ "model": "bishkek_hero_circus_lod0.glb",
+ "lods": [
+  "bishkek_hero_circus_lod0.glb",
+  "bishkek_hero_circus_lod1.glb",
+  "bishkek_hero_circus_lod2.glb"
+ ],
+ "collision": "bishkek_hero_circus_col.glb",
+ "source": "godot/assets/ready (как есть, по ссылке)",
+ "ready": "bishkek_hero_circus"
+}

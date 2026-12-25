@@ -1,0 +1,22 @@
+{
+ "osm_id": 283552641,
+ "osm_type": "node",
+ "pos": [
+  -30.4,
+  -20.1
+ ],
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Государственный флагшток. Точка - OSM node 283552641 (не здание: ChuyBuilder/builder.js ставят флаг у музея, на 90 м севернее). Флаг - материал flag_cloth (можно заменить анимированным шейдером).",
+ "model": "state_flagpole_lod0.glb",
+ "lods": [
+  "state_flagpole_lod0.glb",
+  "state_flagpole_lod1.glb",
+  "state_flagpole_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  220,
+  600
+ ]
+}

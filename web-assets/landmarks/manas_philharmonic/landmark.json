@@ -1,0 +1,16 @@
+{
+ "osm_id": null,
+ "near": "philharmonic",
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Манас с драконом перед филармонией (1981). Готовая модель bishkek_manas_equestrian_hero без изменений, только фигура 6.3 x 3.7 x 6.8 м: нужна колонна (~15 м) и точка из OSM.",
+ "model": "bishkek_manas_equestrian_hero_lod0.glb",
+ "lods": [
+  "bishkek_manas_equestrian_hero_lod0.glb",
+  "bishkek_manas_equestrian_hero_lod1.glb",
+  "bishkek_manas_equestrian_hero_lod2.glb"
+ ],
+ "collision": "bishkek_manas_equestrian_hero_col.glb",
+ "source": "godot/assets/ready (как есть, по ссылке)",
+ "ready": "bishkek_manas_equestrian_hero"
+}

@@ -1,0 +1,42 @@
+{
+ "osm_id": 1307671,
+ "group": "city",
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "КРСУ, главный корпус (Киевская 44): высокий навес на квадратных пилонах с синим потолком, стеклянный холл с аркой, по бокам три этажа травертина с лентами окон. По фото Commons «Kyrgyz-Russian Slavic University.jpg».",
+ "model": "krsu_main_lod0.glb",
+ "lods": [
+  "krsu_main_lod0.glb",
+  "krsu_main_lod1.glb",
+  "krsu_main_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  180,
+  520
+ ],
+ "refs": [
+  "assets/refs_streetlevel/city/1307671/refs.json"
+ ],
+ "build": "blender -b -P scripts/blender/city/krsu_main.py",
+ "stats": [
+  {
+   "file": "krsu_main_lod0.glb",
+   "tris": 1626,
+   "materials": 5,
+   "bytes": 174864
+  },
+  {
+   "file": "krsu_main_lod1.glb",
+   "tris": 305,
+   "materials": 5,
+   "bytes": 160276
+  },
+  {
+   "file": "krsu_main_lod2.glb",
+   "tris": 192,
+   "materials": 4,
+   "bytes": 6508
+  }
+ ]
+}

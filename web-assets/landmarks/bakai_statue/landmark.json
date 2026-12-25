@@ -1,0 +1,16 @@
+{
+ "osm_id": null,
+ "near": "philharmonic",
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Бакай, ансамбль у филармонии (по бокам от Манаса). Готовая модель bishkek_hero_bakai_statue без изменений, 4.2 м. Точки в OSM не нашёл.",
+ "model": "bishkek_hero_bakai_statue_lod0.glb",
+ "lods": [
+  "bishkek_hero_bakai_statue_lod0.glb",
+  "bishkek_hero_bakai_statue_lod1.glb",
+  "bishkek_hero_bakai_statue_lod2.glb"
+ ],
+ "collision": "bishkek_hero_bakai_statue_col.glb",
+ "source": "godot/assets/ready (как есть, по ссылке)",
+ "ready": "bishkek_hero_bakai_statue"
+}

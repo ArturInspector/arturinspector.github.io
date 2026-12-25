@@ -1,0 +1,42 @@
+{
+ "osm_id": 52118685,
+ "group": "city",
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "Абдрахманова 175, угол Чуй (СВ): белая четырёхэтажная сталинка, светло-серая вальмовая кровля, пилястры, магазины с вывеской по первому этажу. По дрон-сферопанораме Commons Чуй-Абдрахманова.",
+ "model": "abdr175_corner_lod0.glb",
+ "lods": [
+  "abdr175_corner_lod0.glb",
+  "abdr175_corner_lod1.glb",
+  "abdr175_corner_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  180,
+  520
+ ],
+ "refs": [
+  "assets/refs_streetlevel/city/_pano_chuy_abdr/pano.json"
+ ],
+ "build": "blender -b -P scripts/blender/city/abdr175.py",
+ "stats": [
+  {
+   "file": "abdr175_corner_lod0.glb",
+   "tris": 4724,
+   "materials": 5,
+   "bytes": 161092
+  },
+  {
+   "file": "abdr175_corner_lod1.glb",
+   "tris": 356,
+   "materials": 5,
+   "bytes": 31060
+  },
+  {
+   "file": "abdr175_corner_lod2.glb",
+   "tris": 64,
+   "materials": 3,
+   "bytes": 3808
+  }
+ ]
+}

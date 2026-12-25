@@ -1,0 +1,43 @@
+{
+ "osm_id": 50668500,
+ "group": "city",
+ "fit": false,
+ "yaw_deg": 0,
+ "note": "«Агропром» на восточной стороне площади Ала-Тоо (Пушкина 78): белый мрамор, две 6-этажные башни по краям, низкая середина с порталом из 5 арок, экран и золотой купол на барабане. По фото Commons (chuy_erkindik_alatoo/cm_159625216, cm_62017815; ala_too_square/cm_133853527).",
+ "model": "agroprom_ala_too_lod0.glb",
+ "lods": [
+  "agroprom_ala_too_lod0.glb",
+  "agroprom_ala_too_lod1.glb",
+  "agroprom_ala_too_lod2.glb"
+ ],
+ "lod_dist_m": [
+  0,
+  180,
+  520
+ ],
+ "refs": [
+  "Commons: File:Agroprom_building,_Ala_Too_Square,_Bishkek,_Kyrgyzstan.jpg (Vilya Shoni, CC BY 4.0)",
+  "Commons: File:General_views_of_Bishkek,_Kyrgyz_Republic_(30822785691).jpg (ITU Pictures, CC BY 2.0)"
+ ],
+ "build": "blender -b -P scripts/blender/city/agroprom_ala_too.py",
+ "stats": [
+  {
+   "file": "agroprom_ala_too_lod0.glb",
+   "tris": 9752,
+   "materials": 5,
+   "bytes": 153524
+  },
+  {
+   "file": "agroprom_ala_too_lod1.glb",
+   "tris": 1749,
+   "materials": 5,
+   "bytes": 85232
+  },
+  {
+   "file": "agroprom_ala_too_lod2.glb",
+   "tris": 328,
+   "materials": 4,
+   "bytes": 8544
+  }
+ ]
+}
