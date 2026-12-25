@@ -1,0 +1,280 @@
+{
+ "version": 1,
+ "about": "S5: edges dressed from godot/assets/ready only; models are served at /assets/ready/. Model front is +z; yaw_deg is three.js rotation.y; y = SIDEWALK_Y (0.15) or ground.",
+ "zones_xz": {
+  "west": [
+   -460.0,
+   -150.0,
+   -215.0,
+   300.0
+  ],
+  "east": [
+   780.0,
+   1006.0,
+   -206.0,
+   294.0
+  ]
+ },
+ "models": {
+  "shoro": "/assets/ready/bishkek_shoro_stand_hq/bishkek_shoro_stand_hq_lod2.glb",
+  "coffee": "/assets/ready/bishkek_w3_coffee_cart/bishkek_w3_coffee_cart_lod2.glb",
+  "kiosk": "/assets/ready/bishkek_local_kiosk_mbank_o/bishkek_local_kiosk_mbank_o_lod2.glb",
+  "samsa": "/assets/ready/bishkek_samsa_kiosk_hq/bishkek_samsa_kiosk_hq_lod2.glb",
+  "shawarma": "/assets/ready/bishkek_w3_shawarma_kiosk/bishkek_w3_shawarma_kiosk_lod2.glb",
+  "fruit": "/assets/ready/bishkek_local_fruit_stall/bishkek_local_fruit_stall_lod2.glb",
+  "atm": "/assets/ready/bishkek_w3_mbank_atm/bishkek_w3_mbank_atm_lod2.glb",
+  "scooter": "/assets/ready/bishkek_w3_delivery_scooter/bishkek_w3_delivery_scooter_lod2.glb",
+  "booth": "/assets/ready/bishkek_w3_guard_booth/bishkek_w3_guard_booth_lod2.glb",
+  "planter": "/assets/ready/bishkek_w3_flower_planter/bishkek_w3_flower_planter_lod2.glb"
+ },
+ "items": [
+  {
+   "m": "scooter",
+   "x": -294.29,
+   "z": 157.93,
+   "yaw_deg": 88.3,
+   "zone": "west",
+   "why": "OSM POI «NY Pizza» (cafe)"
+  },
+  {
+   "m": "samsa",
+   "x": 931.85,
+   "z": -23.53,
+   "yaw_deg": 88.1,
+   "zone": "east",
+   "why": "OSM POI «САМБОС» (fast_food)"
+  },
+  {
+   "m": "kiosk",
+   "x": 890.06,
+   "z": 57.53,
+   "yaw_deg": -2.4,
+   "zone": "east",
+   "why": "OSM POI «O!Store» (mobile_phone)"
+  },
+  {
+   "m": "scooter",
+   "x": 886.75,
+   "z": 113.53,
+   "yaw_deg": 267.8,
+   "zone": "east",
+   "why": "OSM POI «KFC» (fast_food)"
+  },
+  {
+   "m": "fruit",
+   "x": 928.13,
+   "z": 154.16,
+   "yaw_deg": 86.7,
+   "zone": "east",
+   "why": "OSM POI «Alma» (supermarket)"
+  },
+  {
+   "m": "coffee",
+   "x": 926.65,
+   "z": 173.7,
+   "yaw_deg": 86.7,
+   "zone": "east",
+   "why": "OSM POI «Coffee Like» (fast_food)"
+  },
+  {
+   "m": "shoro",
+   "x": 969.24,
+   "z": 82.56,
+   "yaw_deg": -34.6,
+   "zone": "east",
+   "why": "OSM POI «Шоро» (beverages), отдельно на тротуаре"
+  },
+  {
+   "m": "shoro",
+   "x": 922.12,
+   "z": 76.01,
+   "yaw_deg": -19.7,
+   "zone": "east",
+   "why": "OSM POI «Шоро» (beverages), отдельно на тротуаре"
+  },
+  {
+   "m": "kiosk",
+   "x": 859.42,
+   "z": 111.21,
+   "yaw_deg": 177.8,
+   "zone": "east",
+   "why": "OSM POI «O!Store» (mobile_phone)"
+  },
+  {
+   "m": "kiosk",
+   "x": 910.2,
+   "z": 113.18,
+   "yaw_deg": 177.8,
+   "zone": "east",
+   "why": "OSM POI «O!Store» (mobile_phone)"
+  },
+  {
+   "m": "kiosk",
+   "x": 921.12,
+   "z": 4.9,
+   "yaw_deg": 87.6,
+   "zone": "east",
+   "why": "OSM POI «O!Store» (mobile_phone)"
+  },
+  {
+   "m": "scooter",
+   "x": 872.91,
+   "z": 218.1,
+   "yaw_deg": 86.7,
+   "zone": "east",
+   "why": "OSM POI «Империя пиццы» (cafe)"
+  },
+  {
+   "m": "fruit",
+   "x": 933.2,
+   "z": -79.14,
+   "yaw_deg": 88.1,
+   "zone": "east",
+   "why": "OSM POI «Globus» (supermarket)"
+  },
+  {
+   "m": "scooter",
+   "x": 855.91,
+   "z": -38.91,
+   "yaw_deg": -1.9000000000000057,
+   "zone": "east",
+   "why": "OSM POI «Domino» (fast_food)"
+  },
+  {
+   "m": "coffee",
+   "x": -367.25,
+   "z": 106.69,
+   "yaw_deg": 87.7,
+   "zone": "west",
+   "why": "OSM POI «Naboo coffee» (cafe)"
+  },
+  {
+   "m": "coffee",
+   "x": -367.45,
+   "z": 111.73,
+   "yaw_deg": 87.7,
+   "zone": "west",
+   "why": "OSM POI «Просто кофейня» (cafe)"
+  },
+  {
+   "m": "booth",
+   "x": 855.12,
+   "z": 61.27,
+   "yaw_deg": 2.5,
+   "zone": "east",
+   "why": "OSM POI «Кайтару посту» (police), отдельно на тротуаре"
+  },
+  {
+   "m": "atm",
+   "x": 934.62,
+   "z": 11.6,
+   "yaw_deg": 74.2,
+   "zone": "east",
+   "why": "OSM POI «DemirBank» (atm), отдельно на тротуаре"
+  },
+  {
+   "m": "planter",
+   "x": -407.0,
+   "z": -89.0,
+   "yaw_deg": 0.0,
+   "zone": "west",
+   "why": "вазон на углу дорожек парка"
+  },
+  {
+   "m": "planter",
+   "x": -378.0,
+   "z": -92.0,
+   "yaw_deg": 0.0,
+   "zone": "west",
+   "why": "вазон на углу дорожек парка"
+  },
+  {
+   "m": "planter",
+   "x": -377.0,
+   "z": -100.0,
+   "yaw_deg": 0.0,
+   "zone": "west",
+   "why": "вазон на углу дорожек парка"
+  },
+  {
+   "m": "planter",
+   "x": -377.0,
+   "z": -109.0,
+   "yaw_deg": 0.0,
+   "zone": "west",
+   "why": "вазон на углу дорожек парка"
+  },
+  {
+   "m": "planter",
+   "x": -447.0,
+   "z": -175.0,
+   "yaw_deg": 0.0,
+   "zone": "west",
+   "why": "вазон на углу дорожек парка"
+  },
+  {
+   "m": "planter",
+   "x": -435.0,
+   "z": -174.0,
+   "yaw_deg": 0.0,
+   "zone": "west",
+   "why": "вазон на углу дорожек парка"
+  },
+  {
+   "m": "planter",
+   "x": -353.0,
+   "z": -171.0,
+   "yaw_deg": 0.0,
+   "zone": "west",
+   "why": "вазон на углу дорожек парка"
+  },
+  {
+   "m": "planter",
+   "x": -276.0,
+   "z": -168.0,
+   "yaw_deg": 0.0,
+   "zone": "west",
+   "why": "вазон на углу дорожек парка"
+  },
+  {
+   "m": "shoro",
+   "x": -372.0,
+   "z": -96.0,
+   "yaw_deg": -90.0,
+   "zone": "west",
+   "why": "торговля у входа в Панфиловский парк"
+  },
+  {
+   "m": "coffee",
+   "x": -372.0,
+   "z": -106.0,
+   "yaw_deg": -90.0,
+   "zone": "west",
+   "why": "торговля у входа в Панфиловский парк"
+  },
+  {
+   "m": "fruit",
+   "x": -371.0,
+   "z": -116.0,
+   "yaw_deg": -90.0,
+   "zone": "west",
+   "why": "торговля у входа в Панфиловский парк"
+  },
+  {
+   "m": "samsa",
+   "x": -366.0,
+   "z": -178.5,
+   "yaw_deg": -90.0,
+   "zone": "west",
+   "why": "торговля у входа в Панфиловский парк"
+  },
+  {
+   "m": "shoro",
+   "x": -345.0,
+   "z": -178.0,
+   "yaw_deg": -90.0,
+   "zone": "west",
+   "why": "торговля у входа в Панфиловский парк"
+  }
+ ]
+}

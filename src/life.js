@@ -1,0 +1,1028 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { SIDEWALK_Y, CAR_PALETTE, makeRng, lerpAngle, clamp, lerp } from './config.js';
+import { createCarpaintMaterial, createCarLightMaterial } from './shaders.js';
+import { randomPaint, getCarShadowParts, isBodyPaintMat, getSharedGlass } from './cars.js';
+
+// Port of ChuyLife.gd (incl. commit 48678f8 ring recycler + 1fa1009 lamp inset):
+// - 60 AI cars (incl. green Zhongtong CNG buses) recycled into 80–260m ring around player
+// - 70 animated pedestrians recycled into 40–130m ring; far ones freeze mixers & shadows!
+const CAR_COUNT = 60;
+const PED_COUNT = 70;
+const CAR_RECYCLE_FAR = 330.0;
+const CAR_SPAWN_MIN = 80.0;
+const CAR_SPAWN_MAX = 260.0;
+const PED_RECYCLE_FAR = 170.0;
+const PED_SPAWN_MIN = 40.0;
+const PED_SPAWN_MAX = 130.0;
+const B_SAFE = 4.0;
+const LC_THRESH = 0.25;
+const A_LAT = 2.2;
+
+const OUTFITS = [
+  [0x1f2129, 0x403833], [0x6b1a1a, 0x1a1a1f],
+  [0x4d5442, 0x292624], [0x8c8070, 0x1f1f24],
+  [0x243357, 0x2e2b29], [0x9e9e99, 0x14141a],
+];
+
+export function tintXbot(root, bodyHex, jointHex) {
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const m = o.material.clone();
+    const isJoint = (m.name || '').toLowerCase().includes('joint');
+    m.color.setHex(isJoint ? jointHex : bodyHex);
+    m.roughness = isJoint ? 0.6 : 0.42;
+    m.metalness = 0.0;
+    o.material = m;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.frustumCulled = false; // Mixamo skinned bind-pose AABB is too small
+  });
+}
+
+export class StreetLife {
+  constructor(scene, sharedUniforms, carLib, signals) {
+    this.scene = scene;
+    this.shared = sharedUniforms;
+    this.carLib = carLib;
+    this.signals = signals;
+    this.group = new THREE.Group();
+    this.group.name = 'StreetLife';
+    scene.add(this.group);
+
+    this.rng = makeRng(777);
+    this.lanes = [];
+    this.laneLen = [];
+    this.busStops = [];
+    this.pedPaths = [];
+    this.cars = [];
+    this.peds = [];
+    this.mixers = [];
+    this._recycleI = 0;
+  }
+
+  async setup(data, focusRef, playerCarRef) {
+    this.focusRef = focusRef;
+    this.playerCarRef = playerCarRef;
+    this.lanes = data.lanes || [];
+    this.pedPaths = data.ped_paths || [];
+    this.busStops = (data.bus_stops || []).map((bs) => [bs.x, bs.z]);
+
+    for (const ln of this.lanes) {
+      const pts = ln.pts || [];
+      const acc = [0];
+      for (let i = 1; i < pts.length; i++) {
+        acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      }
+      this.laneLen.push(acc);
+    }
+
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
+    const headMat = createCarLightMaterial([1.0, 0.95, 0.85], false, this.shared);
+    const tailMatIdle = createCarLightMaterial([1.0, 0.06, 0.03], true, this.shared);
+    const tailMatBrake = createCarLightMaterial([1.0, 0.06, 0.03], true, this.shared);
+    tailMatBrake.uniforms.uBrake.value = 1.0;
+    const sh = getCarShadowParts();
+    // Shared paint palette pool (8 materials instead of 44 unique clones!)
+    const paintPool = new Map();
+    const getSharedPaint = (tex, paint) => {
+      const key = `${tex?.uuid || 'none'}_${paint[0].toFixed(2)}_${paint[1].toFixed(2)}_${paint[2].toFixed(2)}`;
+      let mat = paintPool.get(key);
+      if (!mat) { mat = createCarpaintMaterial(tex || null, paint, false, this.shared); paintPool.set(key, mat); }
+      return mat;
+    };
+
+    // Load verified 1-primitive ready Bishkek vehicle prototypes (NO primitive grey marshrutka box!)
+    const protos = new Map();
+    for (const entry of this.carLib) {
+      try {
+        const gltf = await loader.loadAsync(entry.trafficUrl);
+        protos.set(entry.name, { entry, scene: gltf.scene });
+      } catch (e) {
+        console.warn('Traffic proto load failed', entry.name, e);
+      }
+    }
+
+    const sedans = this.carLib.filter((c) => !c.isBus && !c.isExotic && protos.has(c.name));
+    const buses = this.carLib.filter((c) => c.isBus && protos.has(c.name));
+    const exotics = this.carLib.filter((c) => c.isExotic && protos.has(c.name));
+
+    // Exact Blender-measured wheel hubs for all 19 fused vehicles (camry70/fit2009/lc200/buses + 14 cars_extra)
+    let wheelsDb = {};
+    try {
+      const wr = await fetch('/web-assets/cars_extra/wheels.json?v=1');
+      if (wr.ok) wheelsDb = await wr.json();
+    } catch { /* fallback below */ }
+
+    // Shared crisp 3D spinning wheel InstancedMeshes (3 draw calls TOTAL for ALL 60 cars instead of 720!!)
+    const wheelTireMat = new THREE.MeshStandardMaterial({ color: 0x16171a, roughness: 0.86, metalness: 0.04 });
+    const wheelBarrelMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.72, metalness: 0.20 });
+    const wheelAlloyMat = new THREE.MeshStandardMaterial({ color: 0xc2c8d2, roughness: 0.22, metalness: 0.86, envMapIntensity: 1.35 });
+    const makeUnitWheelGeos = () => {
+      const halfW = 0.22; // at r=0.34 -> 0.075m; at r=0.48 (bus) -> 0.105m
+      const tire = new THREE.CylinderGeometry(1.0, 1.0, halfW * 2, 18, 1);
+      tire.rotateZ(Math.PI * 0.5);
+      const barrel = new THREE.CylinderGeometry(0.68, 0.68, 0.055, 16, 1);
+      barrel.rotateZ(Math.PI * 0.5);
+      barrel.translate(halfW - 0.012, 0, 0);
+      const alloyParts = [];
+      const rim = new THREE.TorusGeometry(0.67, 0.048, 6, 18);
+      rim.rotateY(Math.PI * 0.5);
+      rim.translate(halfW + 0.018, 0, 0);
+      alloyParts.push(rim);
+      const hub = new THREE.CylinderGeometry(0.16, 0.18, 0.078, 10);
+      hub.rotateZ(Math.PI * 0.5);
+      hub.translate(halfW + 0.022, 0, 0);
+      alloyParts.push(hub);
+      for (let s = 0; s < 5; s++) {
+        const ang = (s / 5) * Math.PI * 2;
+        for (const off of [-0.07, 0.07]) {
+          const sp = new THREE.BoxGeometry(0.054, 0.56, 0.068);
+          sp.translate(halfW + 0.018, 0.37, 0);
+          sp.rotateX(ang + off);
+          alloyParts.push(sp);
+        }
+      }
+      let vCount = 0;
+      for (const g of alloyParts) vCount += (g.index ? g.toNonIndexed() : g).attributes.position.count;
+      const posArr = new Float32Array(vCount * 3);
+      const nrmArr = new Float32Array(vCount * 3);
+      let cur = 0;
+      for (const g of alloyParts) {
+        const ng = g.index ? g.toNonIndexed() : g;
+        ng.computeVertexNormals();
+        posArr.set(ng.attributes.position.array, cur * 3);
+        nrmArr.set(ng.attributes.normal.array, cur * 3);
+        cur += ng.attributes.position.count;
+      }
+      const alloy = new THREE.BufferGeometry();
+      alloy.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+      alloy.setAttribute('normal', new THREE.BufferAttribute(nrmArr, 3));
+      return { tire, barrel, alloy, halfW };
+    };
+    const uw = makeUnitWheelGeos();
+    const maxW = CAR_COUNT * 4;
+    this.wTireIm = new THREE.InstancedMesh(uw.tire, wheelTireMat, maxW);
+    this.wBarrelIm = new THREE.InstancedMesh(uw.barrel, wheelBarrelMat, maxW);
+    this.wAlloyIm = new THREE.InstancedMesh(uw.alloy, wheelAlloyMat, maxW);
+    for (const im of [this.wTireIm, this.wBarrelIm, this.wAlloyIm]) {
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.frustumCulled = false;
+      im.castShadow = false;
+      im.receiveShadow = true;
+      im.count = 0;
+      this.group.add(im);
+    }
+    this._wCarM = new THREE.Matrix4();
+    this._wSteerM = new THREE.Matrix4();
+    this._wOutM = new THREE.Matrix4();
+    this._wQ = new THREE.Quaternion();
+    this._wEul = new THREE.Euler(0, 0, 0, 'YXZ');
+    this._wPos = new THREE.Vector3();
+    this._wScl = new THREE.Vector3();
+
+    const EXOTIC_PAINTS = [0xcc1111, 0x16191e, 0x0f3b32, 0xe8ebf0, 0xc8581a, 0x183c78];
+    const ferrariPaint = new THREE.MeshPhysicalMaterial({
+      color: 0xcc1212, metalness: 0.36, roughness: 0.14, clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 1.55,
+    });
+    const exoticGlass = new THREE.MeshPhysicalMaterial({
+      color: 0x080c12, metalness: 0.18, roughness: 0.05, clearcoat: 0.9, envMapIntensity: 1.5, transparent: true, opacity: 0.88,
+    });
+
+    // Helper: wrap separate exotic wheel meshes around their exact bounding-box center so they spin concentrically!
+    const attachExoticWheels = (vis, entry) => {
+      const steerPivots = [];
+      const spinPivots = [];
+      let wheelR = entry.name === 'rally_raid' ? 0.44 : 0.34;
+      vis.updateMatrixWorld(true);
+      if (entry.wheelMode === 'ferrari') {
+        for (const nm of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']) {
+          const wObj = vis.getObjectByName(nm);
+          if (!wObj || !wObj.parent) continue;
+          const box = new THREE.Box3().setFromObject(wObj);
+          const sz = box.getSize(new THREE.Vector3());
+          wheelR = Math.max(0.28, sz.y * 0.5);
+          const ctr = box.getCenter(new THREE.Vector3());
+          vis.worldToLocal(ctr);
+          const steer = new THREE.Group();
+          steer.position.copy(wObj.position);
+          const parent = wObj.parent;
+          parent.add(steer);
+          wObj.position.set(0, 0, 0);
+          steer.add(wObj);
+          if (nm.endsWith('_fl') || nm.endsWith('_fr')) steerPivots.push(steer);
+          spinPivots.push(wObj);
+        }
+      } else if (entry.wheelPrefix) {
+        const buckets = { FL: [], FR: [], RL: [], RR: [] };
+        vis.traverse((o) => {
+          if (!o.isMesh || !o.name) return;
+          for (const k of ['FL', 'FR', 'RL', 'RR']) {
+            if (o.name.startsWith(`${entry.wheelPrefix}${k}`)) buckets[k].push(o);
+          }
+        });
+        for (const [k, list] of Object.entries(buckets)) {
+          if (!list.length) continue;
+          const box = new THREE.Box3();
+          for (const m of list) box.expandByObject(m);
+          const sz = box.getSize(new THREE.Vector3());
+          wheelR = Math.max(0.28, sz.y * 0.5);
+          const ctrWorld = box.getCenter(new THREE.Vector3());
+          const ctrLocal = vis.worldToLocal(ctrWorld.clone());
+          const steer = new THREE.Group();
+          steer.position.copy(ctrLocal);
+          const spin = new THREE.Group();
+          steer.add(spin);
+          vis.add(steer);
+          for (const m of list) {
+            m.updateMatrixWorld(true);
+            spin.attach(m);
+          }
+          if (k === 'FL' || k === 'FR') steerPivots.push(steer);
+          spinPivots.push(spin);
+        }
+      }
+      return { steerPivots, spinPivots, wheelR };
+    };
+
+    // Helper: tiny recessed night-only lamp strips (never giant orange rectangles floating in daylight!)
+    const makePairQuad = (hx, hy, hz, front) => {
+      const hw = 0.075, hh = 0.032;
+      const z = front ? hz : -hz;
+      const pos = [];
+      for (const sx of [-1, 1]) {
+        const cx = sx * hx;
+        if (front) {
+          pos.push(cx - hw, hy - hh, z, cx + hw, hy - hh, z, cx + hw, hy + hh, z);
+          pos.push(cx - hw, hy - hh, z, cx + hw, hy + hh, z, cx - hw, hy + hh, z);
+        } else {
+          pos.push(cx + hw, hy - hh, z, cx - hw, hy - hh, z, cx - hw, hy + hh, z);
+          pos.push(cx + hw, hy - hh, z, cx - hw, hy + hh, z, cx + hw, hy + hh, z);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      return g;
+    };
+    const lampGeoCache = new Map();
+    const getLampGeos = (hx, hy, hz) => {
+      const k = `${hx.toFixed(2)}_${hy.toFixed(2)}_${hz.toFixed(2)}`;
+      let v = lampGeoCache.get(k);
+      if (!v) {
+        v = { head: makePairQuad(hx, hy, hz, true), tail: makePairQuad(hx, hy + 0.12, hz, false) };
+        lampGeoCache.set(k, v);
+      }
+      return v;
+    };
+
+    for (let i = 0; i < CAR_COUNT && (sedans.length || buses.length || exotics.length); i++) {
+      // Grounded Bishkek mix: green CNG buses (1/7) + rare exotics (Ferrari 458 / Hypercar / Endurance / Rally Raid ~1/9) + real everyday fleet!
+      const wantBus = buses.length > 0 && i % 7 === 0;
+      const wantExotic = !wantBus && exotics.length > 0 && (i === 1 || i % 9 === 3);
+      const entry = wantBus
+        ? buses[i % buses.length]
+        : (wantExotic ? exotics[i === 1 ? 0 : (Math.floor(i / 9) % exotics.length)] : sedans[i % sedans.length]);
+      const proto = protos.get(entry.name);
+      const isBus = Boolean(entry.isBus);
+      const isExotic = Boolean(entry.isExotic);
+      const node = new THREE.Group();
+      const vis = proto.scene.clone(true);
+      const paint = randomPaint(this.rng);
+      const exColor = EXOTIC_PAINTS[i % EXOTIC_PAINTS.length];
+      let exMat = null;
+      vis.traverse((obj) => {
+        if (!obj.isMesh) return;
+        obj.castShadow = false;
+        obj.receiveShadow = true;
+        const m = obj.material;
+        const mn = (m?.name || '').toLowerCase();
+        if (isExotic) {
+          if (entry.name === 'ferrari_458' && mn === 'body_color') {
+            obj.material = ferrariPaint;
+          } else if (mn.includes('paint_satin') || mn.includes('wedge_paint')) {
+            if (!exMat) {
+              exMat = new THREE.MeshPhysicalMaterial({
+                color: exColor, metalness: 0.42, roughness: 0.22, clearcoat: 0.85, clearcoatRoughness: 0.08, envMapIntensity: 1.45,
+              });
+            }
+            obj.material = exMat;
+          } else if (mn.includes('glass')) {
+            obj.material = exoticGlass;
+          }
+          return;
+        }
+        if (m && m.name === 'Material_0') {
+          m.roughness = 0.27;
+          m.metalness = 0.24;
+          m.envMapIntensity = 1.35;
+        } else if (!isBus && isBodyPaintMat(m)) {
+          obj.material = getSharedPaint(m.map, paint);
+        } else if (m && mn.includes('glass')) {
+          obj.material = getSharedGlass(m);
+        }
+      });
+      node.add(vis);
+
+      // Attach or wire spinning + steering wheels for ALL 23 vehicle models!
+      const steerPivots = [];
+      const spinPivots = [];
+      const wheelSpecs = [];
+      let wheelR = isBus ? 0.46 : 0.34;
+      if (isExotic) {
+        const ew = attachExoticWheels(vis, entry);
+        steerPivots.push(...ew.steerPivots);
+        spinPivots.push(...ew.spinPivots);
+        wheelR = ew.wheelR;
+      } else {
+        const wi = wheelsDb[entry.name];
+        const wRef = entry.width || 1.85;
+        const lRef = entry.length || 4.5;
+        const r = wi?.r || (isBus ? 0.45 : 0.335);
+        const fz = wi?.fz ?? (lRef * 0.30);
+        const rz = wi?.rz ?? (-lRef * 0.28);
+        const ox = wi?.ox ?? (wRef * 0.45);
+        wheelR = r;
+        const mountX = Math.max(0.55, ox - r * uw.halfW + 0.012);
+        wheelSpecs.push(
+          [true, mountX, r, fz, 1],
+          [true, -mountX, r, fz, -1],
+          [false, mountX, r, rz, 1],
+          [false, -mountX, r, rz, -1],
+        );
+      }
+
+      const shadowMesh = new THREE.Mesh(sh.geo, sh.mat);
+      shadowMesh.position.y = 0.03;
+      if (isBus) shadowMesh.scale.set(1.15, 1, 1.95);
+      node.add(shadowMesh);
+
+      const w = entry.width || 1.85;
+      const len = entry.length || 4.5;
+      const hz = Math.max(1.2, len * 0.5 - 0.22);
+      const hx = Math.max(0.36, w * 0.5 - 0.44);
+      const hy = isBus ? 0.9 : (isExotic ? 0.62 : 0.72);
+      const lg = getLampGeos(hx, hy, hz);
+      const headMesh = new THREE.Mesh(lg.head, headMat);
+      const tailMesh = new THREE.Mesh(lg.tail, tailMatIdle);
+      headMesh.visible = false;
+      tailMesh.visible = false;
+      node.add(headMesh, tailMesh);
+
+      this.group.add(node);
+      const aggr = this.rng.next();
+      const c = {
+        node,
+        yaw: 0,
+        prevYaw: 0,
+        lane: -1,
+        s: 0,
+        v: 0,
+        vmax: this.rng.range(10.0, 15.0) * (isBus ? 0.75 : (isExotic ? 1.06 : 1.0)),
+        len,
+        width: w,
+        bus: isBus,
+        exotic: isExotic,
+        steerPivots,
+        spinPivots,
+        wheelSpecs,
+        wheelR,
+        wheelSpin: 0,
+        steer: 0,
+        headMesh,
+        tailMesh,
+        tailMatIdle,
+        tailMatBrake,
+        wait: 0,
+        stoppedAt: -1,
+        bez: null,
+        bt: 0,
+        T: lerp(1.8, 1.0, aggr),
+        acc: lerp(1.3, 2.4, aggr) * (isBus ? 0.7 : (isExotic ? 1.15 : 1.0)),
+        dec: 2.8,
+        s0: lerp(3.2, 2.1, aggr),
+        polite: lerp(0.5, 0.0, aggr),
+        v0k: lerp(0.9, 1.15, aggr),
+        lat: 0,
+        lcCd: this.rng.range(0, 2),
+        braking: false,
+      };
+      this.cars.push(c);
+      this._respawnCar(c, true);
+    }
+
+    // Load lightweight clothed Bishkek pedestrians (~5k tris vs Xbot's 49k tris = 9.5x lighter!!)
+    try {
+      const [p1Gltf, p3Gltf] = await Promise.all([
+        loader.loadAsync('/web-assets/characters/ped_civic_1.glb'),
+        loader.loadAsync('/web-assets/characters/ped_civic_2.glb'),
+      ]);
+      const p1Walk = p1Gltf.animations.find((a) => /walk/i.test(a.name)) || p1Gltf.animations[0];
+      const p3Walk = p3Gltf.animations.find((a) => /walk/i.test(a.name)) || p3Gltf.animations[0];
+
+      for (let i = 0; i < PED_COUNT && this.pedPaths.length; i++) {
+        const useP3 = i % 2 === 1;
+        const src = useP3 ? p3Gltf.scene : p1Gltf.scene;
+        const clip = useP3 ? p3Walk : p1Walk;
+        const n = SkeletonUtils.clone(src);
+        // Subtle outfit jacket/pants variation across Bishkek crowd
+        const [bodyC, jointC] = OUTFITS[i % OUTFITS.length];
+        n.traverse((o) => {
+          if (!o.isMesh) return;
+          if (o.material) {
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            const cloned = mats.map((m) => {
+              const nm = (m?.name || '').toLowerCase();
+              if (nm.includes('jacket')) { const cm = m.clone(); cm.color.setHex(bodyC); return cm; }
+              if (nm.includes('pants')) { const cm = m.clone(); cm.color.setHex(jointC); return cm; }
+              return m;
+            });
+            o.material = Array.isArray(o.material) ? cloned : cloned[0];
+          }
+          o.castShadow = false;
+          o.receiveShadow = true;
+          o.frustumCulled = false;
+        });
+        const sc = this.rng.range(0.93, 1.05);
+        // Soldier.glb rigs face -Z in glTF; wrap inside a forward-facing (+Z) holder so peds never moonwalk!
+        n.rotation.y = Math.PI;
+        const holder = new THREE.Group();
+        holder.scale.setScalar(sc);
+        holder.add(n);
+        this.group.add(holder);
+
+        let speedScale = 1.0;
+        let mixer = null;
+        if (clip) {
+          mixer = new THREE.AnimationMixer(n);
+          const act = mixer.clipAction(clip);
+          speedScale = this.rng.range(0.9, 1.1);
+          act.timeScale = speedScale;
+          act.time = this.rng.range(0, clip.duration || 1.0);
+          act.play();
+          this.mixers.push(mixer);
+        }
+
+        const path = this.pedPaths[this.rng.int(0, this.pedPaths.length - 1)];
+        n.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
+        const pedMeshes = [];
+        n.traverse((o) => { if (o.isMesh) pedMeshes.push(o); });
+        this.peds.push({
+          node: holder,
+          mixer,
+          meshes: pedMeshes,
+          path,
+          i: this.rng.int(0, Math.max(0, path.length - 2)),
+          t: this.rng.next(),
+          dir: this.rng.next() < 0.5 ? 1 : -1,
+          speed: this.rng.range(1.05, 1.45) * speedScale,
+          side: this.rng.range(-0.7, 0.7),
+          yaw: 0,
+          _cast: false,
+        });
+      }
+    } catch (e) {
+      console.warn('Pedestrians load failed', e);
+    }
+  }
+
+  _lanePoint(li, s) {
+    const pts = this.lanes[li].pts;
+    const acc = this.laneLen[li];
+    const n = pts.length;
+    s = clamp(s, 0, acc[n - 1]);
+    let k = 1;
+    while (k < n - 1 && acc[k] < s) k++;
+    const a = pts[k - 1], b = pts[k];
+    const seg = Math.max(0.001, acc[k] - acc[k - 1]);
+    const t = (s - acc[k - 1]) / seg;
+    const px = lerp(a[0], b[0], t), pz = lerp(a[1], b[1], t);
+    const dx = b[0] - a[0], dz = b[1] - a[1];
+    const dl = Math.hypot(dx, dz) || 1;
+    return [px, pz, dx / dl, dz / dl];
+  }
+
+  _respawnCar(c, initial) {
+    const fp = this.focusRef?.getFocusPosition?.() || { x: 0, z: 0 };
+    const wantNear = initial && c.exotic && c === this.cars[1];
+    for (let t = 0; t < (wantNear ? 80 : 40); t++) {
+      const li = this.rng.int(0, this.lanes.length - 1);
+      const total = this.laneLen[li][this.laneLen[li].length - 1];
+      if (total < 20) continue;
+      const s = wantNear ? this.rng.range(0, total * 0.9) : (initial ? this.rng.range(0, total * 0.6) : 0);
+      const [px, pz, dx, dz] = this._lanePoint(li, s);
+      if (wantNear) {
+        const dd = Math.hypot(fp.x - px, fp.z - pz);
+        if (t < 65 && (dd < 14 || dd > 48)) continue;
+      } else if (!initial) {
+        const dd = Math.hypot(fp.x - px, fp.z - pz);
+        if (dd < CAR_SPAWN_MIN || (t < 30 && dd > CAR_SPAWN_MAX)) continue;
+      }
+      let clear = true;
+      const pc = this.playerCarRef?.position;
+      if (pc && Math.hypot(pc.x - px, pc.z - pz) < 12) continue;
+      for (const o of this.cars) {
+        if (o === c || o.lane < 0) continue;
+        if (Math.hypot(o.node.position.x - px, o.node.position.z - pz) < 18) { clear = false; break; }
+      }
+      if (!clear) continue;
+      c.lane = li;
+      c.s = s;
+      c.v = c.vmax * 0.6;
+      c.yaw = Math.atan2(dx, dz);
+      c.node.position.set(px, 0, pz);
+      c.node.rotation.y = c.yaw;
+      return;
+    }
+  }
+
+  _place(c) {
+    let [px, pz, dx, dz] = this._lanePoint(c.lane, c.s);
+    if (Math.abs(c.lat) > 0.001) {
+      px += dz * c.lat;
+      pz += -dx * c.lat;
+      const k = 0.12 * clamp(Math.abs(c.lat), 0, 1) * Math.sign(c.lat);
+      dx -= dz * k;
+      dz += dx * k;
+      const dl = Math.hypot(dx, dz) || 1;
+      dx /= dl; dz /= dl;
+    }
+    const targetYaw = Math.atan2(dx, dz);
+    c.yaw = lerpAngle(c.yaw, targetYaw, 0.35);
+    c.node.position.set(px, 0, pz);
+    c.node.rotation.y = c.yaw;
+  }
+
+  _idm(c, v, gap, dv, v0) {
+    const a = c.acc;
+    const ss = c.s0 + Math.max(0, v * c.T + (v * dv) / (2 * Math.sqrt(a * c.dec)));
+    const free = 1 - Math.pow(v / Math.max(0.5, v0), 4);
+    if (!Number.isFinite(gap)) return a * free;
+    return a * (free - Math.pow(ss / Math.max(0.2, gap), 2));
+  }
+
+  _leader(me, px, pz, fx, fz, halfW, aheadMax) {
+    let best = Infinity, bv = 0;
+    const sx = -fz, sz = fx;
+    for (const o of this.cars) {
+      if (o === me || o.lane < 0) continue;
+      const rx = o.node.position.x - px;
+      const rz = o.node.position.z - pz;
+      if (rx * rx + rz * rz > aheadMax * aheadMax) continue;
+      const ah = rx * fx + rz * fz;
+      const latW = Math.max(halfW, 0.5 * (me.width + o.width) + 0.35);
+      if (ah > 0 && ah < aheadMax && Math.abs(rx * sx + rz * sz) < latW) {
+        const g = ah - 0.5 * (me.len + o.len);
+        // Crossing/opposing vehicle right in front of our bumper: yield to 0!
+        const ofx = Math.sin(o.yaw), ofz = Math.cos(o.yaw);
+        const aligned = ofx * fx + ofz * fz;
+        if (g < best) { best = Math.max(0.05, g); bv = aligned > 0.35 ? o.v : 0; }
+      }
+    }
+    return [best, bv];
+  }
+
+  _follower(me, px, pz, fx, fz, halfW) {
+    let best = Infinity, who = null;
+    const sx = -fz, sz = fx;
+    for (const o of this.cars) {
+      if (o === me || o.lane < 0) continue;
+      const rx = o.node.position.x - px;
+      const rz = o.node.position.z - pz;
+      if (rx * rx + rz * rz > 1600) continue;
+      const bh = -(rx * fx + rz * fz);
+      if (bh > 0 && bh < 40 && Math.abs(rx * sx + rz * sz) < halfW) {
+        const g = bh - 0.5 * (me.len + o.len);
+        if (g < best) { best = g; who = o; }
+      }
+    }
+    return [best, who];
+  }
+
+  _project(li, px, pz) {
+    const pts = this.lanes[li].pts;
+    const acc = this.laneLen[li];
+    let best = Infinity, bs = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const abx = b[0] - a[0], abz = b[1] - a[1];
+      const l2 = Math.max(1e-4, abx * abx + abz * abz);
+      const t = clamp(((px - a[0]) * abx + (pz - a[1]) * abz) / l2, 0, 1);
+      const d2 = (px - (a[0] + abx * t)) ** 2 + (pz - (a[1] + abz * t)) ** 2;
+      if (d2 < best) { best = d2; bs = acc[i - 1] + Math.sqrt(l2) * t; }
+    }
+    return bs;
+  }
+
+  _curveLimit(li, s) {
+    const [, , d0x, d0z] = this._lanePoint(li, s);
+    const [, , d1x, d1z] = this._lanePoint(li, s + 14.0);
+    const cross = Math.abs(d0x * d1z - d0z * d1x);
+    const dot = clamp(d0x * d1x + d0z * d1z, -1, 1);
+    const ang = Math.atan2(cross, dot);
+    if (ang < 0.05) return Infinity;
+    return Math.sqrt((A_LAT * 14.0) / ang);
+  }
+
+  _pickNext(li) {
+    const nxt = this.lanes[li].next || [];
+    if (!nxt.length) return -1;
+    const [, , d0x, d0z] = this._lanePoint(li, 1e9);
+    let tot = 0;
+    const ws = nxt.map((j) => {
+      const [, , d1x, d1z] = this._lanePoint(j, 0);
+      const w = d0x * d1x + d0z * d1z > 0.8 ? 3.0 : 1.0;
+      tot += w;
+      return w;
+    });
+    let r = this.rng.next() * tot;
+    for (let k = 0; k < nxt.length; k++) {
+      r -= ws[k];
+      if (r <= 0) return nxt[k];
+    }
+    return nxt[nxt.length - 1];
+  }
+
+  _tryLaneChange(c, px, pz, fx, fz, aCur, v, v0) {
+    const nb = this.lanes[c.lane].nbr || [];
+    if (!nb.length) return;
+    if (this.signals && this.signals.stopDistance(px + fx * 2.3, pz + fz * 2.3, fx, fz) < 40) return;
+    let bestGain = LC_THRESH, pick = -1, pickS = 0;
+    for (const nl of nb) {
+      const ns = this._project(nl, px, pz);
+      const total = this.laneLen[nl][this.laneLen[nl].length - 1];
+      if (ns > total - 25) continue;
+      const [tpx, tpz] = this._lanePoint(nl, ns);
+      const [lg, lv] = this._leader(c, tpx, tpz, fx, fz, 1.4, 60);
+      const aNew = this._idm(c, v, lg, v - lv, v0);
+      const [fg, f] = this._follower(c, tpx, tpz, fx, fz, 1.4);
+      let fGain = 0;
+      if (f) {
+        const faNew = this._idm(f, f.v, fg, f.v - v, f.vmax);
+        if (faNew < -B_SAFE || fg < 2.0) continue;
+        fGain = faNew - this._idm(f, f.v, Infinity, 0, f.vmax);
+      }
+      const gain = aNew - aCur + c.polite * fGain;
+      if (gain > bestGain) { bestGain = gain; pick = nl; pickS = ns; }
+    }
+    if (pick >= 0) {
+      const [ox, oz] = this._lanePoint(c.lane, c.s);
+      const [nx, nz, ndx, ndz] = this._lanePoint(pick, pickS);
+      c.lat = (ox - nx) * ndz + (oz - nz) * (-ndx);
+      c.lane = pick;
+      c.s = pickS;
+      c.lcCd = this.rng.range(4, 8);
+    }
+  }
+
+  update(dt) {
+    if (!this.lanes.length) return;
+    const fp = this.focusRef?.getFocusPosition?.() || { x: 1e6, z: 1e6 };
+    const pc = this.playerCarRef?.position || { x: 1e6, z: 1e6 };
+    let wCount = 0;
+
+    for (const c of this.cars) {
+      if (c.lane < 0) { this._respawnCar(c, false); continue; }
+      const px = c.node.position.x, pz = c.node.position.z;
+      const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+      const sx = -fz, sz = fx;
+      let v0 = Math.min(c.vmax * c.v0k, (this.lanes[c.lane].speed || 13) * c.v0k);
+      v0 = c.bez ? Math.min(v0, 6.5) : Math.min(v0, this._curveLimit(c.lane, c.s));
+
+      let [gap, lv] = this._leader(c, px, pz, fx, fz, 1.8, 75);
+      if (this.signals) {
+        const sd = this.signals.stopDistance(px + fx * 2.3, pz + fz * 2.3, fx, fz);
+        if (sd < Infinity && sd - 0.5 < gap) { gap = Math.max(0.05, sd - 0.5); lv = 0; }
+      }
+      for (const q of [fp, pc]) {
+        const rx = q.x - px, rz = q.z - pz;
+        const ah = rx * fx + rz * fz;
+        if (ah > 0 && ah < 30 && Math.abs(rx * sx + rz * sz) < 2.2) {
+          const g = ah - c.len * 0.5 - 1.0;
+          if (g < gap) { gap = Math.max(0.05, g); lv = 0; }
+        }
+      }
+
+      let a = this._idm(c, c.v, gap, c.v - lv, v0);
+      if (c.bus) {
+        for (let bi = 0; bi < this.busStops.length; bi++) {
+          if (bi !== c.stoppedAt && Math.hypot(px - this.busStops[bi][0], pz - this.busStops[bi][1]) < 9.0) {
+            c.stoppedAt = bi;
+            c.wait = this.rng.range(5, 9);
+          }
+        }
+      }
+      if (c.wait > 0) { c.wait -= dt; a = -c.dec * 2.0; }
+      a = clamp(a, -9.0, c.acc);
+      c.v = Math.max(0, c.v + a * dt);
+
+      const nightOn = (this.shared?.uNight?.value || 0) > 0.22;
+      const bk = a < -1.0 || c.v < 0.3;
+      if (bk !== c.braking) {
+        c.braking = bk;
+        c.tailMesh.material = bk ? c.tailMatBrake : c.tailMatIdle;
+      }
+      c.headMesh.visible = nightOn;
+      c.tailMesh.visible = nightOn; // NO floating orange rectangles in daylight over baked real taillights!
+      // Distance culling & shadow LOD for AI cars
+      const cd2 = (px - fp.x) ** 2 + (pz - fp.z) ** 2;
+      c.node.visible = cd2 < 210 * 210;
+      const castC = cd2 < 44 * 44;
+      if (c._cast !== castC) {
+        c._cast = castC;
+        c.node.traverse((o) => {
+          if (o.isMesh && o !== c.headMesh && o !== c.tailMesh) o.castShadow = castC;
+        });
+      }
+
+      c.lcCd -= dt;
+      if (c.lcCd <= 0 && !c.bez && c.v > 2.0 && Math.abs(c.lat) < 0.1) {
+        c.lcCd = 1.2;
+        if (!c.bus) this._tryLaneChange(c, px, pz, fx, fz, a, c.v, v0);
+      }
+      const latStep = dt * clamp(c.v * 0.12, 0.4, 1.6);
+      if (Math.abs(c.lat) <= latStep) c.lat = 0;
+      else c.lat -= Math.sign(c.lat) * latStep;
+
+      if (c.bez) {
+        const [p0, p1, p2, p3, bLen] = c.bez;
+        const nextBt = c.bt + (c.v * dt) / Math.max(1.0, bLen);
+        const ev = (t) => {
+          const u = 1 - t;
+          return [
+            p0[0] * u * u * u + p1[0] * 3 * u * u * t + p2[0] * 3 * u * t * t + p3[0] * t * t * t,
+            p0[1] * u * u * u + p1[1] * 3 * u * u * t + p2[1] * 3 * u * t * t + p3[1] * t * t * t,
+          ];
+        };
+        if (nextBt >= 1.0) {
+          c.bez = null;
+          c.s = 0;
+          this._place(c);
+        } else {
+          const q = ev(nextBt);
+          let bezBlocked = false;
+          for (const o of this.cars) {
+            if (o === c || o.lane < 0) continue;
+            const dx = o.node.position.x - q[0], dz = o.node.position.z - q[1];
+            const minD = 0.50 * (c.len + o.len);
+            if (dx * dx + dz * dz < minD * minD && (dx * fx + dz * fz) > 0.1) { bezBlocked = true; break; }
+          }
+          if (bezBlocked) {
+            c.v = 0;
+            c.wait = Math.max(c.wait, 0.5);
+          } else {
+            c.bt = nextBt;
+            const q2 = ev(Math.min(1, c.bt + 0.02));
+            const dd = Math.hypot(q2[0] - q[0], q2[1] - q[1]);
+            if (dd > 1e-4) c.yaw = lerpAngle(c.yaw, Math.atan2(q2[0] - q[0], q2[1] - q[1]), 0.5);
+            c.node.position.set(q[0], 0, q[1]);
+            c.node.rotation.y = c.yaw;
+          }
+        }
+        if (c.node.visible) {
+          c.wheelSpin = (c.wheelSpin + (c.v / Math.max(0.25, c.wheelR)) * dt) % (Math.PI * 200);
+          let dy = c.yaw - c.prevYaw;
+          while (dy > Math.PI) dy -= Math.PI * 2;
+          while (dy < -Math.PI) dy += Math.PI * 2;
+          c.steer = lerp(c.steer, c.v > 0.2 ? clamp((dy / Math.max(0.01, dt)) * 0.65, -0.4, 0.4) : 0, Math.min(1, dt * 8));
+          for (const p of c.spinPivots) p.rotation.x = c.wheelSpin;
+          for (const s of c.steerPivots) s.rotation.y = c.steer;
+          if (c.wheelSpecs?.length && this.wTireIm) {
+            this._wQ.setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.yaw);
+            this._wCarM.compose(c.node.position, this._wQ, this._wScl.set(1, 1, 1));
+            for (const [isFront, lx, r, lz, sx] of c.wheelSpecs) {
+              this._wEul.set(c.wheelSpin, (isFront ? c.steer : 0) + (sx < 0 ? Math.PI : 0), 0, 'YXZ');
+              this._wQ.setFromEuler(this._wEul);
+              this._wSteerM.compose(this._wPos.set(lx, r, lz), this._wQ, this._wScl.set(r, r, r));
+              this._wOutM.multiplyMatrices(this._wCarM, this._wSteerM);
+              this.wTireIm.setMatrixAt(wCount, this._wOutM);
+              this.wBarrelIm.setMatrixAt(wCount, this._wOutM);
+              this.wAlloyIm.setMatrixAt(wCount, this._wOutM);
+              wCount++;
+            }
+          }
+        }
+        c.prevYaw = c.yaw;
+        continue;
+      }
+
+      const prevS = c.s;
+      const nextS = c.s + c.v * dt;
+      // Hard anti-overlap guard: NEVER allow two AI cars to merge nose-to-nose or side-by-side!
+      let blocked = false;
+      const npt = this._lanePoint(c.lane, Math.min(nextS, this.laneLen[c.lane][this.laneLen[c.lane].length - 1]));
+      for (const o of this.cars) {
+        if (o === c || o.lane < 0) continue;
+        const dx = o.node.position.x - npt[0];
+        const dz = o.node.position.z - npt[1];
+        const minD = 0.50 * (c.len + o.len);
+        if (dx * dx + dz * dz < minD * minD) {
+          const ah = dx * fx + dz * fz;
+          if (ah > 0.1 || (o.v > c.v && Math.abs(dx * sx + dz * sz) < 0.55 * (c.width + o.width))) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+      if (blocked) {
+        c.v = 0;
+        c.wait = Math.max(c.wait, 0.7);
+        c.s = prevS;
+      } else {
+        c.s = nextS;
+      }
+      const total = this.laneLen[c.lane][this.laneLen[c.lane].length - 1];
+      if (c.s >= total) {
+        const nl = this._pickNext(c.lane);
+        if (nl < 0) { c.lane = -1; continue; }
+        const [pax, paz, dax, daz] = this._lanePoint(c.lane, total);
+        const [pbx, pbz, dbx, dbz] = this._lanePoint(nl, 0);
+        const g = Math.hypot(pbx - pax, pbz - paz);
+        c.lane = nl;
+        c.s = 0;
+        c.lat = 0;
+        if (g > 1.5) {
+          const k = g * 0.4;
+          c.bez = [[pax, paz], [pax + dax * k, paz + daz * k], [pbx - dbx * k, pbz - dbz * k], [pbx, pbz], g * 1.1];
+          c.bt = 0;
+          continue;
+        }
+      }
+      this._place(c);
+      // Spin ALL 4 wheels proportional to forward velocity + steer front knuckles into turns!
+      if (c.node.visible) {
+        c.wheelSpin = (c.wheelSpin + (c.v / Math.max(0.25, c.wheelR)) * dt) % (Math.PI * 200);
+        let dy = c.yaw - c.prevYaw;
+        while (dy > Math.PI) dy -= Math.PI * 2;
+        while (dy < -Math.PI) dy += Math.PI * 2;
+        const steerTgt = c.v > 0.3 ? clamp((dy / Math.max(0.01, dt)) * 0.55, -0.36, 0.36) : 0;
+        c.steer = lerp(c.steer, steerTgt, Math.min(1, dt * 8));
+        for (const p of c.spinPivots) p.rotation.x = c.wheelSpin;
+        for (const s of c.steerPivots) s.rotation.y = c.steer;
+        if (c.wheelSpecs?.length && this.wTireIm) {
+          this._wQ.setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.yaw);
+          this._wCarM.compose(c.node.position, this._wQ, this._wScl.set(1, 1, 1));
+          for (const [isFront, lx, r, lz, sx] of c.wheelSpecs) {
+            this._wEul.set(c.wheelSpin, (isFront ? c.steer : 0) + (sx < 0 ? Math.PI : 0), 0, 'YXZ');
+            this._wQ.setFromEuler(this._wEul);
+            this._wSteerM.compose(this._wPos.set(lx, r, lz), this._wQ, this._wScl.set(r, r, r));
+            this._wOutM.multiplyMatrices(this._wCarM, this._wSteerM);
+            this.wTireIm.setMatrixAt(wCount, this._wOutM);
+            this.wBarrelIm.setMatrixAt(wCount, this._wOutM);
+            this.wAlloyIm.setMatrixAt(wCount, this._wOutM);
+            wCount++;
+          }
+        }
+      }
+      c.prevYaw = c.yaw;
+    }
+    if (this.wTireIm) {
+      this.wTireIm.count = wCount;
+      this.wBarrelIm.count = wCount;
+      this.wAlloyIm.count = wCount;
+      if (wCount > 0) {
+        this.wTireIm.instanceMatrix.needsUpdate = true;
+        this.wBarrelIm.instanceMatrix.needsUpdate = true;
+        this.wAlloyIm.instanceMatrix.needsUpdate = true;
+      }
+    }
+
+    // Update pedestrians (distance-culled visibility, shadows, and AnimationMixer!)
+    for (const p of this.peds) {
+      const path = p.path;
+      if (path.length < 2) continue;
+      let i = p.i;
+      let a = path[i], b = path[i + 1];
+      const L = Math.max(0.1, Math.hypot(b[0] - a[0], b[1] - a[1]));
+      let t = p.t + (p.dir * p.speed * dt) / L;
+      if (t > 1) {
+        if (i + 1 < path.length - 1) { i++; t = 0; }
+        else { p.dir = -1; t = 1; }
+      } else if (t < 0) {
+        if (i > 0) { i--; t = 1; }
+        else { p.dir = 1; t = 0; }
+      }
+      if (p.pauseT > 0) {
+        p.pauseT -= dt;
+      } else {
+        p.i = i; p.t = t;
+      }
+      a = path[p.i]; b = path[p.i + 1];
+      const dl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const dx = ((b[0] - a[0]) / dl) * p.dir;
+      const dz = ((b[1] - a[1]) / dl) * p.dir;
+      const px = lerp(a[0], b[0], p.t) - dz * p.side + (p.dodgeX || 0);
+      const pz = lerp(a[1], b[1], p.t) + dx * p.side + (p.dodgeZ || 0);
+      if (p.dodgeT > 0) {
+        p.dodgeT -= dt;
+        const dec = Math.exp(-2.2 * dt);
+        p.dodgeX *= dec;
+        p.dodgeZ *= dec;
+      }
+      p.node.position.set(px, SIDEWALK_Y, pz);
+      p.yaw = lerpAngle(p.yaw, Math.atan2(dx, dz), 0.2);
+      p.node.rotation.y = p.yaw;
+
+      // Keep simple crosswalk awareness: slow slightly if player car approaches closely
+      const d2 = (px - fp.x) ** 2 + (pz - fp.z) ** 2;
+      const vis = d2 < 120 * 120;
+      p.node.visible = vis;
+      if (vis && d2 < 50 * 50 && p.mixer) p.mixer.update(dt);
+      const cast = d2 < 24 * 24;
+      if (p._cast !== cast) {
+        p._cast = cast;
+        for (const m of p.meshes) m.castShadow = cast;
+      }
+    }
+    this._recycle(fp);
+  }
+
+  // Lightweight vehicle/ped dynamic collisions (dual-circle capsule per AI car/bus + ped sidestep reaction)
+  resolveDynamic(x, z, r, vx = 0, vz = 0, isVehicle = false) {
+    let hit = false, nx = 0, nz = 0, impact = 0;
+    const spd = Math.hypot(vx, vz);
+    for (const c of this.cars) {
+      if (c.lane < 0 || !c.node.visible) continue;
+      const cx = c.node.position.x, cz = c.node.position.z;
+      const maxD = c.len * 0.5 + c.width * 0.5 + r + 1.0;
+      if ((x - cx) ** 2 + (z - cz) ** 2 > maxD * maxD) continue;
+      const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+      const cr = c.width * 0.5;
+      const halfSpan = Math.max(0.2, c.len * 0.5 - cr);
+      const pts = c.bus ? [-halfSpan, 0, halfSpan] : [-halfSpan * 0.72, halfSpan * 0.72];
+      for (const off of pts) {
+        const ax = cx + fx * off, az = cz + fz * off;
+        const dx = x - ax, dz = z - az;
+        const d2 = dx * dx + dz * dz;
+        const minR = cr + r;
+        if (d2 < minR * minR && d2 > 1e-6) {
+          const d = Math.sqrt(d2);
+          const unx = dx / d, unz = dz / d;
+          const pen = minR - d;
+          x += unx * pen;
+          z += unz * pen;
+          const cvx = fx * c.v, cvz = fz * c.v;
+          const relVn = -((vx - cvx) * unx + (vz - cvz) * unz);
+          if (relVn > impact) impact = relVn;
+          nx = unx; nz = unz; hit = true;
+          c.wait = Math.max(c.wait, 1.5);
+          c.v *= 0.2;
+        }
+      }
+    }
+    if (isVehicle && spd > 2.2) {
+      for (const p of this.peds) {
+        if (!p.node.visible) continue;
+        const dx = p.node.position.x - x, dz = p.node.position.z - z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < 3.4 * 3.4 && d2 > 0.01) {
+          const d = Math.sqrt(d2);
+          const sidePush = d < 1.3 ? 1.8 : 0.85;
+          p.dodgeX = (p.dodgeX || 0) + (dx / d) * sidePush;
+          p.dodgeZ = (p.dodgeZ || 0) + (dz / d) * sidePush;
+          p.dodgeT = 1.6;
+          p.pauseT = 0.9;
+          if (d < r + 0.55) {
+            impact = Math.max(impact, Math.min(8, spd * 0.45));
+            hit = true;
+          }
+        }
+      }
+    }
+    return { hit, x, z, nx, nz, impact };
+  }
+
+  // Port of 48678f8 _recycle(): keep traffic & crowd dense in an active ring around the player
+  _recycle(fp) {
+    for (let k = 0; k < 3; k++) {
+      this._recycleI++;
+      if (this.cars.length) {
+        const c = this.cars[this._recycleI % this.cars.length];
+        if (c.lane >= 0) {
+          const d = Math.hypot(c.node.position.x - fp.x, c.node.position.z - fp.z);
+          if (d > CAR_RECYCLE_FAR) c.lane = -1;
+        }
+      }
+      if (this.peds.length && this.pedPaths.length) {
+        const p = this.peds[this._recycleI % this.peds.length];
+        const d = Math.hypot(p.node.position.x - fp.x, p.node.position.z - fp.z);
+        if (d > PED_RECYCLE_FAR) {
+          for (let t = 0; t < 16; t++) {
+            const path = this.pedPaths[this.rng.int(0, this.pedPaths.length - 1)];
+            if (path.length < 2) continue;
+            const i = this.rng.int(0, path.length - 2);
+            const dd = Math.hypot(path[i][0] - fp.x, path[i][1] - fp.z);
+            if (dd > PED_SPAWN_MIN && dd < PED_SPAWN_MAX) {
+              p.path = path;
+              p.i = i;
+              p.t = this.rng.next();
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+}

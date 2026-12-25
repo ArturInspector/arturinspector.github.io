@@ -1,0 +1,424 @@
+import { clamp, lerp } from './config.js';
+
+// Port of ChuyAudio.gd using Web Audio API:
+// - Hard limiter (DynamicsCompressorNode)
+// - Ambient beds (city / traffic / park) crossfaded by road distance & day/evening
+// - 5-gear player engine idle + drive crossfade
+// - 4 nearest AI traffic/bus spatial PannerNode loops
+// - Crosswalk beeper, random Bishkek horns (single/double), footsteps, crashes, doors, phone/order UI
+const GEARS = [0, 18, 36, 58, 85, 130];
+const N_TRAFFIC = 4;
+
+function dbToLin(db) {
+  return Math.pow(10, db / 20);
+}
+
+export class AudioSystem {
+  constructor() {
+    this.ctx = null;
+    this.master = null;
+    this.buffers = new Map();
+    this.started = false;
+    this.evening = false;
+    this.available = new Set();
+
+    this.ambCity = null;
+    this.ambTraffic = null;
+    this.ambPark = null;
+    this.engIdle = null;
+    this.engDrive = null;
+    this.traffic = [];
+    this.beeper = null;
+
+    this._tMix = 0;
+    this._tTraffic = 0;
+    this._tHorn = 6;
+    this._stepT = 0;
+    this._stepI = 0;
+    this._phoneWas = false;
+    this._tabWas = 0;
+    this._lastCh = '';
+  }
+
+  async initManifest() {
+    try {
+      const res = await fetch('/api/audio');
+      if (res.ok) {
+        const files = await res.json();
+        files.forEach((f) => this.available.add(f.replace(/\.ogg$/, '')));
+      }
+    } catch { /* ignore */ }
+  }
+
+  async unlock(deps) {
+    this.deps = deps;
+    if (this.started) {
+      if (this.ctx && this.ctx.state === 'suspended') await this.ctx.resume();
+      return;
+    }
+    this.started = true;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AC();
+      const lim = this.ctx.createDynamicsCompressor();
+      lim.threshold.value = -2;
+      lim.knee.value = 6;
+      lim.ratio.value = 12;
+      lim.attack.value = 0.003;
+      lim.release.value = 0.08;
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.85;
+      lim.connect(this.master);
+      this.master.connect(this.ctx.destination);
+      this.out = lim;
+
+      // Preload core beds/engines
+      const preload = [
+        'amb_city', 'amb_traffic', 'amb_park', 'eng_idle', 'eng_drive', 'eng_traffic', 'eng_bus',
+        'crosswalk', 'horn_short', 'horn_long', 'car_door_open', 'car_door_close',
+        'crash_light', 'crash_heavy', 'bump_0', 'bump_1', 'bump_2',
+        'ui_order', 'ui_push', 'ui_chat', 'ui_ring', 'ui_tab', 'ui_error',
+        'ui_phone_open', 'ui_phone_close', 'coins', 'coins_2', 'bag_drop',
+        'step_concrete_0', 'step_concrete_1', 'step_concrete_2', 'step_concrete_3', 'step_concrete_4',
+        'step_grass_0', 'step_grass_1', 'step_grass_2', 'step_grass_3', 'step_grass_4',
+      ];
+      await Promise.all([
+        ...preload.map((n) => this._load(n)),
+        ...['amb_rain_city', 'amb_city_euro', 'amb_wind_birds', 'amb_night_crickets', 'amb_fountain', 'flag_flap', 'eng_scooter', 'eng_sport_low', 'eng_sport_high', 'car_start', 'car_shift', 'car_trunk_close'].map((n) => this._loadExtra(`${n}.ogg`)),
+        this._loadExtra('horn_alt.mp3'),
+      ]);
+
+      this.ambCity = this._startLoop('amb_city', -14);
+      this.ambCityEuro = this._startLoop('amb_city_euro', -18);
+      this.ambTraffic = this._startLoop('amb_traffic', -30);
+      this.ambPark = this._startLoop('amb_park', -40);
+      this.ambBirds = this._startLoop('amb_wind_birds', -44);
+      this.ambRain = this._startLoop('amb_rain_city', -60);
+      this.ambNight = this._startLoop('amb_night_crickets', -60);
+      this.engIdle = this._startLoop('eng_idle', -20);
+      this.engDrive = this._startLoop('eng_drive', -60);
+      this.engScooter = this._startLoop('eng_scooter', -60);
+      this.beeper = this._startLoop3D('crosswalk', -18, 12, 42);
+      this.flagLoop = this._startLoop3D('flag_flap', -18, 18, 85);
+      if (this.flagLoop?.panner) {
+        this.flagLoop.panner.positionX.value = 12;
+        this.flagLoop.panner.positionY.value = 18;
+        this.flagLoop.panner.positionZ.value = -28;
+      }
+      this.fountainLoop = this._startLoop3D('amb_fountain', -16, 16, 65);
+      if (this.fountainLoop?.panner) {
+        this.fountainLoop.panner.positionX.value = 12;
+        this.fountainLoop.panner.positionY.value = 1.5;
+        this.fountainLoop.panner.positionZ.value = 2;
+      }
+      this._lastGear = 0;
+      this.rain = 0;
+
+      for (let i = 0; i < N_TRAFFIC; i++) {
+        this.traffic.push({
+          ...this._startLoop3D('eng_traffic', -60, 22, 65),
+          car: null,
+          kind: 'eng_traffic',
+        });
+      }
+
+      // Hook game events
+      const { player, delivery, dialogue, guide } = deps;
+      player.onEnterCar(() => {
+        this.play3d('car_door_open', player.car.position.x, player.car.position.z, -6);
+        setTimeout(() => this.play3d('car_start', player.car.position.x, player.car.position.z, -7), 180);
+      });
+      player.onExitCar(() => this.play3d('car_door_close', player.car.position.x, player.car.position.z, -4));
+      player.car.onImpact((imp) => {
+        if (imp > 6) this.play3d('crash_heavy', player.car.position.x, player.car.position.z, 1, 0.9 + Math.random() * 0.15);
+        else if (imp > 2.4) this.play3d(Math.random() < 0.5 ? 'crash_light' : `bump_${Math.floor(Math.random() * 3)}`, player.car.position.x, player.car.position.z, -2);
+      });
+      delivery.on('started', () => this.play('ui_order', -5));
+      delivery.on('picked', () => this.play('bag_drop', -6));
+      delivery.on('delivered', () => {
+        this.play('coins', -3);
+        setTimeout(() => this.play('coins_2', -6), 250);
+      });
+      delivery.on('failed', () => this.play('ui_error', -4));
+      dialogue.onLineStarted((line) => this._onLine(line));
+      guide.onNavLine(() => this.play('ui_tab', -10, 1.3));
+    } catch (e) {
+      console.warn('Web Audio init skipped:', e);
+    }
+  }
+
+  async _load(name) {
+    if (!this.ctx || !this.available.has(name) || this.buffers.has(name)) return this.buffers.get(name) || null;
+    try {
+      const res = await fetch(`/assets/audio/chuy/${name}.ogg`);
+      if (!res.ok) return null;
+      const arr = await res.arrayBuffer();
+      const buf = await this.ctx.decodeAudioData(arr);
+      this.buffers.set(name, buf);
+      return buf;
+    } catch {
+      return null;
+    }
+  }
+
+  async _loadExtra(file) {
+    const name = file.replace(/\.(ogg|mp3)$/, '');
+    if (!this.ctx || this.buffers.has(name)) return this.buffers.get(name) || null;
+    try {
+      const res = await fetch(`/web-assets/audio_extra/${file}`);
+      if (!res.ok) return null;
+      const arr = await res.arrayBuffer();
+      const buf = await this.ctx.decodeAudioData(arr);
+      this.buffers.set(name, buf);
+      return buf;
+    } catch {
+      return null;
+    }
+  }
+
+  _startLoop(name, db) {
+    const buf = this.buffers.get(name);
+    if (!buf || !this.ctx) return null;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const gain = this.ctx.createGain();
+    gain.gain.value = dbToLin(db);
+    src.connect(gain);
+    gain.connect(this.out);
+    src.start(0, Math.random() * Math.min(buf.duration, 6));
+    return { src, gain, curDb: db };
+  }
+
+  _startLoop3D(name, db, refDist, maxDist) {
+    const buf = this.buffers.get(name);
+    if (!this.ctx) return { src: null, gain: null, panner: null, curDb: db };
+    const gain = this.ctx.createGain();
+    gain.gain.value = dbToLin(db);
+    const panner = this.ctx.createPanner();
+    panner.panningModel = 'equalpower';
+    panner.distanceModel = 'inverse';
+    panner.refDistance = refDist;
+    panner.maxDistance = maxDist;
+    panner.rolloffFactor = 1.2;
+    gain.connect(panner);
+    panner.connect(this.out);
+    let src = null;
+    if (buf) {
+      src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.connect(gain);
+      src.start(0, Math.random() * Math.min(buf.duration, 2));
+    }
+    return { src, gain, panner, curDb: db };
+  }
+
+  play(name, db = 0, pitch = 1.0) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const buf = this.buffers.get(name);
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = pitch;
+    const gain = this.ctx.createGain();
+    gain.gain.value = dbToLin(db);
+    src.connect(gain);
+    gain.connect(this.out);
+    src.start();
+  }
+
+  play3d(name, x, z, db = 0, pitch = 1.0) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const buf = this.buffers.get(name);
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = pitch;
+    const gain = this.ctx.createGain();
+    gain.gain.value = dbToLin(db);
+    const panner = this.ctx.createPanner();
+    panner.panningModel = 'equalpower';
+    panner.refDistance = 16;
+    panner.maxDistance = 130;
+    panner.positionX.value = x;
+    panner.positionY.value = 1;
+    panner.positionZ.value = z;
+    src.connect(gain);
+    gain.connect(panner);
+    panner.connect(this.out);
+    src.start();
+  }
+
+  playBikeBell() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    // Classic metallic double bicycle bell chime ("дзынь-дзынь!")
+    for (const off of [0, 0.11]) {
+      for (const [freq, amp, dur] of [[2180, 0.16, 0.34], [3270, 0.08, 0.22], [5420, 0.04, 0.14]]) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + off);
+        g.gain.setValueAtTime(0.0001, now + off);
+        g.gain.exponentialRampToValueAtTime(amp, now + off + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + off + dur);
+        osc.connect(g);
+        g.connect(this.out);
+        osc.start(now + off);
+        osc.stop(now + off + dur + 0.02);
+      }
+    }
+  }
+
+  setEvening(on) { this.evening = on; }
+  setRain(on) { this.rain = on ? 1.0 : 0.0; }
+
+  _onLine(line) {
+    const ch = line.ch || '';
+    if (ch === 'push') this.play('ui_push', -5);
+    else if (ch === 'chat') this.play('ui_chat', -5);
+    else if (ch === 'voice') this.play('ui_chat', -5, 0.8);
+    else if (ch === 'call' && this._lastCh !== 'call') {
+      for (let i = 0; i < 3; i++) setTimeout(() => this.play('ui_ring', -4), i * 320);
+    }
+    this._lastCh = line.scene ? '' : ch;
+  }
+
+  _glide(node, db) {
+    if (!node || !node.gain) return;
+    node.curDb = lerp(node.curDb, db, 0.25);
+    node.gain.gain.setTargetAtTime(dbToLin(node.curDb), this.ctx.currentTime, 0.08);
+  }
+
+  update(dt) {
+    if (!this.ctx || this.ctx.state !== 'running' || !this.deps) return;
+    const { camera, player, car, life, nav, signals, hud } = this.deps;
+    const me = player.getFocusPosition();
+
+    // Update listener transform
+    const L = this.ctx.listener;
+    if (L.positionX) {
+      L.positionX.value = camera.position.x;
+      L.positionY.value = camera.position.y;
+      L.positionZ.value = camera.position.z;
+    }
+
+    // Ambience mix
+    this._tMix -= dt;
+    if (this._tMix <= 0) {
+      this._tMix = 0.25;
+      const d = nav.closestRoadDistance(me.x, me.z);
+      const nearRoad = clamp(1 - (d - 6) / 45, 0, 1);
+      const park = clamp((d - 25) / 40, 0, 1);
+      this._glide(this.ambTraffic, lerp(-34, -14, nearRoad) - (this.evening ? 8 : 0));
+      this._glide(this.ambPark, this.evening ? -60 : lerp(-40, -15, park));
+      this._glide(this.ambBirds, this.evening || this.rain > 0.2 ? -60 : lerp(-44, -18, park));
+      this._glide(this.ambRain, this.rain > 0.2 ? -13 : -60);
+      this._glide(this.ambNight, this.evening && this.rain < 0.2 ? -20 : -60);
+      this._glide(this.ambCityEuro, -18 - park * 4 - (this.evening ? 4 : 0));
+      this._glide(this.ambCity, -15 - park * 5 - (this.evening ? 3 : 0));
+      if (this.beeper?.panner && signals.junctions.length) {
+        let bx = 0, bz = 0, bd = Infinity;
+        for (const j of signals.junctions) {
+          const dd = (j.c[0] - me.x) ** 2 + (j.c[1] - me.z) ** 2;
+          if (dd < bd) { bd = dd; bx = j.c[0]; bz = j.c[1]; }
+        }
+        this.beeper.panner.positionX.value = bx;
+        this.beeper.panner.positionZ.value = bz;
+      }
+    }
+
+    // Player engine (5 gears crossfade)
+    if (this.engIdle && this.engDrive) {
+      const kmh = Math.abs(car.getSpeedKmh());
+      const thr = clamp(Math.abs(car.engineForce) / 3000, 0, 1);
+      let g = 0;
+      for (let i = 1; i < GEARS.length; i++) if (kmh >= GEARS[i]) g = i;
+      const lo = GEARS[g], hi = GEARS[Math.min(g + 1, GEARS.length - 1)];
+      const k = clamp((kmh - lo) / Math.max(1, hi - lo), 0, 1);
+      const rpm = kmh > 2 ? lerp(0.35, 1.0, k) : 0.25 + thr * 0.2;
+      const mix = player.driving ? clamp(kmh / 12 + thr * 0.6, 0, 1) : 0;
+      this.engIdle.src.playbackRate.value = lerp(0.9, 1.25, rpm);
+      this.engDrive.src.playbackRate.value = lerp(0.75, 1.7, rpm) * (1 + 0.05 * g);
+      const base = player.driving ? -4 : -22;
+      this._glide(this.engIdle, base + 20 * Math.log10(Math.max(0.01, 1 - mix * 0.85)));
+      this._glide(this.engDrive, base + 20 * Math.log10(Math.max(0.01, mix)) + lerp(-8, 0, thr));
+      if (player.driving && g > this._lastGear && kmh > 10) this.play('car_shift', -12, 0.95 + Math.random() * 0.12);
+      this._lastGear = g;
+    }
+    // Electric/moped scooter motor loop when riding!
+    if (this.engScooter?.src) {
+      const bspd = Math.abs(player.bike?.speed || 0);
+      this.engScooter.src.playbackRate.value = lerp(0.85, 1.75, clamp(bspd / 11, 0, 1));
+      this._glide(this.engScooter, player.biking ? lerp(-30, -15, clamp(bspd / 8, 0, 1)) : -60);
+    }
+
+    // AI traffic spatial loops
+    this._tTraffic -= dt;
+    if (this._tTraffic <= 0) {
+      this._tTraffic = 0.4;
+      const near = [];
+      for (const c of life.cars) {
+        const d2 = (c.node.position.x - me.x) ** 2 + (c.node.position.z - me.z) ** 2;
+        if (d2 < 70 * 70) near.push({ d2, c });
+      }
+      near.sort((a, b) => a.d2 - b.d2);
+      for (let i = 0; i < this.traffic.length; i++) {
+        this.traffic[i].car = i < near.length ? near[i].c : null;
+      }
+    }
+    for (const slot of this.traffic) {
+      if (!slot.car) { this._glide(slot, -60); continue; }
+      const c = slot.car;
+      if (slot.panner) {
+        slot.panner.positionX.value = c.node.position.x;
+        slot.panner.positionZ.value = c.node.position.z;
+      }
+      if (slot.src) slot.src.playbackRate.value = lerp(0.85, 1.5, clamp(c.v / 15, 0, 1)) * (c.bus ? 0.85 : 1);
+      this._glide(slot, lerp(-18, -7, clamp(c.v / 12, 0, 1)));
+    }
+
+    // Random Bishkek horns
+    this._tHorn -= dt;
+    if (this._tHorn <= 0 && life.cars.length) {
+      this._tHorn = (5 + Math.random() * 11) * (this.evening ? 1.6 : 1);
+      for (let k = 0; k < 8; k++) {
+        const c = life.cars[Math.floor(Math.random() * life.cars.length)];
+        const d = Math.hypot(c.node.position.x - me.x, c.node.position.z - me.z);
+        if (d > 12 && d < 90) {
+          const long = Math.random() < 0.3;
+          const x = c.node.position.x, z = c.node.position.z;
+          const hName = long ? 'horn_long' : (Math.random() < 0.35 && this.buffers.has('horn_alt') ? 'horn_alt' : 'horn_short');
+          this.play3d(hName, x, z, -3, 0.9 + Math.random() * 0.22);
+          if (!long && Math.random() < 0.5) setTimeout(() => this.play3d('horn_short', x, z, -3, 0.95 + Math.random() * 0.15), 280);
+          break;
+        }
+      }
+    }
+
+    // Footsteps (only on foot, never while biking or driving)
+    if (!player.driving && !player.biking && player.onFloor) {
+      const v = player.getHorizontalSpeed();
+      if (v >= 0.6) {
+        this._stepT -= dt;
+        if (this._stepT <= 0) {
+          this._stepT = clamp(1.6 / v, 0.26, 0.6);
+          const grass = nav.closestWalkDistance(me.x, me.z) > 3.5 && nav.closestRoadDistance(me.x, me.z) > 6;
+          this._stepI = (this._stepI + 1 + Math.floor(Math.random() * 3)) % 5;
+          this.play3d(`${grass ? 'step_grass' : 'step_concrete'}_${this._stepI}`, me.x, me.z, v < 4 ? -14 : -9, 0.92 + Math.random() * 0.16);
+        }
+      }
+    }
+
+    // Phone UI SFX
+    if (hud.phoneOpen !== this._phoneWas) {
+      this._phoneWas = hud.phoneOpen;
+      this.play(this._phoneWas ? 'ui_phone_open' : 'ui_phone_close', -6);
+    }
+    if (hud.tab !== this._tabWas) {
+      this._tabWas = hud.tab;
+      this.play('ui_tab', -8);
+    }
+  }
+}

@@ -1,0 +1,202 @@
+// Shared configuration matching Godot's ChuyBlock (CLAUDE.md, ChuyLook.gd, ChuyBuilder.gd, ChuyCar.gd)
+
+export const TYPE_ID = {
+  admin: 0,
+  stalinka: 1,
+  khrushchevka: 2,
+  panel: 3,
+  modern: 4,
+  glass: 5,
+  low: 6,
+  school: 7,
+  theatre: 8,
+};
+
+export const BAY = [3.0, 3.3, 2.9, 3.0, 3.2, 1.6, 3.4, 3.6, 4.4];
+
+export const WIN_SIZE = [
+  [0.82, 0.52],
+  [0.44, 0.60],
+  [0.50, 0.52],
+  [0.52, 0.50],
+  [0.62, 0.56],
+  [0.94, 0.86],
+  [0.42, 0.46],
+  [0.64, 0.62],
+  [0.36, 0.66],
+];
+
+export const REVEAL_DEPTH = [0.30, 0.24, 0.18, 0.14, 0.16, 0.05, 0.20, 0.22, 0.30];
+
+export const MARGIN = 0.6;
+export const SIDEWALK_Y = 0.15;
+export const ARYK_DEPTH = -0.45;
+export const MANAS_POS = [11.8, 0.0, -32.3];
+export const HARDCODED_LANDMARK_IDS = new Set([36823758]); // State History Museum
+
+export const PLAYER_CFG = {
+  walk: 1.9,
+  run: 5.6,
+  accel: 14.0,
+  gravity: 22.0,
+  jump: 5.2,
+  mouseSens: 0.0024,
+  radius: 0.32,
+  height: 1.75,
+  stepH: 0.36,
+  camSpringFoot: 3.4,
+  camSpringBike: 4.3,
+  camSpringCar: 6.0,
+  camFov: 54.0,
+  camFovBoost: 10.0,
+};
+
+export const CAR_CFG = {
+  mass: 1520.0,
+  wheelRadius: 0.34,
+  rest: 0.20,
+  droop: 0.10,
+  kSpring: 42000.0,
+  cBump: 2600.0,
+  cRebound: 3600.0,
+  kArbF: 16000.0,
+  kArbR: 11000.0,
+  muDry: 0.95,
+  muWet: 0.80,
+  pMax: 150000.0,
+  fDriveMax: 6000.0,
+  fReverse: 3600.0,
+  vReverseMax: 8.0,
+  fBrake: 14000.0,
+  cda: 0.5 * 1.2 * 0.28 * 2.25,
+  crr: 0.013,
+  steerLowRad: (34.0 * Math.PI) / 180.0,
+  steerHighRad: (5.5 * Math.PI) / 180.0,
+  length: 4.885,
+  width: 1.84,
+  height: 1.47,
+  wheelbase: 2.82,
+  halfTrack: 0.79,
+  hubsDefault: [
+    [0.79, 0.34, 1.41],
+    [-0.79, 0.34, 1.41],
+    [0.79, 0.34, -1.41],
+    [-0.79, 0.34, -1.41],
+  ],
+};
+
+// Bishkek street car color mix: [r, g, b, metallic, weight]
+export const CAR_PALETTE = [
+  [0.86, 0.86, 0.84, 0.0, 0.30],
+  [0.62, 0.63, 0.64, 1.0, 0.20],
+  [0.04, 0.04, 0.045, 0.6, 0.20],
+  [0.32, 0.33, 0.35, 1.0, 0.10],
+  [0.10, 0.14, 0.24, 1.0, 0.05],
+  [0.55, 0.49, 0.40, 1.0, 0.05],
+  [0.42, 0.05, 0.05, 1.0, 0.05],
+  [0.12, 0.22, 0.16, 1.0, 0.05],
+];
+
+export const LOOK_CFG = {
+  lutSize: 33,
+  day: {
+    // Punchy golden-afternoon Bishkek daylight: deep asphalt, rich shadows, warm key / cool sky separation
+    exposure: 0.86,
+    sunAzDeg: 230.0,
+    sunElDeg: 35.0,
+    sunColor: [1.0, 0.89, 0.74],
+    sunEnergy: 3.10,
+    envIntensity: 0.78,
+    fogColor: [0.64, 0.74, 0.86],
+    fogDensity: 0.00030,
+    bloomStrength: 0.04,
+    bloomThreshold: 2.2,
+    bloomRadius: 0.22,
+  },
+  evening: {
+    exposure: 1.28,
+    sunAzDeg: 250.0,
+    sunElDeg: 14.0,
+    sunColor: [0.56, 0.64, 0.88],
+    sunEnergy: 0.24,
+    envIntensity: 0.34,
+    fogColor: [0.14, 0.16, 0.22],
+    fogDensity: 0.00028,
+    bloomStrength: 0.15,
+    bloomThreshold: 1.45,
+    bloomRadius: 0.34,
+  },
+};
+
+// Rendering upgrades (src/pbr.js, src/fx.js). Defaults here, URL overrides: ?pbr=0, ?fx=0, ?hdri=1, ?wet=1
+const _q = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+const _flag = (k, d) => (_q.has(k) ? _q.get(k) !== '0' : d);
+export const FX_CFG = {
+  pbr: _flag('pbr', true),       // CC0 PBR sets on asphalt, lawn, kerbs, OSM facades
+  hdri: _flag('hdri', false),    // urban street HDRI for lighting / reflections only (background stays)
+  fx: _flag('fx', true),         // N8AO instead of GTAO (fixes the dark shards on foliage cards, half the draws), height fog, grain
+  wet: _flag('wet', false),      // wet streets after rain (no rain particles)
+  grain: 0.035,
+  heightFog: { density: 0.0005, falloff: 0.035 },   // extra fog per metre at y = 0, e-folding 1/falloff m
+};
+
+export const SIGN_UV = { crossing: 0, main: 1, giveway: 2, bus: 3 };
+
+export const STORY_BRAND = 'Рабдекс Еда';
+export const DEBT_TOTAL = 120000;
+
+export function makeRng(seed) {
+  let s = seed >>> 0;
+  return {
+    next() {
+      s = (s + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    },
+    range(a, b) {
+      return a + (b - a) * this.next();
+    },
+    int(a, b) {
+      return Math.floor(this.range(a, b + 0.999999));
+    },
+  };
+}
+
+export function hash2(x, y) {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+export function lerpAngle(a, b, t) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
+
+export function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+export function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+export function fmtMoney(v) {
+  const neg = v < 0;
+  const s = String(Math.abs(Math.round(v)));
+  return (neg ? '-' : '') + s.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+export function pointInPolygon(px, pz, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], zi = ring[i][1];
+    const xj = ring[j][0], zj = ring[j][1];
+    if ((zi > pz) !== (zj > pz) && px < ((xj - xi) * (pz - zi)) / (zj - zi + 1e-12) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}

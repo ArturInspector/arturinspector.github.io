@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Бишкек · Проспект Чуй (Three.js)</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/three/build/three.module.js",
+        "three/addons/": "/three/examples/jsm/",
+        "three/examples/jsm/": "/three/examples/jsm/",
+        "postprocessing": "/vendor/n8ao/postprocessing-shim.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <!-- Loading Screen -->
+  <div id="loading">
+    <div class="loading-card">
+      <div class="loading-badge">BISHKEK · CHUY × ERKINDIK</div>
+      <h1>Рабдекс Еда: Бишкек</h1>
+      <p id="loading-text">Загружаем квартал…</p>
+      <div class="loading-bar"><div id="loading-fill"></div></div>
+      <div class="loading-sub" id="loading-sub">Three.js WebGL2 · PBR · ACES · 3D LUT · Web Audio</div>
+    </div>
+  </div>
+
+  <!-- Welcome Overlay -->
+  <div id="welcome" class="hidden">
+    <div class="welcome-card">
+      <div class="welcome-eyebrow">ПРОСПЕКТ ЧУЙ · ЭРКИНДИК · АЛА-ТОО · КУРАНТЫ · ЦУМ</div>
+      <h1>Рабдекс Еда: Бишкек</h1>
+      <p class="welcome-story">
+        Ты — Нурик из Кочкорки. Вчера на прокатном велике ты въехал в Лексус Беки Бакировича.
+        Долг — <b>120 000 сом</b>. Начинай смену на велосипеде прямо у входа или садись в Camry.
+      </p>
+      <div class="welcome-keys">
+        <div><kbd>WASD</kbd> идти / ехать</div>
+        <div><kbd>Shift</kbd> спринт</div>
+        <div><kbd>F</kbd> велик / Camry</div>
+        <div><kbd>H</kbd> звонок / сигнал</div>
+        <div><kbd>B</kbd> радио (<kbd>[</kbd><kbd>]</kbd> трек)</div>
+        <div><kbd>Tab</kbd> телефон</div>
+        <div><kbd>M</kbd> радар</div>
+        <div><kbd>1</kbd>–<kbd>6</kbd> виды · <kbd>0</kbd> игра</div>
+        <div><kbd>N</kbd> вечер · <kbd>R</kbd> дождь</div>
+        <div><kbd>G</kbd> смог · <kbd>J</kbd> снег</div>
+      </div>
+      <div class="welcome-actions">
+        <button id="btn-play" class="btn-primary">Начать смену</button>
+        <button id="btn-drive" class="btn-secondary">Свободная езда (Camry)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Minimal Layered HUD -->
+  <div id="hud" class="hidden">
+    <div id="target-pin" class="hidden"><span class="pin-dot"></span><span id="target-pin-dist"></span></div>
+    <!-- Layer 1 — Top Left: Balance + subtle debt bar + chapter -->
+    <div id="wallet-box">
+      <div id="lbl-wallet">0 сом</div>
+      <div class="debt-mini" title="Долг Беке Бакировичу">
+        <div class="debt-mini-track"><div id="wallet-debt-bar"></div></div>
+        <span id="lbl-debt-mini">120 000</span>
+      </div>
+      <div id="lbl-chapter">Пролог</div>
+    </div>
+
+    <!-- Layer 1 — Top Center: Contextual active order pill + turn indicator -->
+    <div id="top-center">
+      <div id="order-strip" class="idle">
+        <span id="strip-dot"></span>
+        <span id="strip-chip">НА ЛИНИИ</span>
+        <span id="strip-place">Ожидание заказа</span>
+        <span id="strip-dist"></span>
+        <span id="strip-timer"></span>
+        <span id="strip-pay"></span>
+      </div>
+      <div id="turn-row" class="hidden">
+        <span id="turn-arrow">↱</span>
+        <span id="turn-label"></span>
+      </div>
+      <div id="nav-box" class="hidden">
+        <span class="trigis-tag">ТриГИС</span>
+        <span id="nav-text"></span>
+      </div>
+    </div>
+
+    <!-- Layer 2 — Top Right: Compact Season/Weather switcher + sleek dark pushes -->
+    <div id="env-wrap">
+      <button id="env-btn" title="Погода и сезон (V)">☀️ Лето · Ясно</button>
+      <div id="env-pop" class="hidden">
+        <div class="env-label">Сезон</div>
+        <div class="env-row" data-group="season">
+          <button data-val="summer" class="active">Лето</button>
+          <button data-val="autumn">Осень</button>
+          <button data-val="winter">Зима</button>
+        </div>
+        <div class="env-label">Погода</div>
+        <div class="env-row" data-group="weather">
+          <button data-val="clear" class="active">Ясно</button>
+          <button data-val="rain">Дождь</button>
+          <button data-val="smog">Смог</button>
+        </div>
+        <div class="env-label">Время</div>
+        <div class="env-row" data-group="time">
+          <button data-val="day" class="active">День</button>
+          <button data-val="evening">Вечер</button>
+        </div>
+        <div class="env-label">Скин</div>
+        <div class="env-row env-row-skins" data-group="skin">
+          <button data-val="rb_male_17" class="active">Курьер</button>
+          <button data-val="rb_male_10">Спорт</button>
+          <button data-val="rb_delivery">Фланель</button>
+          <button data-val="rb_male_04">Худи</button>
+          <button data-val="rb_female_11">Девушка</button>
+          <button data-val="nurik">Нурик</button>
+        </div>
+      </div>
+    </div>
+    <div id="push-box"></div>
+
+    <!-- Layer 3 — On-Demand Perf Overlay (F4) -->
+    <div id="perf-box" class="hidden"></div>
+
+    <!-- Layer 1 — Bottom Left: GTA-style rectangular radar with integrated order bar & icons -->
+    <div id="mini-wrap">
+      <div id="mini-frame">
+        <canvas id="minimap-canvas" width="480" height="330"></canvas>
+        <div class="mini-north">С</div>
+        <div id="mini-street">бульвар Эркиндик</div>
+        <div class="mini-progress-track"><div id="mini-progress-bar"></div></div>
+      </div>
+    </div>
+
+    <!-- Layer 1/2 — Bottom Right: Contextual speed badge + quiet radio pill -->
+    <div id="bottom-right">
+      <div id="speed-box" class="hidden">
+        <span id="speed-val">0</span>
+        <span class="speed-unit">км/ч</span>
+        <span id="speed-mode">CAMRY</span>
+      </div>
+      <div id="radio-box" class="hidden paused">
+        <div class="radio-eq" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div id="radio-title">Радио Бишкек</div>
+        <button id="radio-prev" title="Предыдущий ([)">‹</button>
+        <button id="radio-toggle" title="Пауза / пуск (B)">▶</button>
+        <button id="radio-next" title="Следующий (])">›</button>
+      </div>
+    </div>
+
+    <!-- Layer 2 — Bottom Center: Contextual keycap prompt + dialogue subtitles -->
+    <div id="bottom-center">
+      <div id="lbl-prompt" class="hidden"></div>
+      <div id="sub-box" class="hidden">
+        <div id="sub-head"></div>
+        <div id="sub-text"></div>
+      </div>
+      <div id="hint-box" class="hidden"></div>
+    </div>
+
+    <div id="toast-box" class="hidden"></div>
+
+    <!-- Layer 3 — Phone: Рабдекс Еда (Tab) -->
+    <div id="phone" class="hidden">
+      <div class="phone-status">
+        <span id="p-clock">15:30</span>
+        <span class="phone-notch"></span>
+        <span id="p-batt">23%</span>
+      </div>
+      <div class="phone-header">
+        <div class="phone-logo">Я</div>
+        <div class="phone-title">
+          <b>Рабдекс Еда</b>
+          <span id="p-role">Раб-стажёр</span>
+        </div>
+        <div id="p-rating">5.0★</div>
+      </div>
+
+      <!-- Page 0: Order + Big Map -->
+      <div class="phone-page" id="phone-page-0">
+        <div class="phone-map-wrap">
+          <canvas id="phone-map-canvas" width="320" height="220"></canvas>
+        </div>
+        <div class="phone-card">
+          <div class="phone-row"><span id="p-chip" class="chip-muted">НА ЛИНИИ</span><span id="p-timer">--:--</span></div>
+          <div id="p-place" class="phone-place">Ждём заказ…</div>
+          <div id="p-what" class="phone-muted">Заказы назначаются автоматически</div>
+          <div id="p-mods" class="phone-mods"></div>
+          <div class="phone-bar-bg"><div id="p-bar"></div></div>
+          <div class="phone-row phone-stats">
+            <span id="p-dist">—</span>
+            <span id="p-pay" class="green">—</span>
+          </div>
+        </div>
+        <div class="phone-row phone-env">
+          <span id="p-weather">Сухо · день</span>
+          <span id="p-shift">0 доставок · ×1.0</span>
+        </div>
+      </div>
+
+      <!-- Page 1: Chats -->
+      <div class="phone-page hidden" id="phone-page-1">
+        <div id="chat-list"></div>
+      </div>
+
+      <!-- Page 2: Debt & Settings -->
+      <div class="phone-page hidden" id="phone-page-2">
+        <div class="phone-card debt-card">
+          <div class="phone-muted">ДОЛГ БЕКЕ БАКИРОВИЧУ</div>
+          <div id="d-debt" class="debt-big">120 000 сом</div>
+          <div class="phone-bar-bg"><div id="d-bar"></div></div>
+          <div class="debt-kv"><span>Платёж за главу</span><b id="d-next">0 сом</b></div>
+          <div class="debt-kv"><span>В кошельке</span><b id="d-wallet">0 сом</b></div>
+          <div class="debt-kv"><span>Транспорт</span><b id="d-car">пешком</b></div>
+          <div class="debt-kv"><span>Глава</span><b id="d-chapter">Пролог</b></div>
+          <div class="debt-kv"><span>Мат (F3)</span><b id="d-mat">включён</b></div>
+        </div>
+        <div class="phone-card">
+          <div class="phone-muted">СТАТУС КУРЬЕРА</div>
+          <div id="d-rank-note" class="phone-muted" style="margin-top:6px">
+            Подсказка: велосипед открыт сразу у входа. <kbd>F1</kbd> — управление, <kbd>F4</kbd> — метрики FPS/GPU.
+          </div>
+        </div>
+      </div>
+
+      <div class="phone-tabs">
+        <button data-tab="0" class="active">Заказ</button>
+        <button data-tab="1">Чаты <span id="unread-badge" class="hidden">0</span></button>
+        <button data-tab="2">Долг</button>
+      </div>
+    </div>
+
+    <!-- F1 Help Modal -->
+    <div id="help-modal" class="hidden">
+      <div class="help-card">
+        <h3>Управление</h3>
+        <ul>
+          <li><kbd>WASD</kbd> / стрелки — идти / ехать, <kbd>Shift</kbd> — спринт</li>
+          <li><kbd>Space</kbd> — прыжок / ручной тормоз</li>
+          <li><kbd>Мышь</kbd> — обзор, <kbd>Колесо</kbd> — дистанция камеры</li>
+          <li><kbd>F</kbd> — сесть / слезть (велосипед или Camry XV70)</li>
+          <li><kbd>H</kbd> — звонок (велосипед) / клаксон (Camry)</li>
+          <li><kbd>B</kbd> — радио пуск/пауза, <kbd>[</kbd>/<kbd>]</kbd> — трек, <kbd>-</kbd>/<kbd>=</kbd> — громкость</li>
+          <li><kbd>1</kbd>–<kbd>6</kbd> — обзор сцен (спавн, Чуй, Куранты, Ала-Тоо, кинотеатр, ЦУМ), <kbd>0</kbd> — к игроку</li>
+          <li><kbd>L</kbd> — фары, <kbd>N</kbd> — день / вечер, <kbd>R</kbd> — дождь / сухо</li>
+          <li><kbd>G</kbd> — бишкекский смог (AQI), <kbd>J</kbd> — снег и гололёд</li>
+          <li><kbd>M</kbd> — увеличить радар, <kbd>Tab</kbd> — телефон (<kbd>Q</kbd>/<kbd>E</kbd> вкладки)</li>
+          <li><kbd>Enter</kbd> — пропустить реплику, <kbd>Esc</kbd> — закрыть окно</li>
+          <li><kbd>F2</kbd> — качество (тени/FXAA), <kbd>F3</kbd> — мат, <kbd>F4</kbd> — FPS/GPU монитор</li>
+        </ul>
+        <button id="btn-help-close" class="btn-primary" style="margin-top:12px;width:100%">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

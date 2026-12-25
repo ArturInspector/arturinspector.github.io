@@ -1,0 +1,766 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { PLAYER_CFG, lerp, lerpAngle, clamp } from './config.js';
+import { createCarShadowMaterial } from './shaders.js';
+import { cleanMintIdleClip, rebindMintToStandingFrame, fixMintLegWeights } from './peds.js';
+
+export const PLAYER_SKINS = [
+  { id: 'rb_male_17', label: 'Курьер', file: '/web-assets/characters/rocketbox/Male_Adult_17.glb?v=2', flip: 0, rig: 'rb', height: 1.78 },
+  { id: 'rb_male_10', label: 'Спорт', file: '/web-assets/characters/rocketbox/Male_Adult_10.glb?v=2', flip: 0, rig: 'rb', height: 1.76 },
+  { id: 'rb_delivery', label: 'Фланель', file: '/web-assets/characters/rocketbox/Delivery_Male_01.glb?v=2', flip: 0, rig: 'rb', height: 1.79 },
+  { id: 'rb_male_04', label: 'Худи', file: '/web-assets/characters/rocketbox/Male_Adult_04.glb?v=2', flip: 0, rig: 'rb', height: 1.77 },
+  { id: 'rb_female_11', label: 'Девушка', file: '/web-assets/characters/rocketbox/Female_Adult_11.glb?v=2', flip: 0, rig: 'rb', height: 1.67 },
+  { id: 'nurik', label: 'Нурик', file: '/web-assets/characters/courier_nurik.glb', flip: Math.PI, rig: 'mixamo', height: 1.74 },
+];
+
+const RIDE_TARGETS = {
+  // Exact directions in avatarYaw space (+Z forward, +Y up, +X left) matched to scooter GLB
+  lThigh: new THREE.Vector3(0.31, -0.44, 0.84).normalize(),
+  rThigh: new THREE.Vector3(-0.31, -0.44, 0.84).normalize(),
+  lShin: new THREE.Vector3(-0.02, -0.96, -0.29).normalize(),
+  rShin: new THREE.Vector3(0.02, -0.96, -0.29).normalize(),
+  lUpperArm: new THREE.Vector3(0.58, -0.44, 0.68).normalize(),
+  rUpperArm: new THREE.Vector3(-0.58, -0.44, 0.68).normalize(),
+  lForeArm: new THREE.Vector3(0.04, -0.22, 0.97).normalize(),
+  rForeArm: new THREE.Vector3(-0.04, -0.22, 0.97).normalize(),
+  spine: new THREE.Vector3(0.0, 0.96, 0.28).normalize(),
+};
+
+function styleMintSkin(root) {
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const next = mats.map((m) => {
+      if (!m) return m;
+      const cm = m.clone();
+      cm.roughness = Math.max(cm.roughness ?? 0.82, 0.78);
+      cm.metalness = 0.0;
+      cm.envMapIntensity = 0.75;
+      return cm;
+    });
+    o.material = Array.isArray(o.material) ? next : next[0];
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.frustumCulled = false;
+  });
+}
+
+function measureObjectBounds(root, localSpace = false) {
+  root.updateMatrixWorld(true);
+  const bb = new THREE.Box3();
+  const v = new THREE.Vector3();
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry?.attributes?.position) return;
+    if (localSpace && !o.isSkinnedMesh) return;
+    const pos = o.geometry.attributes.position;
+    const step = Math.max(1, Math.floor(pos.count / 2500));
+    for (let i = 0; i < pos.count; i += step) {
+      v.fromBufferAttribute(pos, i);
+      if (!localSpace) v.applyMatrix4(o.matrixWorld);
+      bb.expandByPoint(v);
+    }
+  });
+  return bb;
+}
+
+// Grounded modern Bishkek courier (ped_bishkek_1 clothed human rig + beveled insulated thermal backpack)
+function styleCourier(root) {
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const next = mats.map((m) => {
+      if (!m) return m;
+      const cm = m.clone();
+      const nm = (cm.name || '').toLowerCase();
+      if (nm.includes('jacket')) {
+        cm.color.setHex(0xb88e22); // grounded mustard-ochre courier windbreaker (never neon)
+        cm.roughness = 0.88;
+        cm.metalness = 0.0;
+      } else if (nm.includes('pants')) {
+        cm.color.setHex(0x21242b);
+        cm.roughness = 0.90;
+        cm.metalness = 0.0;
+      } else if (nm.includes('shoe')) {
+        cm.color.setHex(0x24262b);
+        cm.roughness = 0.82;
+        cm.metalness = 0.0;
+      } else if (nm.includes('skin')) {
+        cm.color.setHex(0xb88a68);
+        cm.roughness = 0.78;
+        cm.metalness = 0.0;
+      } else if (nm.includes('hair')) {
+        cm.color.setHex(0x181310);
+        cm.roughness = 0.88;
+        cm.metalness = 0.0;
+      } else if (nm.includes('cap')) {
+        cm.color.setHex(0x1d2026);
+        cm.roughness = 0.94;
+        cm.metalness = 0.0;
+      }
+      return cm;
+    });
+    o.material = Array.isArray(o.material) ? next : next[0];
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.frustumCulled = false;
+  });
+}
+
+// Sculpted beveled thermal courier backpack (no primitive flat BoxGeometry cube!)
+function buildThermalBackpack() {
+  const bag = new THREE.Group();
+  bag.name = 'CourierBackpack';
+  const nylon = new THREE.MeshStandardMaterial({ color: 0xc2951e, roughness: 0.88, metalness: 0.0 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x1d1f24, roughness: 0.82, metalness: 0.08 });
+  const refl = new THREE.MeshStandardMaterial({ color: 0xcfd4d9, roughness: 0.35, metalness: 0.45 });
+
+  // Rounded main shell using beveled ExtrudeGeometry
+  const s = new THREE.Shape();
+  const w = 0.19, h = 0.21, r = 0.045;
+  s.moveTo(-w + r, -h); s.lineTo(w - r, -h); s.quadraticCurveTo(w, -h, w, -h + r);
+  s.lineTo(w, h - r); s.quadraticCurveTo(w, h, w - r, h);
+  s.lineTo(-w + r, h); s.quadraticCurveTo(-w, h, -w, h - r);
+  s.lineTo(-w, -h + r); s.quadraticCurveTo(-w, -h, -w + r, -h);
+  const bodyGeo = new THREE.ExtrudeGeometry(s, { depth: 0.22, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.022, bevelSegments: 3 });
+  bodyGeo.center();
+  const body = new THREE.Mesh(bodyGeo, nylon);
+  body.castShadow = true;
+  bag.add(body);
+
+  // Dark padded top lid flap & seam lip
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.045, 0.265), trim);
+  lid.position.set(0, 0.20, 0);
+  bag.add(lid);
+  // Reflective safety band across back + vertical buckle straps
+  const band = new THREE.Mesh(new THREE.BoxGeometry(0.405, 0.038, 0.012), refl);
+  band.position.set(0, 0.04, -0.135);
+  bag.add(band);
+  for (const sx of [-0.11, 0.11]) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.40, 0.018), trim);
+    strap.position.set(sx, 0.0, -0.135);
+    const shoulder = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.34, 0.16), trim);
+    shoulder.position.set(sx, 0.05, 0.14);
+    shoulder.rotation.x = 0.25;
+    bag.add(strap, shoulder);
+  }
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.01, 6, 12, Math.PI), trim);
+  handle.position.set(0, 0.225, 0);
+  bag.add(handle);
+  return bag;
+}
+export class PlayerController {
+  constructor(scene, camera, physics) {
+    this.scene = scene;
+    this.camera = camera;
+    this.physics = physics;
+
+    this.root = new THREE.Group();
+    this.root.name = 'Player';
+    scene.add(this.root);
+
+    this.position = this.root.position;
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.onFloor = true;
+    this.yaw = 0;
+    this.camYaw = Math.PI;
+    this.camPitch = -0.16;
+    this.driving = false;
+    this.biking = false;
+    this.car = null;
+    this.bike = null;
+    this.carrying = false;
+    this.shotLock = false;
+    this._mouseMovedAt = 0;
+    this._springCur = PLAYER_CFG.camSpringFoot;
+    this._zoomOffset = 0;
+    this._pivPos = new THREE.Vector3();
+    this._pivInit = false;
+    this._shake = 0;
+
+    this.avatar = null;
+    this.avatarYaw = null;
+    this.mixer = null;
+    this.actions = {};
+    this.curAnim = '';
+    this.bag = null;
+    this.skinId = 'rb_male_17';
+    this._skinRig = 'rb';
+    this._skinCache = new Map();
+    this._skinSeq = 0;
+    this._loader = new GLTFLoader();
+    this._loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
+    this._tmpV1 = new THREE.Vector3();
+    this._tmpV2 = new THREE.Vector3();
+    this._tmpV3 = new THREE.Vector3();
+    this._tmpQ1 = new THREE.Quaternion();
+    this._tmpQ2 = new THREE.Quaternion();
+    this._tmpQ3 = new THREE.Quaternion();
+    this._tmpQ4 = new THREE.Quaternion();
+    this.listeners = { enter: [], exit: [], enterBike: [], exitBike: [] };
+  }
+
+  onEnterCar(fn) { this.listeners.enter.push(fn); }
+  onExitCar(fn) { this.listeners.exit.push(fn); }
+  onEnterBike(fn) { this.listeners.enterBike.push(fn); }
+  onExitBike(fn) { this.listeners.exitBike.push(fn); }
+
+  _collectBones(root, rig) {
+    const bones = {};
+    root.traverse((o) => {
+      if (!o.isBone) return;
+      const n = o.name;
+      if (rig === 'rb') {
+        // GLTFLoader sanitizes spaces to '_' ('Bip01 L Thigh' -> 'Bip01_L_Thigh')
+        if (/Pelvis$/i.test(n)) bones.hips = o;
+        else if (/Spine1$/i.test(n)) bones.spine = o;
+        else if (/Neck$/i.test(n)) bones.neck = o;
+        else if (/L_Thigh$/i.test(n)) bones.lUpLeg = o;
+        else if (/L_Calf$/i.test(n)) bones.lLeg = o;
+        else if (/L_Foot$/i.test(n)) bones.lFoot = o;
+        else if (/R_Thigh$/i.test(n)) bones.rUpLeg = o;
+        else if (/R_Calf$/i.test(n)) bones.rLeg = o;
+        else if (/R_Foot$/i.test(n)) bones.rFoot = o;
+        else if (/L_UpperArm$/i.test(n)) bones.lArm = o;
+        else if (/L_Forearm$/i.test(n)) bones.lFore = o;
+        else if (/L_Hand$/i.test(n)) bones.lHand = o;
+        else if (/R_UpperArm$/i.test(n)) bones.rArm = o;
+        else if (/R_Forearm$/i.test(n)) bones.rFore = o;
+        else if (/R_Hand$/i.test(n)) bones.rHand = o;
+      } else if (rig === 'ped') {
+        // GLTFLoader strips '.' via PropertyBinding.sanitizeNodeName ('UpperLeg.L' -> 'UpperLegL')!
+        if (/^Hips$/i.test(n)) bones.hips = o;
+        else if (/^Torso$/i.test(n)) bones.spine = o;
+        else if (/^Neck$/i.test(n)) bones.neck = o;
+        else if (/^UpperLeg\.?L$/i.test(n)) bones.lUpLeg = o;
+        else if (/^LowerLeg\.?L$/i.test(n)) bones.lLeg = o;
+        else if (/^Foot\.?L$/i.test(n)) bones.lFoot = o;
+        else if (/^UpperLeg\.?R$/i.test(n)) bones.rUpLeg = o;
+        else if (/^LowerLeg\.?R$/i.test(n)) bones.rLeg = o;
+        else if (/^Foot\.?R$/i.test(n)) bones.rFoot = o;
+        else if (/^UpperArm\.?L$/i.test(n)) bones.lArm = o;
+        else if (/^LowerArm\.?L$/i.test(n)) bones.lFore = o;
+        else if (/^Palm\.?L$/i.test(n)) bones.lHand = o;
+        else if (/^UpperArm\.?R$/i.test(n)) bones.rArm = o;
+        else if (/^LowerArm\.?R$/i.test(n)) bones.rFore = o;
+        else if (/^Palm\.?R$/i.test(n)) bones.rHand = o;
+      } else {
+        if (/LeftUpLeg$/i.test(n)) bones.lUpLeg = o;
+        else if (/RightUpLeg$/i.test(n)) bones.rUpLeg = o;
+        else if (/LeftLeg$/i.test(n)) bones.lLeg = o;
+        else if (/RightLeg$/i.test(n)) bones.rLeg = o;
+        else if (/LeftArm$/i.test(n)) bones.lArm = o;
+        else if (/RightArm$/i.test(n)) bones.rArm = o;
+        else if (/LeftForeArm$/i.test(n)) bones.lFore = o;
+        else if (/RightForeArm$/i.test(n)) bones.rFore = o;
+        else if (/Spine$/i.test(n)) bones.spine = o;
+        else if (/Hips$/i.test(n)) bones.hips = o;
+      }
+    });
+    return bones;
+  }
+
+  async _loadSkinEntry(def) {
+    if (this._skinCache.has(def.id)) return this._skinCache.get(def.id);
+    const gltf = await this._loader.loadAsync(def.file);
+    const root = gltf.scene;
+    if (def.rig === 'ped') {
+      const rawIdle = gltf.animations.find((c) => /idle/i.test(c.name));
+      rebindMintToStandingFrame(root, rawIdle);
+      fixMintLegWeights(root);
+    }
+    root.rotation.y = def.flip;
+    if (def.rig === 'rb' || def.rig === 'ped') styleMintSkin(root);
+    else styleCourier(root);
+
+    const mixer = new THREE.AnimationMixer(root);
+    const actions = {};
+    for (const clip of gltf.animations) {
+      const nm = clip.name.toLowerCase();
+      let key = null;
+      if (/ride/.test(nm)) key = 'ride';
+      else if (/sit/.test(nm)) key = 'sit';
+      else if (/run/.test(nm)) key = 'run';
+      else if (/walk/.test(nm)) key = 'walk';
+      else if (/idle/.test(nm)) key = 'idle';
+      if (key && !actions[key]) {
+        const useClip = (key === 'idle' && def.rig === 'ped') ? cleanMintIdleClip(clip) : clip;
+        const act = mixer.clipAction(useClip);
+        act.setLoop(THREE.LoopRepeat, Infinity);
+        actions[key] = act;
+      }
+    }
+    if (actions.idle) {
+      actions.idle.reset().setEffectiveWeight(1.0).play();
+      mixer.setTime(0);
+    }
+
+    let baseX = 0;
+    let baseY = 0;
+    let baseZ = 0;
+    const bones = this._collectBones(root, def.rig);
+    let hipRestY = 0.84;
+    if (def.rig === 'rb' || def.rig === 'ped') {
+      // Both Rocketbox Bip01 (scale 0.01) and Mint.gg PedRig (scale 100) encode armature scale cancelled
+      // by inverseBindMatrices; measure raw SkinnedMesh positions to avoid scale collapse/blowup!
+      const bb = measureObjectBounds(root, true);
+      const h = Math.max(0.2, bb.max.y - bb.min.y);
+      const targetH = def.height || 1.76;
+      const norm = targetH / h;
+      root.scale.multiplyScalar(norm);
+      baseX = -((bb.min.x + bb.max.x) * 0.5) * norm;
+      baseY = -bb.min.y * norm;
+      baseZ = -((bb.min.z + bb.max.z) * 0.5) * norm;
+      root.position.set(baseX, baseY, baseZ);
+      root.updateMatrixWorld(true);
+      if (bones.hips) {
+        const pH = bones.hips.getWorldPosition(new THREE.Vector3());
+        hipRestY = clamp(pH.y, 0.55, 1.15);
+      }
+    }
+
+    const entry = { def, root, mixer, actions, bones, baseX, baseY, baseZ, hipRestY };
+    this._skinCache.set(def.id, entry);
+    return entry;
+  }
+
+  async setSkin(id, save = true) {
+    const def = PLAYER_SKINS.find((s) => s.id === id) || PLAYER_SKINS[0];
+    const seq = ++this._skinSeq;
+    let entry;
+    try {
+      entry = await this._loadSkinEntry(def);
+    } catch (err) {
+      console.warn('skin load failed:', def.id, err);
+      if (def.id !== 'nurik') return this.setSkin('nurik', false);
+      return false;
+    }
+    if (seq !== this._skinSeq) return false;
+
+    if (this.avatar && this.avatar !== entry.root && this.avatarYaw) {
+      this.avatar.visible = false;
+    }
+    if (!entry.root.parent && this.avatarYaw) {
+      this.avatarYaw.add(entry.root);
+    }
+    entry.root.visible = true;
+    entry.root.position.set(entry.baseX, entry.baseY, entry.baseZ);
+
+    this.skinId = def.id;
+    this._skinRig = def.rig;
+    this._skinEntry = entry;
+    this.avatar = entry.root;
+    this.mixer = entry.mixer;
+    this.actions = entry.actions;
+    this.bones = entry.bones;
+    this.curAnim = '';
+    this._play(this.biking && this.actions.ride ? 'ride' : 'idle', true);
+    if (this.mixer) this.mixer.update(0.016);
+    if (this.biking && (def.rig === 'ped' || def.rig === 'rb')) this._applyPedRidePose();
+    if (save) {
+      try { localStorage.setItem('bishkek_skin_v2', def.id); } catch { /* ignore */ }
+    }
+    return true;
+  }
+
+  _aimBone(bone, child, desiredAvatarDir) {
+    if (!bone || !child || !bone.parent || !this.avatarYaw) return;
+    const qAvatar = this.avatarYaw.getWorldQuaternion(this._tmpQ1);
+    const desiredW = this._tmpV3.copy(desiredAvatarDir).applyQuaternion(qAvatar).normalize();
+    const p0 = bone.getWorldPosition(this._tmpV1);
+    const p1 = child.getWorldPosition(this._tmpV2);
+    const curW = p1.sub(p0);
+    if (curW.lengthSq() < 1e-6) return;
+    curW.normalize();
+    const dq = this._tmpQ2.setFromUnitVectors(curW, desiredW);
+    const curWorldQ = bone.getWorldQuaternion(this._tmpQ3);
+    const newWorldQ = dq.multiply(curWorldQ);
+    const parentInv = bone.parent.getWorldQuaternion(this._tmpQ4).invert();
+    bone.quaternion.copy(parentInv.multiply(newWorldQ));
+    bone.updateMatrixWorld(true);
+  }
+
+  _applyPedRidePose() {
+    const e = this._skinEntry;
+    if (!e || !this.avatarYaw) return;
+    const b = e.bones;
+    if (e.def.rig === 'rb') {
+      // Rocketbox Bip01 studio A-pose rig has clean shoulder/hip weights -> crisp scooter Ride pose!
+      // e.baseY - 0.14 seats Bip01_Pelvis at ~0.75m (scooter seat) and Bip01_Head at ~1.48m clearly above the bag!
+      e.root.position.set(e.baseX, e.baseY - 0.08, e.baseZ - 0.06);
+      this.avatarYaw.updateMatrixWorld(true);
+      this._aimBone(b.spine, b.neck, new THREE.Vector3(0.0, 0.96, 0.28).normalize());
+      this._aimBone(b.lUpLeg, b.lLeg, new THREE.Vector3(0.22, -0.45, 0.86).normalize());
+      this._aimBone(b.lLeg, b.lFoot, new THREE.Vector3(-0.02, -0.96, -0.26).normalize());
+      this._aimBone(b.rUpLeg, b.rLeg, new THREE.Vector3(-0.22, -0.45, 0.86).normalize());
+      this._aimBone(b.rLeg, b.rFoot, new THREE.Vector3(0.02, -0.96, -0.26).normalize());
+      this._aimBone(b.lArm, b.lFore, new THREE.Vector3(0.32, -0.48, 0.81).normalize());
+      this._aimBone(b.lFore, b.lHand, new THREE.Vector3(0.08, -0.18, 0.98).normalize());
+      this._aimBone(b.rArm, b.rFore, new THREE.Vector3(-0.32, -0.48, 0.81).normalize());
+      this._aimBone(b.rFore, b.rHand, new THREE.Vector3(-0.08, -0.18, 0.98).normalize());
+      return;
+    }
+    if (e.def.rig !== 'ped') return;
+    e.root.position.set(e.baseX, e.baseY - 0.04, e.baseZ - 0.05);
+    this.avatarYaw.updateMatrixWorld(true);
+    this._aimBone(b.spine, b.neck, new THREE.Vector3(0.0, 0.985, 0.17).normalize());
+    this._aimBone(b.lFore, b.lHand, new THREE.Vector3(0.10, -0.58, 0.81).normalize());
+    this._aimBone(b.rFore, b.rHand, new THREE.Vector3(-0.10, -0.58, 0.81).normalize());
+  }
+
+  async setup(spawn, initialSkin = 'rb_male_17') {
+    this.avatarYaw = new THREE.Group();
+    this.root.add(this.avatarYaw);
+
+    // Tight ground contact AO quad under player feet
+    const aoGeo = new THREE.PlaneGeometry(0.85, 0.85);
+    aoGeo.rotateX(-Math.PI * 0.5);
+    this.footAO = new THREE.Mesh(aoGeo, createCarShadowMaterial(0.68));
+    this.footAO.position.y = 0.02;
+    this.root.add(this.footAO);
+
+    await this.setSkin(initialSkin, false);
+
+    // Realistic beveled insulated thermal courier backpack on courier's ACTUAL back (-Z in avatarYaw!)
+    this.bag = buildThermalBackpack();
+    this.bag.position.set(0, 1.24, -0.22);
+    this.bag.visible = true;
+    this.avatarYaw.add(this.bag);
+
+    const gy = this.physics.groundHeight(spawn.x, spawn.z);
+    this.root.position.set(spawn.x, gy, spawn.z);
+    this.yaw = spawn.yaw;
+    this.avatarYaw.rotation.y = this.yaw;
+    this.camYaw = this.yaw + Math.PI;
+  }
+
+  attachCar(car) {
+    this.car = car;
+  }
+
+  attachBike(bike) {
+    this.bike = bike;
+  }
+
+  onWheelDelta(deltaY) {
+    this._zoomOffset = clamp(this._zoomOffset + Math.sign(deltaY) * 0.55, -1.2, 3.6);
+  }
+
+  setCarrying(on) {
+    this.carrying = on;
+    if (this.bag) this.bag.visible = on;
+  }
+
+  _play(name, instant = false) {
+    if (this.curAnim === name || !this.actions[name]) return;
+    const next = this.actions[name];
+    const prev = this.actions[this.curAnim];
+    if (instant) {
+      next.reset().setEffectiveWeight(1.0).play();
+      if (prev) prev.stop();
+    } else {
+      next.reset().fadeIn(0.22).play();
+      if (prev) prev.fadeOut(0.22);
+    }
+    this.curAnim = name;
+  }
+
+  addShake(amount = 0.25) {
+    this._shake = Math.min(0.45, Math.max(this._shake, amount));
+  }
+
+  onMouseDelta(dx, dy) {
+    this.camYaw -= dx * PLAYER_CFG.mouseSens;
+    this.camPitch = clamp(this.camPitch - dy * PLAYER_CFG.mouseSens, -0.95, 0.42);
+    this._mouseMovedAt = performance.now();
+  }
+
+  enterCar() {
+    if (!this.car || this.driving) return;
+    if (this.biking) this.exitBike();
+    this.driving = true;
+    this.root.visible = false;
+    this.car.setActive(true);
+    this.camYaw = this.car.yaw + Math.PI;
+    this.camPitch = -0.14;
+    this._zoomOffset = 0;
+    this._pivInit = false;
+    this.listeners.enter.forEach((fn) => fn());
+  }
+
+  exitCar() {
+    if (!this.car || !this.driving) return;
+    this.driving = false;
+    this.car.setActive(false);
+    const sx = -Math.cos(this.car.yaw);
+    const sz = Math.sin(this.car.yaw);
+    const ex = this.car.position.x + sx * 1.85;
+    const ez = this.car.position.z + sz * 1.85;
+    const gy = this.physics.groundHeight(ex, ez);
+    this.root.position.set(ex, gy + 0.05, ez);
+    if (this.avatarYaw) {
+      this.avatarYaw.position.set(0, 0, 0);
+      this.avatarYaw.rotation.set(0, this.yaw, 0);
+    }
+    this.vx = this.vy = this.vz = 0;
+    this.root.visible = true;
+    this._zoomOffset = 0;
+    this.listeners.exit.forEach((fn) => fn());
+  }
+
+  enterBike() {
+    if (!this.bike || this.biking) return;
+    if (this.driving) this.exitCar();
+    this.biking = true;
+    this.bike.setActive(true);
+    this.root.visible = true;
+    this.camYaw = this.bike.yaw + Math.PI;
+    this.camPitch = -0.15;
+    this._zoomOffset = 0;
+    this._pivInit = false;
+    this._play(this.actions.ride ? 'ride' : 'idle', true);
+    if (this.mixer) this.mixer.update(0.016);
+    this.listeners.enterBike.forEach((fn) => fn());
+  }
+
+  exitBike() {
+    if (!this.bike || !this.biking) return;
+    this.biking = false;
+    this.bike.setActive(false);
+    const sx = -Math.cos(this.bike.yaw);
+    const sz = Math.sin(this.bike.yaw);
+    const ex = this.bike.position.x + sx * 1.05;
+    const ez = this.bike.position.z + sz * 1.05;
+    const gy = this.physics.groundHeight(ex, ez);
+    this.root.position.set(ex, gy + 0.04, ez);
+    if (this.avatarYaw) {
+      this.avatarYaw.position.set(0, 0, 0);
+      this.avatarYaw.rotation.set(0, this.bike.yaw, 0);
+    }
+    if (this._skinEntry) this._skinEntry.root.position.set(this._skinEntry.baseX, this._skinEntry.baseY, this._skinEntry.baseZ);
+    this.vx = this.vy = this.vz = 0;
+    this.root.visible = true;
+    this._zoomOffset = 0;
+    this.listeners.exitBike.forEach((fn) => fn());
+  }
+
+  getFocusPosition() {
+    if (this.driving && this.car) return this.car.position;
+    if (this.biking && this.bike) return this.bike.position;
+    return this.root.position;
+  }
+
+  getFocusYaw() {
+    if (this.driving && this.car) return this.car.yaw;
+    if (this.biking && this.bike) return this.bike.yaw;
+    return this.yaw;
+  }
+
+  getHorizontalSpeed() {
+    if (this.driving && this.car) return Math.abs(this.car.speed);
+    if (this.biking && this.bike) return Math.abs(this.bike.speed);
+    return Math.hypot(this.vx, this.vz);
+  }
+
+  lockCamera(pos, look) {
+    this.shotLock = true;
+    this.camera.position.set(pos[0], pos[1], pos[2]);
+    this.camera.lookAt(look[0], look[1], look[2]);
+    this.camera.fov = PLAYER_CFG.camFov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  unlockCamera() {
+    this.shotLock = false;
+  }
+
+  update(dt, keys) {
+    if (this.driving && this.car) {
+      this.root.position.copy(this.car.position);
+      this._updateCamera(dt);
+      return;
+    }
+    if (this.biking && this.bike) {
+      this.root.position.copy(this.bike.position);
+      this.yaw = this.bike.yaw;
+      if (this.bag) this.bag.visible = false; // scooter already carries the real thermal bag!
+      if (this.footAO) this.footAO.visible = false;
+      if (this.avatarYaw) {
+        this.avatarYaw.rotation.order = 'YXZ';
+        this.avatarYaw.rotation.set(0.0, this.bike.yaw, this.bike._lean * 0.7);
+        this.avatarYaw.position.set(0, 0, 0);
+      }
+      // Keep 'idle' pose (never Rocketbox 'sit', which drops Bip01_Pelvis by -30.4cm inside the yellow box!)
+      this._play(this.actions.ride ? 'ride' : 'idle', true);
+      if (this.mixer) this.mixer.update((this._skinRig === 'ped' || this._skinRig === 'rb') ? 0 : dt);
+      if (this._skinRig === 'ped' || this._skinRig === 'rb') this._applyPedRidePose();
+      this._updateCamera(dt);
+      return;
+    }
+    if (this._skinEntry && this._skinEntry.root.position.z !== this._skinEntry.baseZ) {
+      this._skinEntry.root.position.set(this._skinEntry.baseX, this._skinEntry.baseY, this._skinEntry.baseZ);
+    }
+    if (this.bag) this.bag.visible = true;
+    if (this.footAO) this.footAO.visible = true;
+
+    const inX = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    const inZ = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
+    const running = keys.has('ShiftLeft') || keys.has('ShiftRight');
+
+    // Camera-relative movement (Godot: basis_cam * (inX, 0, inZ))
+    const sinY = Math.sin(this.camYaw), cosY = Math.cos(this.camYaw);
+    let dx = cosY * inX + sinY * inZ;
+    let dz = -sinY * inX + cosY * inZ;
+    const dl = Math.hypot(dx, dz);
+    if (dl > 1) { dx /= dl; dz /= dl; }
+    const targetSpd = (running ? PLAYER_CFG.run : PLAYER_CFG.walk) * Math.min(1, dl);
+    const wx = dl > 0.01 ? (dx / Math.max(dl, 1e-4)) * targetSpd * Math.min(1, dl) : 0;
+    const wz = dl > 0.01 ? (dz / Math.max(dl, 1e-4)) * targetSpd * Math.min(1, dl) : 0;
+
+    // Move toward target velocity
+    const step = PLAYER_CFG.accel * dt;
+    const dvx = wx - this.vx, dvz = wz - this.vz;
+    const dvl = Math.hypot(dvx, dvz);
+    if (dvl <= step) { this.vx = wx; this.vz = wz; }
+    else { this.vx += (dvx / dvl) * step; this.vz += (dvz / dvl) * step; }
+
+    let nx = this.root.position.x + this.vx * dt;
+    let nz = this.root.position.z + this.vz * dt;
+    const col = this.physics.resolveCircle(nx, nz, PLAYER_CFG.radius);
+    nx = col.x; nz = col.z;
+
+    const targetGround = this.physics.groundHeight(nx, nz);
+    if (this.onFloor) {
+      if (keys.has('Space')) {
+        this.vy = PLAYER_CFG.jump;
+        this.onFloor = false;
+      } else if (targetGround - this.root.position.y <= PLAYER_CFG.stepH) {
+        this.root.position.y = lerp(this.root.position.y, targetGround, 1 - Math.exp(-18 * dt));
+        this.vy = 0;
+      } else {
+        this.onFloor = false;
+      }
+    }
+    if (!this.onFloor) {
+      this.vy -= PLAYER_CFG.gravity * dt;
+      this.root.position.y += this.vy * dt;
+      if (this.root.position.y <= targetGround) {
+        this.root.position.y = targetGround;
+        this.vy = 0;
+        this.onFloor = true;
+      }
+    }
+    this.root.position.x = nx;
+    this.root.position.z = nz;
+
+    const spd = Math.hypot(this.vx, this.vz);
+    if (this.avatarYaw) {
+      if (spd > 0.2) {
+        const face = Math.atan2(this.vx, this.vz);
+        this.yaw = lerpAngle(this.yaw, face, 1 - Math.exp(-12 * dt));
+        this.avatarYaw.rotation.y = this.yaw;
+        const wantRun = spd > 3.0;
+        if (wantRun && this.actions.run) {
+          this._play('run');
+          if (this.actions.walk) this.actions.walk.timeScale = 1.0;
+        } else {
+          this._play('walk');
+          if (this.actions.walk) this.actions.walk.timeScale = wantRun ? 1.55 : 1.0;
+        }
+      } else {
+        if (this.actions.walk) this.actions.walk.timeScale = 1.0;
+        this._play('idle');
+      }
+    }
+    if (this.mixer) this.mixer.update(dt);
+    this._updateCamera(dt);
+  }
+
+  _updateCamera(dt) {
+    if (this.shotLock) return;
+    const now = performance.now();
+    const sinY = Math.sin(this.camYaw), cosY = Math.cos(this.camYaw);
+    let tgtX, tgtY, tgtZ, pitch, targetDist, targetFov, dampRate;
+
+    if (this.driving && this.car) {
+      const spd = Math.abs(this.car.speed);
+      if (now - this._mouseMovedAt > 1200 && spd > 1.2) {
+        this.camYaw = lerpAngle(this.camYaw, this.car.yaw + Math.PI, 1 - Math.exp(-3.4 * dt));
+      }
+      // GTA V style low heroic chase framing: Camry anchors lower third, horizon at upper 35-40%
+      const ahead = clamp(spd * 0.14, 0.0, 2.2);
+      tgtX = this.car.position.x + Math.sin(this.car.yaw) * ahead;
+      tgtY = this.car.position.y + 1.56;
+      tgtZ = this.car.position.z + Math.cos(this.car.yaw) * ahead;
+      pitch = clamp(this.camPitch, -0.38, 0.12) - 0.02;
+      targetDist = clamp(PLAYER_CFG.camSpringCar + this._zoomOffset, 4.8, 10.5);
+      targetFov = PLAYER_CFG.camFov + clamp(spd * 0.42, 0, PLAYER_CFG.camFovBoost);
+      dampRate = 9.5;
+    } else if (this.biking && this.bike) {
+      const spd = Math.abs(this.bike.speed);
+      if (now - this._mouseMovedAt > 1000 && spd > 0.8) {
+        this.camYaw = lerpAngle(this.camYaw, this.bike.yaw + Math.PI, 1 - Math.exp(-3.8 * dt));
+      }
+      const ahead = clamp(spd * 0.10, 0.0, 1.3);
+      tgtX = this.bike.position.x + Math.sin(this.bike.yaw) * ahead;
+      tgtY = this.bike.position.y + 1.48;
+      tgtZ = this.bike.position.z + Math.cos(this.bike.yaw) * ahead;
+      pitch = clamp(this.camPitch, -0.42, 0.16) - 0.02;
+      targetDist = clamp(PLAYER_CFG.camSpringBike + this._zoomOffset, 3.2, 6.8);
+      targetFov = PLAYER_CFG.camFov + clamp(spd * 0.65, 0, 10.0);
+      dampRate = 10.5;
+    } else {
+      const spd = Math.hypot(this.vx, this.vz);
+      // Clean right-shoulder framing with subtle motion look-ahead
+      tgtX = this.root.position.x + cosY * 0.36 + this.vx * 0.06;
+      tgtY = this.root.position.y + 1.48;
+      tgtZ = this.root.position.z - sinY * 0.36 + this.vz * 0.06;
+      pitch = clamp(this.camPitch, -0.58, 0.32);
+      targetDist = clamp(PLAYER_CFG.camSpringFoot + this._zoomOffset, 2.4, 5.4);
+      targetFov = PLAYER_CFG.camFov + (spd > 3.2 ? 3.5 : 0);
+      dampRate = 12.0;
+    }
+
+    if (!this._pivInit) {
+      this._pivPos.set(tgtX, tgtY, tgtZ);
+      this._springCur = targetDist;
+      this._pivInit = true;
+    } else {
+      const pk = 1 - Math.exp(-dampRate * dt);
+      this._pivPos.x = lerp(this._pivPos.x, tgtX, pk);
+      this._pivPos.y = lerp(this._pivPos.y, tgtY, pk);
+      this._pivPos.z = lerp(this._pivPos.z, tgtZ, pk);
+    }
+
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const dirX = Math.sin(this.camYaw) * cp;
+    const dirY = -sp;
+    const dirZ = Math.cos(this.camYaw) * cp;
+    const clear = this.physics.cameraClearDist(this._pivPos.x, this._pivPos.y, this._pivPos.z, dirX, dirY, dirZ, targetDist);
+    // Pull in fast on collision, relax smoothly back out
+    const sk = clear < this._springCur ? 18 : 6;
+    this._springCur = lerp(this._springCur, clear, 1 - Math.exp(-sk * dt));
+
+    let shX = 0, shY = 0;
+    if (this._shake > 0.004) {
+      shX = (Math.random() - 0.5) * this._shake;
+      shY = (Math.random() - 0.5) * this._shake;
+      this._shake *= Math.exp(-8.5 * dt);
+    } else {
+      this._shake = 0;
+    }
+    this.camera.position.set(
+      this._pivPos.x + dirX * this._springCur + shX,
+      Math.max(this.physics.groundHeight(this._pivPos.x + dirX * this._springCur, this._pivPos.z + dirZ * this._springCur) + 0.35, this._pivPos.y + dirY * this._springCur + shY),
+      this._pivPos.z + dirZ * this._springCur,
+    );
+    this.camera.lookAt(this._pivPos.x, this._pivPos.y, this._pivPos.z);
+    const nextFov = lerp(this.camera.fov, targetFov, 1 - Math.exp(-3.6 * dt));
+    if (Math.abs(nextFov - this.camera.fov) > 0.02) {
+      this.camera.fov = nextFov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+}
