@@ -16,6 +16,7 @@ import { randomPaint, getCarShadowParts } from './cars.js';
 import { InstanceLodSet, makeImpostor, makeCarProxy } from './instanceLod.js';
 import { buildTypicalHouses } from './typicalHouses.js';
 import { loadPbrPack } from './pbr.js';
+import { buildSovietHouses } from './sovietHouses.js';
 
 // Boxes [[size], [centre], [r, g, b]] merged into one vertex-coloured geometry (far-LOD proxies).
 function colouredBoxes(boxes) {
@@ -229,15 +230,16 @@ export class CityBuilder {
     onProgress(0.52, 'Строим фасады с интерьерами…');
     // typical Soviet houses: the ready image-to-3D meshes are not good enough (founder), off unless ?typical=ai; procedural ones replace them
     let typicalIds = new Set();
-    if (!noCity && new URLSearchParams(window.location.search).get('typical') === 'ai') {
+    const typicalMode = new URLSearchParams(window.location.search).get('typical');   // ai: old meshes, 0: none, else procedural
+    if (!noCity && typicalMode !== '0') {
       const tHolder = new THREE.Group();
       tHolder.name = 'TypicalHouses';
       this.root.add(tHolder);
       const chuyPts = (data.street_pts || []).filter((p) => p[2] === 'Чуй проспект');
       const onChuy = (b) => b.outer.some((q) => chuyPts.some((p) => Math.abs(p[0] - q[0]) < 40 && Math.abs(p[1] - q[1]) < 40));
-      typicalIds = await buildTypicalHouses(this, [
+      typicalIds = await (typicalMode === 'ai' ? buildTypicalHouses : buildSovietHouses)(this, [
         { buildings: plainBuildings, ctx: false, skip: (b) => b.shops || onChuy(b) },
-        { buildings: data.ctx_buildings || [], ctx: true },
+        { buildings: data.ctx_buildings || [], ctx: true, skip: (b) => lmById.has(Number(b.id)) || hidden.has(Number(b.id)) },
       ], tHolder);
     }
     const keep = (b) => !typicalIds.has(Number(b.id)) && !lmById.has(Number(b.id)) && !hidden.has(Number(b.id));   // ctx footprints can carry a landmark too
