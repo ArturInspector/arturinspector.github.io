@@ -20,13 +20,16 @@ export class RouteGuide {
     this.turn = { dist: 0, dir: 0, street: '' };
     this.remaining = 0;
     this._targetKey = '';
-    this._wasDriving = false;
+    this._mode = null;
+    this.plan = [];
+    this._seg = 0;
     this._t = 0;
     this._navCd = 0;
     this._saidArrive = false;
     this._saidTurn = null;
     this._reroutes = 0;
     this._navListeners = [];
+    this.goal = null;
 
     // Subtle slim minimalist lane chevron "^" pointing along +Z
     const pos = [
@@ -61,18 +64,19 @@ export class RouteGuide {
     this._navListeners.forEach((fn) => fn(l.text));
   }
 
-  _distToRoute(px, pz) {
-    if (this.route.length < 2) return Infinity;
-    let best = Infinity;
-    const lim = Math.min(this.route.length, 30);
-    for (let i = 1; i < lim; i++) {
-      const a = this.route[i - 1], b = this.route[i];
-      const abx = b[0] - a[0], abz = b[1] - a[1];
-      const l2 = abx * abx + abz * abz;
+  // Nearest place on the planned line ahead: moves this._seg along, returns the distance to the line
+  _track(px, pz) {
+    const p = this.plan;
+    if (!p || p.length < 2) return Infinity;
+    let best = Infinity, seg = this._seg, acc = 0;
+    for (let i = this._seg; i < p.length - 1 && acc < 45; i++) {
+      const a = p[i], b = p[i + 1], abx = b[0] - a[0], abz = b[1] - a[1], l2 = abx * abx + abz * abz;
       const t = l2 > 1e-4 ? clamp(((px - a[0]) * abx + (pz - a[1]) * abz) / l2, 0, 1) : 0;
-      const d = Math.hypot(px - (a[0] + abx * t), pz - (a[1] + abz * t));
-      if (d < best) best = d;
+      const d = Math.hypot(px - a[0] - abx * t, pz - a[1] - abz * t);
+      if (d < best - 0.05) { best = d; seg = i; }
+      acc += Math.sqrt(l2);
     }
+    this._seg = seg;
     return best;
   }
 
@@ -91,9 +95,11 @@ export class RouteGuide {
   }
 
   update(dt, timeSec) {
-    const tp = this.delivery.targetPos();
-    if (!tp || this.delivery.disabled) {
+    const goal = this.delivery.disabled ? this.goal : null;   // прогулка (src/free.js)
+    const tp = this.delivery.disabled ? goal?.pos : this.delivery.targetPos();
+    if (!tp) {
       this.route = [];
+      this.plan = [];
       this.turn = { dist: 0, dir: 0, street: '' };
       this.remaining = 0;
       this.im.count = 0;
@@ -102,36 +108,33 @@ export class RouteGuide {
     }
     const me = this.player.getFocusPosition();
     const key = `${tp[0].toFixed(1)},${tp[2].toFixed(1)}`;
+    const mode = this.player.driving ? true : (this.player.biking ? 'bike' : false);
     this._t -= dt;
     this._navCd = Math.max(0, this._navCd - dt);
-    const off = this._distToRoute(me.x, me.z) > (this.player.driving ? 14 : 9);
+    const off = this._track(me.x, me.z) > (this.player.driving ? 12 : 7) && this._t <= 0;
 
     if (key !== this._targetKey) {
       this._saidArrive = false;
       this._saidTurn = null;
-      this._say('nav_start');
-    } else if (off && this._navCd <= 0 && this.route.length > 1) {
+      if (goal) this._say('nav_go', { place: goal.label }, true);
+      else this._say('nav_start');
+    } else if (off && this._navCd <= 0 && this.route.length > 1 && !this._offSaid) {
+      this._offSaid = true;
       this._reroutes++;
       if (this._reroutes % 2 === 1) this._say('nav_reroute');
     }
 
-    if (key !== this._targetKey || this._t <= 0 || off || this.player.driving !== this._wasDriving) {
+    if (key !== this._targetKey || off || mode !== this._mode) {
       this._targetKey = key;
-      this._wasDriving = this.player.driving;
+      this._mode = mode;
       this._t = 1.5;
-      this.route = this.nav.route(me.x, me.z, tp[0], tp[2], this.player.driving);
+      this.plan = this.nav.route(me.x, me.z, tp[0], tp[2], mode);
+      this._seg = 0;
+      this._offSaid = false;
     }
 
-    // Trim behind player
-    if (this.route.length >= 3) {
-      let best = 0, bd = Infinity;
-      for (let i = 0; i < Math.min(this.route.length - 1, 40); i++) {
-        const d = Math.hypot(this.route[i][0] - me.x, this.route[i][1] - me.z);
-        if (d < bd) { bd = d; best = i; }
-      }
-      if (best > 0) this.route = this.route.slice(best);
-      this.route[0] = [me.x, me.z];
-    }
+    // What is left of the plan: from the player to the end of the current piece and on
+    this.route = [[me.x, me.z], ...this.plan.slice(this._seg + 1)];
 
     this.remaining = NavSystem.length(this.route);
     const nt = NavSystem.nextTurn(this.route);
@@ -142,6 +145,12 @@ export class RouteGuide {
     const dGoal = Math.hypot(me.x - tp[0], me.z - tp[2]);
     if (dGoal < 28 && !this._saidArrive) {
       this._saidArrive = true;
+      if (goal) {
+        this._say('nav_here', { place: goal.label }, true);
+        this.goal = null;
+        this.onArrive?.(goal);
+        return;
+      }
       this._say('nav_arrive', {}, true);
     } else if (nt.dir !== 0) {
       const lo = this.player.driving ? 35 : 15;
@@ -161,7 +170,7 @@ export class RouteGuide {
 
     // Place subtle ground lane hints
     const step = this.player.driving ? 7.5 : (this.player.biking ? 6.0 : 4.8);
-    const isPickup = this.delivery.state === DeliveryState.TO_PICKUP;
+    const isPickup = Boolean(goal) || this.delivery.state === DeliveryState.TO_PICKUP;
     this.mat.color.setHex(isPickup ? 0xf5c838 : 0x4ae870);
     this.mat.opacity = 0.36 + 0.14 * Math.sin(timeSec * 2.8);
 

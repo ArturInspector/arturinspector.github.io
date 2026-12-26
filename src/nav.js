@@ -2,6 +2,8 @@
 
 const CELL = 25.0;
 const GLUE_WALK = 7.0;
+const GRID = 0.7;   // m, cell of the obstacle grid
+const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1];
 
 class MinHeap {
   constructor() { this.a = []; }
@@ -53,11 +55,17 @@ class Graph {
     arr.push(id);
     return id;
   }
-  connect(a, b, bidir = true, weightMult = 1.0) {
+  // bike / bikeBack: extra cost of the edge for the scooter (lanes 1, against the lane 1.5, pavements 2.6)
+  connect(a, b, bidir = true, weightMult = 1.0, bike = 1.0, bikeBack = bike) {
     if (a === b || a < 0 || b < 0) return;
     const d = Math.hypot(this.pts[a][0] - this.pts[b][0], this.pts[a][1] - this.pts[b][1]) * weightMult;
-    if (!this.adj[a].some((e) => e[0] === b)) this.adj[a].push([b, d]);
-    if (bidir && !this.adj[b].some((e) => e[0] === a)) this.adj[b].push([a, d]);
+    const put = (u, v, k) => {
+      const e = this.adj[u].find((x) => x[0] === v);
+      if (!e) this.adj[u].push([v, d, k]);
+      else if (k < e[2]) e[2] = k;
+    };
+    put(a, b, bike);
+    if (bidir) put(b, a, bikeBack);
   }
   near(x, z, radius) {
     const out = [];
@@ -76,11 +84,12 @@ class Graph {
     }
     return out;
   }
-  closest(x, z) {
+  closest(x, z, free = null) {
     for (const r of [30, 80, 200, 600]) {
       let best = -1, bd = Infinity;
       for (const id of this.near(x, z, r)) {
         const p = this.pts[id];
+        if (free && !free(p)) continue;
         const d2 = (p[0] - x) ** 2 + (p[1] - z) ** 2;
         if (d2 < bd) { bd = d2; best = id; }
       }
@@ -94,7 +103,8 @@ class Graph {
     }
     return best;
   }
-  astar(start, goal) {
+  astar(start, goal, bike = false, R = 0) {
+    this.lastIds = [];
     if (start === goal) return [this.pts[start]];
     const n = this.pts.length;
     const gx = this.pts[goal][0], gz = this.pts[goal][1];
@@ -110,15 +120,17 @@ class Graph {
       if (cur === goal) {
         const path = [];
         let k = cur;
-        while (k >= 0) { path.push(this.pts[k]); k = came[k]; }
+        while (k >= 0) { path.push(this.pts[k]); this.lastIds.push(k); k = came[k]; }
         path.reverse();
+        this.lastIds.reverse();
         return path;
       }
       if (closed[cur]) continue;
       closed[cur] = 1;
-      for (const [nb, w] of this.adj[cur]) {
+      for (const e of this.adj[cur]) {
+        const [nb, w, k] = e;
         if (closed[nb]) continue;
-        const ng = gScore[cur] + w;
+        const ng = gScore[cur] + (bike ? w * k : w) * (e.shut === undefined || e.shut > R ? 1 : 40);
         if (ng < gScore[nb]) {
           gScore[nb] = ng;
           came[nb] = cur;
@@ -138,6 +150,19 @@ export class NavSystem {
 
   setup(data, physics = null) {
     this.physics = physics;
+    // points every <= 7 m: the start snaps to the lane under the wheels, not to a park path that has a closer vertex
+    const fine = (pts) => {
+      const out = [];
+      for (let i = 0; i < pts.length; i++) {
+        if (i) {
+          const a = pts[i - 1], b = pts[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 7);
+          for (let k = 1; k < n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+        }
+        out.push(pts[i]);
+      }
+      return out;
+    };
+    data = { lanes: (data.lanes || []).map((l) => ({ ...l, pts: fine(l.pts || []) })), ped_paths: (data.ped_paths || []).map(fine) };
     this._buildDrive(data.lanes || []);
     this._buildWalk(data.ped_paths || [], data.lanes || []);
   }
@@ -188,28 +213,40 @@ export class NavSystem {
   }
 
   _buildWalk(paths, lanes) {
+    this._laneNode = new Map();
     const polys = [...paths];
     for (const ln of lanes) polys.push(ln.pts || []);
-    for (const pl of polys) {
+    for (let pi = 0; pi < polys.length; pi++) {
+      const pl = polys[pi], lane = pi >= paths.length;
       let prev = -1;
       for (const q of pl) {
         const near = this.walk.near(q[0], q[1], 1.0);
         const cur = near.length > 0 ? near[0] : this.walk.addPoint(q[0], q[1]);
+        if (lane) this._laneNode.set(cur, pi);
         if (prev >= 0 && prev !== cur) {
           const pp = this.walk.pts[prev], pc = this.walk.pts[cur];
           // Heavily penalize OSM footpaths that cut through solid building colliders so A* routes outside walls!
           const mult = this._segClear(pp[0], pp[1], pc[0], pc[1]) ? 1.0 : 40.0;
-          this.walk.connect(prev, cur, true, mult);
+          this.walk.connect(prev, cur, true, mult, lane ? 1.0 : 2.6, lane ? 1.5 : 2.6);
         }
         prev = cur;
       }
+    }
+    // Lanes and pavements only met where their points coincided. Join each pavement point to the lane beside it,
+    // and lanes to the ones next to them, so a scooter can leave the kerb, cross the street and turn round.
+    const G = this.walk, isLane = this._laneNode, count = G.pts.length;
+    for (let id = 0; id < count; id++) {
+      const p = G.pts[id];
+      const cand = G.near(p[0], p[1], 7.5).filter((o) => o !== id && isLane.has(o)
+        && !(isLane.get(o) === isLane.get(id))).map((o) => [Math.hypot(G.pts[o][0] - p[0], G.pts[o][1] - p[1]), o]).sort((a, b) => a[0] - b[0]);
+      if (cand.length) G.connect(id, cand[0][1], true, 1.0, 1.7);
     }
     // Glue loose sidewalk ends so disconnected islands connect cleanly!
     for (let id = 0; id < this.walk.pts.length; id++) {
       if (this.walk.adj[id].length > 1) continue;
       const p = this.walk.pts[id];
       for (const other of this.walk.near(p[0], p[1], GLUE_WALK)) {
-        if (other !== id) this.walk.connect(id, other, true);
+        if (other !== id) this.walk.connect(id, other, true, 1.0, 1.6);
       }
     }
     // Bridge remaining disconnected courtyard stubs (e.g. Imperia Pizza) via nearest clear LOS path!
@@ -293,20 +330,144 @@ export class NavSystem {
     return { x: p[0], z: p[1], yaw };
   }
 
-  route(fx, fz, tx, tz, driving) {
+  // ---- obstacles: the OSM graph knows nothing about parked cars, planters, trees and fences.
+  // Free cells of a fine grid, tested against the real colliders on demand and remembered.
+  _free(ix, iz, R) {
+    const memo = (this._memo ??= new Map());
+    let m = memo.get(R);
+    if (!m) memo.set(R, m = new Map());
+    const key = ix * 100003 + iz;
+    let v = m.get(key);
+    if (v === undefined) {
+      const x = ix * GRID, z = iz * GRID;
+      const c = this.physics.resolveCircle(x, z, R);
+      v = Math.hypot(c.x - x, c.z - z) < 0.12;
+      m.set(key, v);
+    }
+    return v;
+  }
+
+  _clear(a, b, R) {
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (GRID * 0.7)));
+    for (let i = 0; i <= n; i++) {
+      if (!this._free(Math.round((a[0] + ((b[0] - a[0]) * i) / n) / GRID), Math.round((a[1] + ((b[1] - a[1]) * i) / n) / GRID), R)) return false;
+    }
+    return true;
+  }
+
+  // Shortest way round between two points on the fine grid (box of `pad` metres around them), or null
+  _detour(a, b, R, pad) {
+    const ax = Math.round(a[0] / GRID), az = Math.round(a[1] / GRID), bx = Math.round(b[0] / GRID), bz = Math.round(b[1] / GRID);
+    const p = Math.ceil(pad / GRID), x0 = Math.min(ax, bx) - p, z0 = Math.min(az, bz) - p;
+    const w = Math.abs(ax - bx) + p * 2 + 1, h = Math.abs(az - bz) + p * 2 + 1;
+    if (w * h > 60000) return null;
+    const g = new Float32Array(w * h).fill(Infinity), came = new Int32Array(w * h).fill(-1), done = new Uint8Array(w * h);
+    const id = (x, z) => (z - z0) * w + (x - x0), goal = id(bx, bz), heap = new MinHeap();
+    g[id(ax, az)] = 0;
+    heap.push(id(ax, az), 0);
+    while (heap.size) {
+      const c = heap.pop();
+      if (c === goal) break;
+      if (done[c]) continue;
+      done[c] = 1;
+      const cx = (c % w) + x0, cz = Math.floor(c / w) + z0;
+      for (let k = 0; k < 8; k++) {
+        const nx = cx + DX[k], nz = cz + DZ[k];
+        if (nx < x0 || nz < z0 || nx >= x0 + w || nz >= z0 + h) continue;
+        const n = id(nx, nz);
+        if (done[n] || (n !== goal && !this._free(nx, nz, R))) continue;
+        const ng = g[c] + (k < 4 ? 1 : 1.4142);
+        if (ng < g[n]) { g[n] = ng; came[n] = c; heap.push(n, ng + Math.hypot(nx - bx, nz - bz)); }
+      }
+    }
+    if (came[goal] < 0) return null;
+    const cells = [];
+    for (let c = goal; c >= 0; c = came[c]) cells.push([((c % w) + x0) * GRID, (Math.floor(c / w) + z0) * GRID]);
+    cells.reverse();
+    const out = [a];   // string pulling: drop every corner that is in sight of an earlier one
+    for (let i = 0; i < cells.length - 1;) {
+      let j = Math.min(cells.length - 1, i + 60);
+      while (j > i + 1 && !this._clear(cells[i], cells[j], R)) j--;
+      out.push(cells[j]);
+      i = j;
+    }
+    out[out.length - 1] = b;
+    return out;
+  }
+
+  // Leads the polyline round everything solid. Pieces with no way round stay as they were.
+  _avoid(path, R) {
+    if (!this.physics?.resolveCircle) return path;
+    const dense = [];
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.2));
+      for (let k = 0; k < n; k++) dense.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n, k === 0]);
+    }
+    dense.push([...path[path.length - 1], true]);
+    const ok = dense.map((p) => this._free(Math.round(p[0] / GRID), Math.round(p[1] / GRID), R));
+    const out = [path[0]];
+    for (let i = 1; i < dense.length; i++) {
+      if (ok[i] && (ok[i - 1] || i === 1) && this._clear(dense[i - 1], dense[i], R)) { if (dense[i][2]) out.push([dense[i][0], dense[i][1]]); continue; }
+      // blocked run: from ~3 m before it to ~3 m after it
+      let j = i;
+      while (j < dense.length - 1 && !(ok[j] && ok[Math.min(j + 1, dense.length - 1)] && ok[Math.min(j + 2, dense.length - 1)])) j++;
+      const a = out[out.length - 1], from = Math.max(0, i - 3), A = ok[from] && Math.hypot(dense[from][0] - a[0], dense[from][1] - a[1]) > 0.5 && this._clear(a, dense[from], R) ? [dense[from][0], dense[from][1]] : a;
+      const B = [dense[j][0], dense[j][1]];
+      const d = this._detour(A, B, R, 14) || this._detour(A, B, R, 45);
+      if (d) { if (A !== a) out.push(A); out.push(...d.slice(1)); } else { out.push(B); (this._shut ??= []).push(...dense.slice(from, j + 1)); }
+      i = j;
+    }
+    return out;
+  }
+
+  // mode: true = car (directed lanes), 'bike' = scooter (lanes first), false = on foot
+  route(fx, fz, tx, tz, mode) {
+    const driving = mode === true;
+    const R = driving ? 1.0 : mode === 'bike' ? 0.65 : 0.4;
+    let out;
+    for (let pass = 0; pass < 6; pass++) {
+      this._shut = [];
+      out = this._avoid(this._graphRoute(fx, fz, tx, tz, driving, mode === 'bike', R), R);
+      if (!this._shut.length || !this._closeEdges(R)) break;   // clear, or only the ends are blocked
+    }
+    return out;
+  }
+
+  // A passage with no way round is closed for this width (remembered), so the next search takes another street
+  _closeEdges(R) {
+    const g = this._lastGraph, ids = g.lastIds;
+    let n = 0;
+    for (let i = 1; i < ids.length; i++) {
+      const a = g.pts[ids[i - 1]], b = g.pts[ids[i]], abx = b[0] - a[0], abz = b[1] - a[1], l2 = abx * abx + abz * abz || 1;
+      if (!this._shut.some((p) => {
+        if (this._free(Math.round(p[0] / GRID), Math.round(p[1] / GRID), R)) return false;
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * abx + (p[1] - a[1]) * abz) / l2));
+        return Math.hypot(p[0] - a[0] - abx * t, p[1] - a[1] - abz * t) < 0.5;
+      })) continue;
+      for (const [u, v] of [[ids[i - 1], ids[i]], [ids[i], ids[i - 1]]]) {
+        const e = g.adj[u].find((x) => x[0] === v);
+        if (e && !(e.shut <= R)) { e.shut = Math.min(e.shut ?? Infinity, R); n++; }
+      }
+    }
+    return n > 0;
+  }
+
+  _graphRoute(fx, fz, tx, tz, driving, bike = false, R = 0) {
     const g = driving ? this.drive : this.walk;
+    this._lastGraph = g;
     if (!g.pts.length) return [[fx, fz], [tx, tz]];
-    const s = g.closest(fx, fz);
-    const e = g.closest(tx, tz);
-    const mid = g.astar(s, e);
-    if (!mid.length && driving) return this.route(fx, fz, tx, tz, false);
+    const free = R > 0 && this.physics?.resolveCircle ? (p) => this._free(Math.round(p[0] / GRID), Math.round(p[1] / GRID), R) : null;
+    const s = g.closest(fx, fz, free);
+    const e = g.closest(tx, tz, free);
+    const mid = g.astar(s, e, bike, R);
+    if (!mid.length && driving) return this._graphRoute(fx, fz, tx, tz, false, false, R);
     if (!mid.length) return [[fx, fz], [tx, tz]];
     const out = [[fx, fz], ...mid, [tx, tz]];
     // Skip backwards start-node detour (e.g. snapping 22m west before walking east) when LOS is clear!
     if (!driving && out.length > 3) {
       let best = 1;
       for (let i = 2; i < Math.min(out.length - 1, 5); i++) {
-        if (Math.hypot(out[i][0] - fx, out[i][1] - fz) < 48 && this._segClear(fx, fz, out[i][0], out[i][1])) {
+        if (Math.hypot(out[i][0] - fx, out[i][1] - fz) < (bike ? 16 : 48) && (bike && R ? this._clear([fx, fz], out[i], R) : this._segClear(fx, fz, out[i][0], out[i][1]))) {
           best = i;
         }
       }

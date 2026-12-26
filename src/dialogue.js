@@ -1,8 +1,10 @@
 // Port of ChuyDialogue.gd: reads godot/story/ru/script.txt directly with pool shuffle & F3 profanity mask.
 
+import { LANG, SPEAKERS, t } from './i18n.js';
+
 const SETTINGS_KEY = 'chuy_story_settings_v1';
-const MAT_ROOTS = ['хуй', 'хуе', 'хуё', 'хуя', 'хуи', 'пизд', 'еб', 'ёб', 'бля', 'сук', 'суч', 'муда', 'мудо', 'долбо', 'залуп'];
-const MAT_RE = new RegExp(`(?<![а-яё])(?:на|по|за|до|от|вы|у|раз|разъ|рас|при|пере|о|об|объ|съ|въ|подъ|ни)?(?:${MAT_ROOTS.join('|')})[а-яё]*`, 'gi');
+const MAT_ROOTS = ['хуй', 'хуе', 'хуё', 'хуя', 'хуи', 'пизд', 'еб', 'ёб', 'бля', 'сук', 'суч', 'муда', 'мудо', 'долбо', 'залуп', 'хули(?!г)'];
+const MAT_RE = new RegExp(`(?<![а-яё])(?:на|по|про|за|до|от|вы|у|раз|разъ|рас|при|пере|о|об|объ|съ|въ|подъ|ни)?(?:${MAT_ROOTS.join('|')})[а-яё]*`, 'gi');
 
 export class DialogueSystem {
   constructor() {
@@ -25,7 +27,7 @@ export class DialogueSystem {
   onLineEnded(fn) { this._listeners.end.push(fn); }
   onSceneFinished(fn) { this._listeners.sceneEnd.push(fn); }
 
-  async load(url = '/story/ru/script.txt') {
+  async load(url = LANG === 'ru' ? '/story/ru/script.txt' : '/story/en/script.txt') {
     const res = await fetch(url);
     if (!res.ok) return;
     this.parse(await res.text());
@@ -65,6 +67,7 @@ export class DialogueSystem {
       const colon = ln.indexOf(': ');
       if (colon > 0 && colon < 24) {
         who = ln.slice(0, colon);
+        who = SPEAKERS[who] || who;
         ln = ln.slice(colon + 2);
       }
       cur.push({ who, text: ln, ch });
@@ -117,9 +120,9 @@ export class DialogueSystem {
   pick(pool, extra = {}) {
     const l = this._draw(pool);
     if (!l) return null;
-    let t = l.text;
-    for (const [k, v] of Object.entries(extra)) t = t.replaceAll(`{${k}}`, String(v));
-    l.text = this.filter(this.fill(t));
+    let txt = l.text;
+    for (const [k, v] of Object.entries(extra)) txt = txt.replaceAll(`{${k}}`, t(String(v)));
+    l.text = this.filter(this.fill(txt));
     return l;
   }
 
@@ -133,13 +136,13 @@ export class DialogueSystem {
 
   fill(text) {
     let s = text;
-    for (const [k, v] of Object.entries(this.vars)) s = s.replaceAll(`{${k}}`, String(v));
+    for (const [k, v] of Object.entries(this.vars)) s = s.replaceAll(`{${k}}`, t(String(v)));
     return s;
   }
 
   filter(text) {
     if (this.mat) return text;
-    return text.replace(MAT_RE, (w) => {
+    return text.replace(LANG === 'ru' ? MAT_RE : /\b\w*(?:fuck|shit)\w*|\b(?:bastard|bitch|asshole|dumbass)\b/gi, (w) => {
       if (w.length <= 3) return w[0] + '**';
       return w[0] + '*'.repeat(Math.max(2, w.length - 2)) + w[w.length - 1];
     });
@@ -153,6 +156,13 @@ export class DialogueSystem {
 
   duration(text) {
     return Math.min(7.5, Math.max(2.0, 1.4 + text.length * 0.055));
+  }
+
+  clear() {
+    this.queue.length = 0;
+    if (!this.current) return;
+    this.current = null;
+    this._listeners.end.forEach((fn) => fn());
   }
 
   skip() {

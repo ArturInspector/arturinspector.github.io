@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // Background Bishkek radio streaming from the server's radio folder (RADIO_DIR) via /api/radio.
 // Ducks volume gently during phone calls, supports B (play/pause), [ / ] (prev/next), - / = (volume).
 
@@ -95,6 +96,11 @@ export class RadioPlayer {
     this._syncUi();
   }
 
+  setVolume(v) {
+    this.baseVol = Math.max(0, Math.min(1, v));
+    this._applyVol();
+  }
+
   adjustVolume(delta) {
     this.baseVol = Math.max(0, Math.min(1, this.baseVol + delta));
     this._applyVol();
@@ -113,7 +119,7 @@ export class RadioPlayer {
     if (!box) return;
     box.classList.toggle('hidden', this.tracks.length === 0);
     box.classList.toggle('paused', !this.playing);
-    if (title) title.textContent = this.currentTitle();
+    if (title) title.textContent = t(this.currentTitle());
     if (btn) btn.textContent = this.playing ? '⏸' : '▶';
   }
 }

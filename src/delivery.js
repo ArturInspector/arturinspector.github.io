@@ -54,7 +54,7 @@ export class DeliverySystem {
     this.colMat = null;
     this.ringMat = null;
     this.client = null;
-    this._listeners = { started: [], picked: [], delivered: [], failed: [], crashed: [], toast: [], hud: [] };
+    this._listeners = { started: [], picked: [], delivered: [], failed: [], crashed: [], bump: [], toast: [], hud: [] };
   }
 
   on(ev, fn) { if (this._listeners[ev]) this._listeners[ev].push(fn); }
@@ -62,6 +62,20 @@ export class DeliverySystem {
 
   static doorName(d) {
     return d.name || `подъезд, ${d.levels || 5} эт. дом`;
+  }
+
+  // the point outside the building, moved off planters, parked cars and fences
+  _reachable(x, z) {
+    let [px, pz] = this.physics.snapOutside(x, z);
+    const free = (a, b) => { const c = this.physics.resolveCircle(a, b, 0.8); return Math.hypot(c.x - a, c.z - b) < 0.05; };
+    if (free(px, pz)) return [px, pz];
+    for (let r = 0.7; r <= 14; r += 0.7) {
+      for (let k = 0; k < 20; k++) {
+        const a = (k / 20) * Math.PI * 2, qx = px + Math.cos(a) * r, qz = pz + Math.sin(a) * r;
+        if (free(qx, qz)) return [qx, qz];
+      }
+    }
+    return [px, pz];
   }
 
   async setup(data, player, freshSave = false) {
@@ -74,11 +88,11 @@ export class DeliverySystem {
 
     for (const p of data.pickups || []) {
       if (NOT_FOOD.has(String(p.name))) continue;
-      const [sx, sz] = this.physics.snapOutside(p.x, p.z);
+      const [sx, sz] = this._reachable(p.x, p.z);
       this.pickups.push({ ...p, x: sx, z: sz, name: PLACE_NAMES[p.name] || p.name });
     }
     for (const d of data.doors || []) {
-      const [sx, sz] = this.physics.snapOutside(d.x, d.z);
+      const [sx, sz] = this._reachable(d.x, d.z);
       this.doors.push({ ...d, x: sx, z: sz });
     }
 
@@ -184,21 +198,24 @@ export class DeliverySystem {
         const d = Math.hypot(q.x - me.x, q.z - me.z);
         return d > 20 && d < this.distMax * 0.75;
       });
-      pk = near.length ? near[Math.floor(Math.random() * near.length)] : this.pickups[Math.floor(Math.random() * this.pickups.length)];
+      const nearest = () => this.pickups.reduce((a, q) => (Math.hypot(q.x - me.x, q.z - me.z) < Math.hypot(a.x - me.x, a.z - me.z) ? q : a));
+      pk = near.length ? near[Math.floor(Math.random() * near.length)] : nearest();
     }
     if (!door) {
-      for (let i = 0; i < 60; i++) {
-        const d = this.doors[Math.floor(Math.random() * this.doors.length)];
+      // the map is 5 km long: choose among the doors in reach instead of guessing
+      const reach = this.doors.filter((d) => {
         const dist = Math.hypot(pk.x - d.x, pk.z - d.z);
-        if (dist > this.distMin && dist < this.distMax) { door = d; break; }
-      }
+        return dist > this.distMin && dist < this.distMax;
+      });
+      door = reach[Math.floor(Math.random() * reach.length)];
       if (!door) door = this.doors[Math.floor(Math.random() * this.doors.length)];
     }
     const drv = this.payMult > 1.01;
     const L = Math.max(40, Math.hypot(pk.x - door.x, pk.z - door.z) * 1.35);
     const mods = [];
     if (Math.random() < this.modChance) mods.push(['fragile', 'hot', 'lift'][Math.floor(Math.random() * 3)]);
-    let limit = 25 + L / (drv ? 7.5 : 4.2);
+    // time for the way by road, not for the straight line (a 480 m order can be 760 m of streets)
+    let limit = 30 + this._wayTime(pk.x, pk.z, door.x, door.z);
     if (mods.includes('hot')) limit *= 0.8;
     if (mods.includes('lift')) limit += 15 + (door.levels || 5) * 2;
     return {
@@ -213,12 +230,21 @@ export class DeliverySystem {
     };
   }
 
+  // Seconds an ordinary player needs along the navigator route: traffic, turns and lights included
+  _wayTime(ax, az, bx, bz) {
+    const p = this.player, mode = p.driving ? true : (p.biking ? 'bike' : false);
+    const r = this.nav ? this.nav.route(ax, az, bx, bz, mode) : [];
+    let len = 0;
+    for (let i = 1; i < r.length; i++) len += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]);
+    if (len < 1) len = Math.hypot(ax - bx, az - bz) * 1.5;
+    return len / (p.driving ? 8.0 : (p.biking ? 6.5 : 3.6));
+  }
+
   startOrder(o) {
     this.order = o;
     this.state = DeliveryState.TO_PICKUP;
     const me = this.player.getFocusPosition();
-    const d = Math.hypot(me.x - o.pickup.x, me.z - o.pickup.z) * 1.35;
-    this.timeLeft = o.pickup_limit || (40 + d / (this.player.driving ? 7.0 : (this.player.biking ? 6.0 : 3.8)));
+    this.timeLeft = o.pickup_limit || (40 + this._wayTime(me.x, me.z, o.pickup.x, o.pickup.z));
     this.timeTotal = this.timeLeft;
     this.damage = 0;
     this._placeMarker();
@@ -227,6 +253,7 @@ export class DeliverySystem {
   }
 
   notifyImpact(impact) {
+    this._emit('bump', impact);
     if (this.disabled || this.state !== DeliveryState.TO_DROPOFF || (!this.player.driving && !this.player.biking)) return;
     if (impact > 4.0 && this._crashCd <= 0) {
       const k = this.order?.mods?.includes('fragile') ? 2.0 : 1.0;
@@ -315,7 +342,6 @@ export class DeliverySystem {
     this._placeMarker();
     this.waitTimer = 4.0;
     const info = { pay, tip, bonus, stars, damage: this.damage, speedShare };
-    this._emit('toast', `Доставлено! +${pay} сом${tip ? ` · чаевые ${tip}` : ''} · ${stars.toFixed(1)}★`);
     this._save();
     this._emit('delivered', done, info);
   }
@@ -334,6 +360,19 @@ export class DeliverySystem {
     this._save();
     this._emit('hud');
     this._emit('failed', o);
+  }
+
+  // работу бросили: заказа нет, штрафа тоже
+  abort() {
+    this.player.setCarrying(false);
+    this.state = DeliveryState.WAITING;
+    this.order = null;
+    this._placeMarker();
+  }
+
+  reset() {
+    Object.assign(this, { money: 0, delivered: 0, failed: 0, ratings: [], streak: 0 });
+    this._save();
   }
 
   _save() {

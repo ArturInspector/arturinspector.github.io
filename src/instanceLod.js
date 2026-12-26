@@ -118,7 +118,7 @@ export class InstanceLodSet {
 // Billboard impostor of a model: renders it once from the side into a texture (alpha cut-out)
 // and returns two crossed quads using it, base at y = 0. `parts` are { geometry, material }
 // in model space; `renderer` is the game's renderer (rendered into a private target).
-export function makeImpostor(renderer, parts, { size = 256, tint = 1.0, light = null } = {}) {
+export function makeImpostor(renderer, parts, { size = 256, tint = 1.0, light = null, shared = null } = {}) {
   const sc = new THREE.Scene();
   const box = new THREE.Box3();
   for (const p of parts) {
@@ -185,6 +185,29 @@ export function makeImpostor(renderer, parts, { size = 256, tint = 1.0, light = 
     map: tex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1.0, metalness: 0.0,
     color: new THREE.Color(tint, tint, tint),
   });
+  mat.customProgramCacheKey = () => `impostor${shared ? '-season' : ''}`;
+  mat.onBeforeCompile = (sh) => {
+    // both sides of a card are lit from above: a flipped back face is a black tree
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);\nnonPerturbedNormal = normal;');
+    if (!shared) return;
+    // the picture was baked in summer: autumn and snow follow the leaf material
+    sh.uniforms.uSnow = shared.uSnow; sh.uniforms.uAutumn = shared.uAutumn; sh.uniforms.uSunDir = shared.uSunDir;
+    // a crown always has a side towards the sun, also when it is low
+    sh.fragmentShader = sh.fragmentShader.replace('normal = normalize(vNormal);', 'normal = normalize(normalize(vNormal) + 0.8 * (viewMatrix * vec4(normalize(uSunDir), 0.0)).xyz);');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTreeId;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+vTreeId = fract(sin(dot(instanceMatrix[3].xz, vec2(12.99, 78.23))) * 43758.5);
+#else
+vTreeId = 0.5;
+#endif`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow;\nuniform float uAutumn;\nuniform vec3 uSunDir;\nvarying float vTreeId;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+float _leaf = smoothstep(0.0, 0.006, diffuseColor.g - max(diffuseColor.r, diffuseColor.b));
+float _lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.62, 0.50, 0.14), vec3(0.56, 0.28, 0.07), step(0.7, vTreeId)) * (0.25 + _lum * 3.0), _leaf * clamp(uAutumn * 1.4 - 0.5 + (vTreeId - 0.5) * 0.5, 0.0, 1.0));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.46, 0.50, 0.55), _leaf * uSnow * 0.70);`);
+  };
   return { geometry: geo, material: mat };
 }
 

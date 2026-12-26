@@ -17,6 +17,7 @@ export class AudioSystem {
   constructor() {
     this.ctx = null;
     this.master = null;
+    this.volume = 1;
     this.buffers = new Map();
     this.started = false;
     this.evening = false;
@@ -67,7 +68,7 @@ export class AudioSystem {
       lim.attack.value = 0.003;
       lim.release.value = 0.08;
       this.master = this.ctx.createGain();
-      this.master.gain.value = 0.85;
+      this.master.gain.value = 0.85 * this.volume;
       lim.connect(this.master);
       this.master.connect(this.ctx.destination);
       this.out = lim;
@@ -272,6 +273,11 @@ export class AudioSystem {
   }
 
   setEvening(on) { this.evening = on; }
+  setVolume(v) {
+    this.volume = v;
+    if (this.master) this.master.gain.value = 0.85 * v;
+  }
+
   setRain(on) { this.rain = on ? 1.0 : 0.0; }
 
   _onLine(line) {

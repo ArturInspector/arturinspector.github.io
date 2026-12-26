@@ -1,3 +1,4 @@
+import { setCamera, camHeight } from './terrain.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -9,7 +10,8 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { LOOK_CFG, clamp, lerp } from './config.js';
+import { LOOK_CFG, FX_CFG, clamp, lerp } from './config.js';
+import { winterSky } from './winterSky.js';
 
 // Clamped 5-tap AMD Contrast-Adaptive Sharpening (CAS lite) — keeps road/facade/sign detail crisp with zero ringing
 const CAS_SHADER = {
@@ -257,6 +259,10 @@ export class LookSystem {
       LOOK_CFG.day.bloomRadius,
       LOOK_CFG.day.bloomThreshold,
     );
+    // one NaN / Inf pixel in the HDR buffer would be blurred over most of the screen (black flashes): drop it before the bloom
+    const hp = this.bloomPass.materialHighPassFilter;
+    hp.fragmentShader = hp.fragmentShader.replace(/vec4 texel = texture2D\( tDiffuse, vUv \);/,
+      '$& if (!all(lessThan(abs(texel), vec4(65000.0)))) texel = vec4(0.0, 0.0, 0.0, 1.0);');
     this.outputPass = new OutputPass();
     this.lutPass = new LUTPass({ lut: this.lutDay, intensity: 1.0 });
     this.casPass = new ShaderPass(CAS_SHADER);
@@ -429,6 +435,7 @@ export class LookSystem {
       uniforms: {
         uSmog: this.shared?.uSmog || { value: 0.0 },
         uNight: this.shared?.uNight || { value: 0.0 },
+        uOvercast: { value: 0 },
         uSunDir: this.shared?.uSunDir || { value: new THREE.Vector3(-0.62, 0.59, 0.52) },
         uTime: this._sharedTime,
       },
@@ -445,10 +452,18 @@ export class LookSystem {
       `,
       fragmentShader: /* glsl */ `
         uniform float uSmog;
+        uniform float uOvercast;
         uniform float uNight;
         uniform vec3 uSunDir;
         varying vec3 vDir;
         void main() {
+          if (uOvercast > 0.01) {
+            vec3 o = normalize(vDir);
+            float n = sin(o.x * 5.0 + o.z * 3.0) * sin(o.z * 6.0 - o.x * 2.0) * 0.5 + 0.5;
+            vec3 oc = mix(vec3(0.50, 0.53, 0.57), vec3(0.27, 0.30, 0.35), smoothstep(0.0, 0.7, o.y)) * (0.90 + 0.14 * n);
+            gl_FragColor = vec4(mix(oc, oc * 0.10, uNight), uOvercast);
+            return;
+          }
           if (uSmog <= 0.01) discard;
           vec3 d = normalize(vDir);
           float h = max(d.y, 0.0);
@@ -536,30 +551,38 @@ export class LookSystem {
 
   apply(evening) {
     this.evening = evening;
-    const cfg = evening ? LOOK_CFG.evening : LOOK_CFG.day;
-    const rainDim = (this.wetness > 0.45 || this.snow > 0.35) && !evening ? 0.84 : 1.0;
+    const frost = this.frost = FX_CFG.yard && this.season === 'winter' && !evening && !this.snowfall;   // a clear winter day; snowfall is overcast
+    const cfg = evening ? LOOK_CFG.evening : frost ? LOOK_CFG.winter : LOOK_CFG.day;
+    const rainDim = (this.wetness > 0.45 || (this.snow > 0.35 && !frost)) && !evening ? 0.84 : 1.0;
+    const overcast = (this.wetness > 0.45 && this.snow < 0.2) || (this.snowfall && this.snow > 0.2);
+    const sunDim = overcast ? 0.22 : 1.0;   // rain, snowfall: overcast, the sun barely gets through
     const smogDim = 1.0 - this.smog * 0.14;
-    this.renderer.toneMappingExposure = cfg.exposure * (1.0 + this.snow * 0.06);
+    this.renderer.toneMappingExposure = cfg.exposure * (frost ? 1.0 + this.snow * 0.06 : 1.0 - this.snow * (this.snowfall ? 0.10 : 0.30));
     this._sunVec = sunDir(cfg.sunAzDeg, cfg.sunElDeg);
     if (this.shared?.uSunDir) this.shared.uSunDir.value.copy(this._sunVec);
     // Seasonal sun color (crisp cool winter / golden amber autumn / neutral summer)
     let sr = cfg.sunColor[0], sg = cfg.sunColor[1], sb = cfg.sunColor[2];
-    if (!evening) {
+    if (!evening && !frost) {
       if (this.season === 'autumn') { sr = Math.min(1, sr * 1.04); sg *= 0.94; sb *= 0.80; }
       else if (this.season === 'winter') { sr *= 0.94; sg *= 0.97; sb = Math.min(1, sb * 1.06); }
     }
     this.sun.color.setRGB(sr, sg, sb);
-    this.sun.intensity = cfg.sunEnergy * rainDim * smogDim;
+    this.sun.intensity = cfg.sunEnergy * rainDim * smogDim * sunDim;
     this.hemi.color.setHex(evening ? 0x324166 : (this.snow > 0.35 ? 0xd0dae6 : (rainDim < 1 ? 0x94a8c0 : 0x8ab0e2)));
     this.hemi.groundColor.setHex(evening ? 0x161412 : (this.snow > 0.35 ? 0x929cac : 0x5c4f40));
     this.hemi.intensity = evening ? 0.24 : (this.snow > 0.35 ? 0.44 : 0.38);
+    if (frost) { this.hemi.color.setHex(0xd2d2d0); this.hemi.groundColor.setHex(0x9c948a); this.hemi.intensity = 0.95; }
     const fr = lerp(cfg.fogColor[0] * rainDim, 0.41, this.smog * 0.90);
     const fg = lerp(cfg.fogColor[1] * rainDim, 0.38, this.smog * 0.90);
     const fb = lerp(cfg.fogColor[2] * (rainDim < 1 ? 0.90 : 1.0), 0.34, this.smog * 0.90);
     this.fog.color.setRGB(fr, fg, fb);
-    this.fog.density = cfg.fogDensity * (this.wetness > 0.45 ? 1.5 : 1.0) * (this.snow > 0.35 ? 2.1 : 1.0) + this.smog * 0.0012;
+    this.fog.density = cfg.fogDensity * (this.wetness > 0.45 ? 1.5 : 1.0) * (this.snow > 0.35 && !frost ? 2.1 : 1.0) + this.smog * 0.0012;
+    this._fogBase = this.fog.density;
     this.scene.fog = this.fog;
-    if (this._smogDome) this._smogDome.visible = this.smog > 0.02;
+    if (this._smogDome) {
+      this._smogDome.visible = this.smog > 0.02 || overcast;
+      this._smogDome.material.uniforms.uOvercast.value = overcast ? 0.96 : 0;
+    }
     if (this._tecGroup) this._tecGroup.visible = this.smog > 0.25;
     this.bloomPass.strength = cfg.bloomStrength;
     this.bloomPass.threshold = cfg.bloomThreshold;
@@ -569,6 +592,13 @@ export class LookSystem {
     this.scene.backgroundIntensity = (evening ? 0.18 : (rainDim < 1 ? 0.80 : 1.0)) * (1.0 - this.smog * 0.28);
     this.scene.environment = evening ? this.envEvening : this.envDay;
     this.scene.environmentIntensity = cfg.envIntensity * (1.0 - this.smog * 0.18);
+    if (frost && this.skyDay) {
+      if (!this.skyFrost) { this.skyFrost = winterSky(this._sunVec); this.envFrost = this.pmrem.fromEquirectangular(winterSky(this._sunVec, 0.62)).texture; }
+      this.scene.background = this.skyFrost; this.scene.environment = this.envFrost;
+    }
+    const d = frost ? 100 : this.highQuality ? 66 : 52, sc = this.sun.shadow.camera;   // low sun: long shadows need a wider box
+    if (sc.right !== d) { sc.left = sc.bottom = -d; sc.right = sc.top = d; sc.updateProjectionMatrix(); }
+    this._lastSunX = 1e9;
     if (this._dustOpacity) this._dustOpacity.value = evening ? 0.04 : 0.16;
   }
 
@@ -588,7 +618,7 @@ export class LookSystem {
 
   setSnow(s) {
     this.snow = s;
-    if (this._snow) this._snow.visible = s > 0.05;
+    if (this._snow) this._snow.visible = s > 0.05 && this.snowfall;
     if (this._rain) this._rain.visible = this.wetness > 0.45 && s < 0.2;
     if (this._dust) this._dust.visible = this.wetness < 0.45 && s < 0.2;
     this.apply(this.evening);
@@ -622,6 +652,8 @@ export class LookSystem {
 
   update(dt, focusPos) {
     this._sharedTime.value += dt;
+    // mountain air: the higher the camera, the further one sees
+    this.fog.density = this._fogBase * (1 - 0.62 * Math.min(1, Math.max(0, camHeight() - 190 + this.camera.position.y * 0.5) / 260));
     // Snap shadow target to exact shadow-map texel step so edges NEVER swim or shimmer!
     const frustumW = this.sun.shadow.camera.right - this.sun.shadow.camera.left;
     const texelStep = Math.max(0.05, frustumW / this.sun.shadow.mapSize.x) * 8;
@@ -654,15 +686,21 @@ export class LookSystem {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(dpr);
+    const k = this.renderScale || 1;   // 3D resolution (post.js governor); the canvas keeps the full one
+    this.composer.setPixelRatio(dpr * k);
     this.composer.setSize(w, h);
     if (this.gtaoPass) this.gtaoPass.setSize(halfW, halfH);
-    this.bloomPass.resolution.set(halfW, halfH);
     if (this.casPass) this.casPass.material.uniforms.resolution.value.set(1 / rw, 1 / rh);
     if (this.fxaaPass) this.fxaaPass.material.uniforms.resolution.value.set(1 / rw, 1 / rh);
   }
 
   render() {
+    setCamera(this.camera.position);
+    // sun shadows every second frame: the matrix moves together with the map, so nothing swims
+    this._shadowTick = !this._shadowTick;
+    const sm = this.renderer.shadowMap;
+    sm.autoUpdate = false;
+    if (this._shadowTick || this.shadowEveryFrame) sm.needsUpdate = true;
     this.composer.render();
     this.perf.totalDraws = this.renderer.info.render.calls;
     this.perf.totalTris = this.renderer.info.render.triangles;

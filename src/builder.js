@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { uptownOwner } from './uptownOwner.js';
+import { FX_CFG } from './config.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import {
@@ -9,7 +11,7 @@ import { MeshBuf } from './meshBuf.js';
 import {
   createGroundMaterial, createAsphaltMaterial, createFacadeMaterial, createRoofMaterial,
   createCurbMaterial, createMarkingMaterial, createArykMaterial, createWaterMaterial,
-  createFoliageMaterial, createBarkMaterial, createBalconyMaterial, createMountainMaterial,
+  createFoliageMaterial, createLeafDepthMaterial, createBarkMaterial, createBalconyMaterial, createMountainMaterial,
   createLedScreenMaterial, createRoadIronMaterial, createKyrgyzFlagMaterial,
 } from './shaders.js';
 import { randomPaint, getCarShadowParts } from './cars.js';
@@ -155,10 +157,14 @@ function mergeGeos(list) {
   return merged;
 }
 
+const TREE_MID = 140;        // m: leaf-card trees inside, impostors outside (a card is smaller than a pixel there)
+const LANDMARK_R = 1300;     // m
+
 export class CityBuilder {
   constructor(scene, physics, sharedUniforms, carLib, maxAniso = 16, renderer = null) {
     this.scene = scene;
     this.renderer = renderer;   // for one-off impostor bakes
+    this.pendingLandmarks = [];
     this.lodSets = [];          // InstanceLodSet[], re-bucketed around the camera
     this.physics = physics;
     this.shared = sharedUniforms;
@@ -202,6 +208,7 @@ export class CityBuilder {
     const noCity = new URLSearchParams(window.location.search).get('city') === '0';
     for (const lm of lmList) if (!(noCity && lm.group === 'city')) lmById.set(Number(lm.osm_id), lm);
 
+    this.replacedCtx = lmById;
     const plainBuildings = [];
     this.replacedIds = new Set();
     // "hide_osm": other OSM footprints a landmark covers (duplicate outlines, building parts)
@@ -242,7 +249,8 @@ export class CityBuilder {
         { buildings: data.ctx_buildings || [], ctx: true, skip: (b) => lmById.has(Number(b.id)) || hidden.has(Number(b.id)) },
       ], tHolder);
     }
-    const keep = (b) => !typicalIds.has(Number(b.id)) && !lmById.has(Number(b.id)) && !hidden.has(Number(b.id));   // ctx footprints can carry a landmark too
+    this.typicalIds = typicalIds;
+    const keep = (b) => !(data.uptown && uptownOwner(b)) && !typicalIds.has(Number(b.id)) && !lmById.has(Number(b.id)) && !hidden.has(Number(b.id));   // ctx footprints can carry a landmark too
     this._buildBuildings(plainBuildings.filter(keep), 220.0, false);
     this._buildBuildings((data.ctx_buildings || []).filter(keep), 600.0, true);
     this.stats.buildings = plainBuildings.length + (data.ctx_buildings || []).length;
@@ -316,7 +324,7 @@ export class CityBuilder {
       loadTex(L, '/assets/chuy/tex/acg/Asphalt025C_Color.jpg', { srgb: true, flipY: true, repeat: true, maxAniso: A }),
       loadTex(L, '/assets/chuy/tex/acg/Asphalt025C_NormalGL.jpg', { srgb: false, flipY: true, repeat: true, maxAniso: A }),
       loadTex(L, '/assets/chuy/tex/acg/Concrete034_Color.jpg', { srgb: true, flipY: true, repeat: true, maxAniso: A }),
-      loadTex(L, '/web-assets/trees/tree_leaf_atlas.webp', { srgb: true, flipY: false, repeat: false, maxAniso: A }),
+      loadTex(L, FX_CFG.yard ? '/web-assets/trees/tree_leaf_atlas_fine.webp' : '/web-assets/trees/tree_leaf_atlas.webp', { srgb: true, flipY: false, repeat: false, maxAniso: A }),
       loadTex(L, '/assets/blender/game_elm_tree_jacaranda_tree_trunk_diff_1k.jpg', { srgb: true, flipY: true, repeat: true, maxAniso: A }),
       loadTex(L, '/assets/chuy/tex/shop_signs.png', { srgb: true, flipY: false, repeat: false, maxAniso: A }),
       loadTex(L, '/web-assets/textures/paving/plaza_slab_color.webp', { srgb: true, flipY: true, repeat: true, maxAniso: A }),
@@ -330,6 +338,7 @@ export class CityBuilder {
       asphAlbedo, asphNormal, asphRough, asph2Albedo, asph2Normal,
       plazaAlbedo, plazaNormal, grassPbr: pbr?.grass, asphPbr: pbr?.asphalt,
     };
+    this.groundTex = texPack;   // uptown.js reuses the shared ground textures
     this.texPack = { concTex, elmLeaves, barkDiff, shopSigns };
 
     this.mats.ground = createGroundMaterial(texPack, this.blockRect, this.shared, false);
@@ -344,6 +353,7 @@ export class CityBuilder {
     this.mats.water = createWaterMaterial(this.shared);
     this.mats.balcony = createBalconyMaterial(this.shared);
     this.mats.leaf = createFoliageMaterial(elmLeaves, this.shared);
+    if (FX_CFG.yard) this.mats.leafDepth = createLeafDepthMaterial(elmLeaves, this.shared);
     if (barkDiff) barkDiff.repeat.set(2, 3);
     this.mats.bark = createBarkMaterial(barkDiff, this.shared);
     this.mats.concrete = new THREE.MeshStandardMaterial({ color: 0x8c8a85, roughness: 0.9 });
@@ -503,7 +513,8 @@ export class CityBuilder {
         if (!context && flatRoof) this._roofClutter(b, top - parapet, clutterXf);
       }
       this._addMeshBuf(walls, this.mats.facade, `Walls_${key}`, holder, !context);
-      this._addMeshBuf(inner, this.mats.concrete, `Inner_${key}`, holder, false);
+      const im = this._addMeshBuf(inner, this.mats.concrete, `Inner_${key}`, holder, false);
+      if (context && im) { im.geometry.computeBoundingSphere(); (this.inner ??= []).push(im); }   // parapet backs: under a pixel far away
       this._addMeshBuf(roofs, this.mats.roof, `Roofs_${key}`, holder, false);
     }
 
@@ -944,7 +955,7 @@ vSnNorm = normalize(mat3(modelMatrix) * _snn);`,
 if (uSnow > 0.01) {
   float _ssn = smoothstep(0.35, 0.80, vSnNorm.y) * uSnow * ${strength.toFixed(2)};
   float _pat = 0.72 + 0.28 * sin(vSnPos.x * 2.1 + vSnPos.z * 1.7);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.87, 0.92), clamp(_ssn * _pat, 0.0, 0.90));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.54, 0.60), clamp(_ssn * _pat, 0.0, 0.90));
 }`,
           );
       };
@@ -996,11 +1007,11 @@ if (uSnow > 0.01) {
       if (impostors[k] !== undefined) return impostors[k];
       const m = lod2Models[k] || lod1Models[k];
       impostors[k] = (m && this.renderer)
-        ? makeImpostor(this.renderer, [{ geometry: m.barkGeo, material: this.mats.bark }, ...(m.leafGeo ? [{ geometry: m.leafGeo, material: this.mats.leaf }] : [])], { size: 256, tint: 0.9 })
+        ? makeImpostor(this.renderer, [{ geometry: m.barkGeo, material: this.mats.bark }, ...(m.leafGeo ? [{ geometry: m.leafGeo, material: this.mats.leaf }] : [])], { size: 256, tint: 0.9, shared: this.shared })
         : null;
       return impostors[k];
     };
-    const treeParts = (m) => (m ? [{ geometry: m.barkGeo, material: this.mats.bark }, ...(m.leafGeo ? [{ geometry: m.leafGeo, material: this.mats.leaf }] : [])] : []);
+    const treeParts = (m) => (m ? [{ geometry: m.barkGeo, material: this.mats.bark }, ...(m.leafGeo ? [{ geometry: m.leafGeo, material: this.mats.leaf, depth: this.mats.leafDepth }] : [])] : []);
     for (let k = 0; k < 7; k++) {
       if (!all[k].length) continue;
       const kk = k === 6 ? 5 : k;   // spruce slots use the oak
@@ -1009,11 +1020,19 @@ if (uSnow > 0.01) {
       if (!near.length) continue;
       const far = imp(kk);
       const levels = [
-        { parts: near, maxDist: 70, castShadow: true, cell: 120 },
-        { parts: mid, maxDist: 260, castShadow: false, cell: 300 },
+        { parts: near, maxDist: 45, castShadow: true, cell: 120 },
+        { parts: mid, maxDist: TREE_MID, castShadow: false, cell: 120 },
       ];
       if (far) levels.push({ parts: [far], maxDist: 1400, castShadow: false, cell: 0 });
       this.lodSets.push(new InstanceLodSet(holder, `Tree${k}`, all[k], levels));
+    }
+
+    // tree models per kind for uptown.js, which places its own instances round the camera
+    if (this.data.uptown) {
+      this.treeProtos = modelH.map((h, k) => {
+        const near = treeParts(lod1Models[k] || lod2Models[k]), mid = treeParts(lod2Models[k] || lod1Models[k]);
+        return near.length ? { near, mid, far: imp(k), h } : null;
+      });
     }
 
     const ctx = [];
@@ -1026,7 +1045,7 @@ if (uSnow > 0.01) {
     const farTree = imp(0);
     if (farTree && ctx.length) {
       this.lodSets.push(new InstanceLodSet(holder, 'ContextTrees', ctx, [
-        { parts: treeParts(lod2Models[0]), maxDist: 200, cell: 300 },
+        { parts: treeParts(lod2Models[0]), maxDist: TREE_MID, cell: 300 },
         { parts: [farTree], maxDist: 1600, cell: 0 },
       ]));
     } else if (lod2Models[0]?.leafGeo) {
@@ -1133,7 +1152,8 @@ if (uSnow > 0.01) {
     const head = new THREE.BoxGeometry(0.32, 0.14, 0.7);
     head.translate(0, 7.5, 1.9);
     poleParts.push(head);
-      this._spawnInstanced(holder, 'Lamps', mergeGeos(poleParts), new THREE.MeshStandardMaterial({ color: 0x6b6e70, roughness: 0.55, metalness: 0.55 }), lampXf, true);
+      this.lampProto = { geometry: mergeGeos(poleParts), material: new THREE.MeshStandardMaterial({ color: 0x6b6e70, roughness: 0.55, metalness: 0.55 }) };
+      this._spawnInstanced(holder, 'Lamps', this.lampProto.geometry, this.lampProto.material, lampXf, true);
 
       // Overhead Bishkek power wires (sagging catenary curves connecting neighboring cobra poles in 1 draw call!)
       const wirePts = [];
@@ -1398,6 +1418,40 @@ if (uSnow > 0.01) {
     }
   }
 
+  // A parked car that leaves no way past on either side (yard drives between a wall and a fence)
+  _plugsPassage(x, z, yaw, car) {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), off = (car.width || 1.85) / 2 + 0.95, half = (car.length || 4.5) / 2;
+    return [-1, 1].every((side) => [-half, 0, half].some((t) => {
+      const px = x + fz * side * off + fx * t, pz = z - fx * side * off + fz * t;
+      const c = this.physics.resolveCircle(px, pz, 0.85);
+      return Math.hypot(c.x - px, c.z - pz) > 0.1;
+    }));
+  }
+
+  // OSM draws a fence straight across drives and footpaths: cut a gate where a lane or a path crosses it
+  _gates(ax, az, bx, bz) {
+    const L = Math.hypot(bx - ax, bz - az), dx = bx - ax, dz = bz - az, cuts = [];
+    const scan = (lines, half) => {
+      for (const p of lines) {
+        for (let i = 1; i < p.length; i++) {
+          const ex = p[i][0] - p[i - 1][0], ez = p[i][1] - p[i - 1][1], den = dx * ez - dz * ex;
+          if (Math.abs(den) < 1e-6) continue;
+          const wx = p[i - 1][0] - ax, wz = p[i - 1][1] - az;
+          const t = (wx * ez - wz * ex) / den, u = (wx * dz - wz * dx) / den;
+          if (t > -half / L && t < 1 + half / L && u >= 0 && u <= 1) cuts.push([t * L - half, t * L + half]);
+        }
+      }
+    };
+    scan((this.data.lanes || []).map((l) => l.pts || []), 2.8);
+    scan(this.data.ped_paths || [], 1.4);
+    cuts.sort((a, b) => a[0] - b[0]);
+    const out = [];
+    let s = 0;
+    for (const [a, b] of cuts) { if (a > s) out.push([s, a]); s = Math.max(s, b); }
+    if (s < L) out.push([s, L]);
+    return out.filter(([a, b]) => b - a > 0.3).map(([a, b]) => [ax + (dx * a) / L, az + (dz * a) / L, ax + (dx * b) / L, az + (dz * b) / L]);
+  }
+
   // --------------------------------------------------------------- parked cars
   _buildParkedCars() {
     const holder = new THREE.Group();
@@ -1419,6 +1473,7 @@ if (uSnow > 0.01) {
       const car = pool[this.rng.int(0, pool.length - 1)];
       const yaw = p[2] + (this.rng.next() < 0.15 ? Math.PI : 0);
       const paint = randomPaint(this.rng);
+      if (this._plugsPassage(p[0], p[1], yaw, car)) { this.stats.parkedOnLane = (this.stats.parkedOnLane || 0) + 1; continue; }
       const cx = Math.floor(p[0] / CELL), cz = Math.floor(p[1] / CELL);
       const ck = `${cx},${cz}`;
       let ch = chunks.get(ck);
@@ -1473,8 +1528,7 @@ if (uSnow > 0.01) {
       const pts = f.pts || [];
       const kind = String(f.k);
       for (let i = 0; i < pts.length - 1; i++) {
-        const ax = pts[i][0], az = pts[i][1];
-        const bx = pts[i + 1][0], bz = pts[i + 1][1];
+        for (const [ax, az, bx, bz] of this._gates(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1])) {
         const L = Math.hypot(bx - ax, bz - az);
         if (L < 0.2) continue;
         const dx = (bx - ax) / L, dz = (bz - az) / L;
@@ -1497,6 +1551,7 @@ if (uSnow > 0.01) {
           rails.push(new THREE.Matrix4().compose(pos.set(mx, SIDEWALK_Y + ry, mz), q, sc.set(1, 1, L)));
         }
         this.physics.addBox(mx, mz, 0.12, L, yaw, h);
+        }
       }
     }
     this.lodSets.push(new InstanceLodSet(holder, 'FencePosts', posts, [{ parts: [{ geometry: new THREE.BoxGeometry(0.06, 1, 0.06), material: this.mats.iron }], maxDist: 150 }], { cell: 200 }));
@@ -1518,6 +1573,16 @@ if (uSnow > 0.01) {
     return lod;
   }
 
+  // one landmark at a time, nearest first
+  streamLandmarks(x, z) {
+    if (this._streaming || !this.pendingLandmarks.length) return;
+    let best = -1, bd = LANDMARK_R;
+    this.pendingLandmarks.forEach((p, i) => { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = i; } });
+    if (best < 0) return;
+    this._streaming = true;
+    this.pendingLandmarks.splice(best, 1)[0].put().finally(() => { this._streaming = false; this.streamLandmarks(x, z); });   // then the next one: somebody who stands still must not look at stand-ins
+  }
+
   async _buildLandmarks(lmById) {
     const holder = new THREE.Group();
     holder.name = 'Landmarks';
@@ -1533,6 +1598,8 @@ if (uSnow > 0.01) {
       const id = Number(b.id);
       if (!lmById.has(id)) continue;
       const lm = lmById.get(id);
+      if (lm.name === 'tsum_aichurek') this._hasTsumHero = true;
+      const put = async () => {
       try {
         const node = await this._loadLandmarkNode(lm);
         let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -1568,12 +1635,17 @@ if (uSnow > 0.01) {
           for (const sm of this._screenMeshes) sm.visible = false;
         }
         holder.add(node);
-        this.physics.addBuildingPoly(b.outer, Number(b.base), Number(b.top));
         this.stats.landmarks++;
         this.stats.landmarksList.push(lm.name);
       } catch (err) {
         console.warn('Landmark load failed', lm.name, err);
       }
+      };
+      this.physics.addBuildingPoly(b.outer, Number(b.base), Number(b.top));
+      // big city: models near the start now, the others when the player comes within LANDMARK_R
+      const [lx, lz] = b.outer[0], st = this.data.uptown && this.data.start;
+      if (!st || Math.hypot(lx - st.x, lz - st.z) < LANDMARK_R) await put();
+      else this.pendingLandmarks.push({ x: lx, z: lz, put });
     }
 
     const granite = new THREE.MeshStandardMaterial({ color: 0x4d1c17, roughness: 0.35, metalness: 0.1 });
@@ -1683,15 +1755,20 @@ if (uSnow > 0.01) {
       this._box(holder, [s, h, s], [mbase.x, mbase.y + y + h * 0.5, mbase.z], greyGranite, true);
       y += h;
     }
-    const tiers = 9, th = 1.55;
-    for (let i = 0; i < tiers; i++) {
-      const k = i / (tiers - 1);
-      const depth = 8.5 + (3.6 - 8.5) * k;
-      const width = 5.2 + (3.4 - 5.2) * k;
-      const back = (8.5 - depth) * 0.5;
-      this._box(holder, [depth, th, width], [mbase.x - back, mbase.y + y + th * 0.5, mbase.z], steleMat, true);
-      y += th;
+    // one tapered granite block: upright on the statue side, the long slope in front (it was nine stacked steps)
+    const H = 13.95, stele = new THREE.BoxGeometry(8.5, H, 5.2, 1, 9, 1).toNonIndexed();
+    const sp = stele.attributes.position;
+    for (let i = 0; i < sp.count; i++) {
+      const k = sp.getY(i) / H + 0.5, w = 1 + (3.4 / 5.2 - 1) * k;
+      sp.setXYZ(i, sp.getX(i) > 0 ? 4.25 - 4.9 * k : -4.25, sp.getY(i), sp.getZ(i) * w);
     }
+    stele.computeVertexNormals();
+    const sm = new THREE.Mesh(stele, steleMat);
+    sm.position.set(mbase.x, mbase.y + y + H * 0.5, mbase.z);
+    sm.castShadow = sm.receiveShadow = true;
+    holder.add(sm);
+    this.physics.addBox(mbase.x, mbase.z, 8.5, 5.2, 0, mbase.y + y + H);
+    y += H;
     this._box(holder, [4.2, 0.35, 3.8], [mbase.x - 2.4, mbase.y + y + 0.17, mbase.z], greyGranite, true);
     y += 0.35;
     try {
@@ -2150,7 +2227,9 @@ if (uSnow > 0.01) {
   // Position the 10 nearest street-lamp PointLights around the player at night + distance-gate tree shadows & parked cars
   // Re-bucket every distance-LOD set around (x, z): the camera, or the player focus in play.
   updateLod(p) {
-    for (const set of this.lodSets) set.update(p.x, p.z);
+    for (const set of this.lodSets) set.update(p.x, p.z, undefined, p.y);
+    if (!this.inner) return;
+    for (const m of this.inner) m.visible = Math.hypot(p.x - m.geometry.boundingSphere.center.x, p.z - m.geometry.boundingSphere.center.z) < 700 + m.geometry.boundingSphere.radius;
   }
 
   updateNightLights(focusPos) {
@@ -2170,9 +2249,8 @@ if (uSnow > 0.01) {
         pl.position.set(s.x, s.y, s.z);
         pl.color.setHex(s.color);
         pl.intensity = s.intensity * this.shared.uNight.value;
-        pl.visible = true;
       } else {
-        pl.visible = false;
+        pl.intensity = 0;   // stays visible: a changed light count makes three.js rebuild every material
       }
     }
   }

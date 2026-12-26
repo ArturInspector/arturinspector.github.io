@@ -2,6 +2,8 @@
 // Everything feeds the same `keys` set and keydown/keyup events the keyboard uses, so player, bike and car
 // need no touch code of their own. On by default on coarse-pointer devices; ?mobile=1 forces it, ?mobile=0 turns it off.
 
+import { t } from './i18n.js';
+
 const q = new URLSearchParams(location.search);
 export const MOBILE = q.get('mobile') === '1' || (q.get('mobile') !== '0' && matchMedia('(pointer: coarse)').matches);
 
@@ -23,17 +25,18 @@ export function installTouch({ keys, player, isPlaying }) {
     <div id="touch-look"></div>
     <div id="touch-stick"><div class="ring"></div><div class="knob"></div></div>
     <div class="tbtns tbtns-act">
-      <button data-hold="Space" class="tb big">⛔<small>тормоз</small></button>
-      <button data-hold="ShiftLeft" class="tb">⚡<small>бег</small></button>
-      <button data-tap="KeyF" class="tb">🚪<small>сесть</small></button>
-      <button data-tap="KeyH" class="tb">📯<small>сигнал</small></button>
+      <button data-tap="KeyH" class="tb horn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l6 4V6L8 10zM18 9q2 3 0 6"/></svg><small>Сигнал</small></button>
+      <button data-tap="KeyF" class="tb seat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16H7zM14 12h.1"/></svg><small class="seat-off">Слезть</small><small class="seat-on">Сесть</small></button>
+      <button data-hold="Space" class="tb big brake"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z" fill="currentColor"/></svg><small>Тормоз</small></button>
+      <button data-hold="ShiftLeft" class="tb run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l7 7-7 7M12 5l7 7-7 7"/></svg><small>Бег</small></button>
     </div>
     <div class="tbtns tbtns-top">
-      <button data-tap="Tab" class="tb sm">📱</button>
-      <button data-tap="KeyM" class="tb sm">🗺</button>
-      <button data-tap="Enter" class="tb sm">⏭</button>
+      <button data-tap="Enter" class="tb next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l9 7-9 7zM18 5v14"/></svg><small>Дальше</small></button>
+      <button data-tap="Tab" class="tb main"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18H7zM11 18h2"/></svg><small>Телефон</small></button>
     </div>
-    <div id="touch-rotate">Поверни телефон горизонтально</div>`;
+    <div id="touch-rotate"><i></i>Поверни телефон</div>`;
+  for (const e of root.querySelectorAll('small')) e.textContent = t(e.textContent);
+  root.querySelector('#touch-rotate').lastChild.data = t('Поверни телефон');
   document.body.appendChild(root);
 
   // --- stick: only the direction keys it holds right now are in `keys`
@@ -91,9 +94,11 @@ export function installTouch({ keys, player, isPlaying }) {
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
       b.classList.add('down');
+      if (tap === 'Tab') return;   // телефон открывает click: иначе тот же палец нажмёт ✕, который появится под ним
       key(hold || tap, true);
       if (tap) setTimeout(() => key(tap, false), 60);
     });
+    if (tap === 'Tab') b.addEventListener('click', () => { key(tap, true); key(tap, false); });
     const up = () => { if (b.classList.contains('down')) { b.classList.remove('down'); if (hold) key(hold, false); } };
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
   }

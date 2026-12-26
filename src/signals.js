@@ -7,6 +7,7 @@ import { SIGN_UV } from './config.js';
 const GREEN = [22.0, 18.0];
 const AMBER = 3.0;
 const ALL_RED = 2.0;
+const VIEW = 300;   // m
 
 export class SignalsSystem {
   constructor(scene, physics) {
@@ -18,6 +19,8 @@ export class SignalsSystem {
     this.junctions = [];
     this.lensIm = null;
     this.lensSlots = []; // { ji, grp, isPed, kind }
+    this._all = [];
+    this._vx = this._vz = 1e9;
     this._t = 0;
     this._last = -1;
     this._tmpCol = new THREE.Color();
@@ -33,7 +36,30 @@ export class SignalsSystem {
     im.instanceMatrix.needsUpdate = true;
     im.computeBoundingSphere();
     this.group.add(im);
+    this._all.push({ im, mats: im.instanceMatrix.array.slice(), pick: null });
+    this._vx = 1e9;   // a sheet that loads later (road signs) joins the current view
     return im;
+  }
+
+  // Only what stands within VIEW of the camera is sent to the GPU: the big city has 4x the signals of the Chuy strip,
+  // and a head is 3 px tall at that distance.
+  view(x, z) {
+    if (Math.abs(x - this._vx) < 20 && Math.abs(z - this._vz) < 20) return;
+    this._vx = x; this._vz = z;
+    for (const a of this._all) {
+      const M = a.mats, out = a.im.instanceMatrix.array, pick = a.pick = [];
+      for (let i = 0; i * 16 < M.length; i++) {
+        const o = i * 16, dx = M[o + 12] - x, dz = M[o + 14] - z;
+        if (dx * dx + dz * dz > VIEW * VIEW) continue;
+        out.set(M.subarray(o, o + 16), pick.length * 16);
+        pick.push(i);
+      }
+      a.im.count = pick.length;
+      a.im.visible = pick.length > 0;
+      a.im.instanceMatrix.needsUpdate = true;
+      if (pick.length) a.im.computeBoundingSphere();
+    }
+    this._applyStates();
   }
 
   setup(data) {
@@ -206,8 +232,9 @@ export class SignalsSystem {
     const vehOff = [0x1f0605, 0x241404, 0x052414];
     const pedOn = [0xff281a, 0x33ff99];
     const pedOff = [0x1f0605, 0x052414];
-    for (let i = 0; i < this.lensSlots.length; i++) {
-      const s = this.lensSlots[i];
+    const pick = this._all.find((a) => a.im === this.lensIm)?.pick, n = pick ? pick.length : this.lensSlots.length;
+    for (let i = 0; i < n; i++) {
+      const s = this.lensSlots[pick ? pick[i] : i];
       const st = this.state(s.ji, s.grp);
       if (s.isPed) {
         const walk = st === 0 && this.state(s.ji, 1 - s.grp) === 2;

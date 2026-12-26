@@ -1,7 +1,14 @@
+import { CITY_ALT, height, liftAt } from './terrain.js';
 import * as THREE from 'three';
 import { fmtMoney, DEBT_TOTAL } from './config.js';
 import { DeliveryState } from './delivery.js';
 import { rankOf } from './story.js';
+import { MOBILE } from './touch.js';
+import { face } from './faces.js';
+import { t } from './i18n.js';
+
+// «Жаднекс» всегда находит, за что удержать
+const FEES = ['За грустное лицо', 'За хорошую погоду', 'За то, что дышал на еду', 'За лишний поворот', 'За слово «здрасьте»', 'За тень на дороге'];
 
 // Layered minimal HUD + larger GTA-style radar with vehicle/landmark pins,
 // dirty-checked DOM writes (zero layout thrash!), throttled Canvas2D redraw, and F4 Perf monitor.
@@ -9,7 +16,7 @@ const WHO = {
   Бека: { full: 'Бека Бакирович', col: '#f2614d' },
   Таалай: { full: 'Таалай (брат)', col: '#59a6ff' },
   Апа: { full: 'Апа', col: '#ff8cbf' },
-  Жанна: { full: 'Рабдекс Еда · Жанна', col: '#ffcc00' },
+  Жанна: { full: 'Жаднекс Еда · Жанна', col: '#ffcc00' },
   Нурик: { full: 'Нурик', col: '#ecece8' },
 };
 
@@ -39,6 +46,7 @@ export class HudSystem {
     this.mapImg = null;
     this._navTimer = 0;
     this._toastTimer = 0;
+    this.phoneTaken = false;
     this._mapTimer = 0;
     this._fpsFrames = 0;
     this._fpsAccum = 0;
@@ -52,7 +60,7 @@ export class HudSystem {
     if (this._cache.get(id) === val) return;
     this._cache.set(id, val);
     const el = $(id);
-    if (el) el.textContent = val;
+    if (el) el.textContent = t(val);
   }
 
   _setClass(id, cls) {
@@ -61,6 +69,13 @@ export class HudSystem {
     this._cache.set(k, cls);
     const el = $(id);
     if (el) el.className = cls;
+  }
+
+  _setBody(cls, on) {
+    const k = `body:${cls}`;
+    if (this._cache.get(k) === on) return;
+    this._cache.set(k, on);
+    document.body.classList.toggle(cls, on);
   }
 
   _setHidden(id, hide) {
@@ -80,12 +95,30 @@ export class HudSystem {
     this.mapImg = new Image();
     this.mapImg.onload = () => this.forceDrawMap();
     this.mapImg.src = '/assets/chuy/minimap.png';
+    if (data.uptown_map) {
+      this.map2 = { img: new Image(), rect: data.uptown_map.rect };
+      this.map2.img.src = data.uptown_map.url;
+    }
 
     const { dialogue, delivery, story, guide } = deps;
     dialogue.onLineStarted((line) => this._onLine(line));
     dialogue.onLineEnded(() => $('sub-box').classList.add('hidden'));
 
     delivery.on('toast', (msg) => this.showToast(msg));
+    delivery.on('delivered', (o, info) => { this.showReceipt(info); this.banner('Довёз', `+${fmtMoney(info.pay)} сом`, '', 2.6); });
+    delivery.on('failed', () => this.banner('Уят болду', 'Не успел. Заказ сгорел.', 'bad', 3.2));
+    const chapter = () => {
+      if (story.freeDrive) return;
+      const title = story.chapterTitle();
+      if (title === this._chapter) return;
+      this._chapter = title;
+      const [a, b] = title.split('. ');
+      this.banner(b || a, b ? a : '', 'chapter', 3.5);
+    };
+    story.on('changed', chapter);
+    chapter();
+    $('chat-list').dataset.empty = t('Пока никто не писал. Наслаждайся.');
+    $('d-face').innerHTML = face('Бека');
     story.on('hint', (text) => {
       if (text) {
         this._setText('hint-box', text);
@@ -100,18 +133,44 @@ export class HudSystem {
       this._navTimer = 5.5;
     });
 
-    document.querySelectorAll('.phone-tabs button').forEach((btn) => {
+    document.querySelectorAll('.phone-tabs [data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => this.setTab(Number(btn.dataset.tab)));
     });
+    $('phone-close').addEventListener('click', () => this.togglePhone());
+    $('phone-settings').addEventListener('click', () => { this.togglePhone(); deps.openSettings?.(); });
     $('btn-help-close').addEventListener('click', () => this.toggleHelp(false));
   }
 
-  show() { $('hud').classList.remove('hidden'); }
+  show() { $('hud').classList.remove('hidden'); document.body.classList.add('playing'); }
+
+  // Титр на весь экран: kind = '' (удача), 'bad' (уят), 'chapter'
+  banner(title, sub = '', kind = '', dur = 3) {
+    const el = $('banner');
+    el.className = 'hidden'; void el.offsetWidth;
+    el.className = kind;
+    el.innerHTML = `<b>${this._esc(t(title))}</b>${sub ? `<span>${this._esc(t(sub))}</span>` : ''}`;
+    this._bannerTimer = dur;
+  }
 
   showToast(msg, dur = 3.0) {
     this._setText('toast-box', msg);
     this._setHidden('toast-box', false);
     this._toastTimer = dur;
+  }
+
+  // Чек: на руки ровно info.pay, остальное сервис «удержал»
+  showReceipt({ pay }) {
+    const joke = 19 + (pay % 5) * 10, gross = Math.ceil((pay + joke) / 0.65);
+    const rows = [['Клиент заплатил', gross], ['Комиссия', -(gross - pay - joke)], [FEES[this.deps.delivery.delivered % FEES.length], -joke], ['Тебе', pay]];
+    $('receipt').innerHTML = rows.map(([a, n]) => `<div><span>${t(a)}</span><span>${n < 0 ? '−' : ''}${t(`${fmtMoney(Math.abs(n))} сом`)}</span></div>`).join('');
+    this._setHidden('receipt', false);
+  }
+
+  setPhoneTaken(on) {
+    if (on && this.phoneOpen) this.togglePhone();
+    this.phoneTaken = on;
+    if (on) { this._cache.delete('taken-s'); $('taken').innerHTML = `${face('Апа')}<b id="taken-s"></b>`; this.banner('Уят болду', 'Апа забрала телефон', 'bad', 3.2); }
+    document.body.classList.toggle('no-phone', on);
   }
 
   togglePerf() {
@@ -134,7 +193,9 @@ export class HudSystem {
   }
 
   togglePhone() {
+    if (this.phoneTaken) { this.showToast('Телефон у апы. Жди.', 2); return; }
     this.phoneOpen = !this.phoneOpen;
+    document.body.classList.toggle('phone-open', this.phoneOpen);
     $('phone').classList.toggle('hidden', !this.phoneOpen);
     if (this.phoneOpen) {
       this.forceDrawMap();
@@ -146,12 +207,25 @@ export class HudSystem {
     }
   }
 
+  // свободная прогулка: места и работа; на работе: заказ, чаты, долг
+  setMode(work) {
+    this._chapter = null;
+    this._setHidden('receipt', true);
+    this._setText('p-app', work ? 'Жаднекс Еда' : 'Телефон');
+    this.setTab(work ? 0 : 3);
+  }
+
+  stepTab(d) {
+    const tabs = this.deps.story.freeDrive ? [3, 4] : [0, 1, 2];
+    this.setTab(tabs[(tabs.indexOf(this.tab) + d + tabs.length) % tabs.length]);
+  }
+
   setTab(i) {
-    this.tab = ((i % 3) + 3) % 3;
-    document.querySelectorAll('.phone-tabs button').forEach((btn) => {
+    this.tab = i;
+    document.querySelectorAll('.phone-tabs [data-tab]').forEach((btn) => {
       btn.classList.toggle('active', Number(btn.dataset.tab) === this.tab);
     });
-    for (let k = 0; k < 3; k++) $(`phone-page-${k}`).classList.toggle('hidden', k !== this.tab);
+    for (let k = 0; k < 5; k++) $(`phone-page-${k}`).classList.toggle('hidden', k !== this.tab);
     if (this.tab === 0) this.forceDrawMap();
     if (this.tab === 1) { this.unread = 0; $('unread-badge').classList.add('hidden'); }
   }
@@ -174,17 +248,18 @@ export class HudSystem {
       const box = $('push-box');
       const card = document.createElement('div');
       card.className = 'push-card';
-      card.innerHTML = `<div class="push-icon">Я</div><div><div class="push-head">РАБДЕКС ЕДА</div><div>${this._esc(line.text)}</div></div>`;
+      card.innerHTML = `<div class="push-icon">${t('Ж')}</div><div>${this._esc(t(line.text))}</div>`;
       box.appendChild(card);
       while (box.children.length > 1) box.firstElementChild.remove();
       setTimeout(() => card.remove(), 4000);
     } else {
-      $('sub-head').textContent = line.ch === 'call' ? `📞 ${info.full}` : (line.ch === 'voice' ? `🎙 ${info.full}` : info.full);
+      $('sub-head').textContent = t(line.ch === 'call' ? `${info.full}, звонок` : (line.ch === 'voice' ? `${info.full}, голосовое` : info.full));
       $('sub-head').style.color = info.col;
-      $('sub-text').textContent = line.text;
+      $('sub-face').innerHTML = face(line.who);
+      $('sub-text').textContent = t(line.text);
       $('sub-box').classList.remove('hidden');
     }
-    this.chats.push({ who: info.full, col: info.col, text: line.text });
+    this.chats.push({ id: line.who, who: t(info.full), col: info.col, text: t(line.text) });
     if (this.chats.length > 40) this.chats.shift();
     this._renderChats();
     if (!this.phoneOpen || this.tab !== 1) {
@@ -201,7 +276,8 @@ export class HudSystem {
   _renderChats() {
     const el = $('chat-list');
     el.innerHTML = this.chats.slice(-20).reverse().map((c) => (
-      `<div class="chat-item" style="border-left-color:${c.col}"><div class="chat-who" style="color:${c.col}">${this._esc(c.who)}</div><div>${this._esc(c.text)}</div></div>`
+      c.id === 'Нурик' ? `<div class="chat-item me"><div>${this._esc(c.text)}</div></div>`
+        : `<div class="chat-item">${face(c.id)}<div><div class="chat-who">${this._esc(c.who)}</div>${this._esc(c.text)}</div></div>`
     )).join('');
   }
 
@@ -222,6 +298,11 @@ export class HudSystem {
       if (this._toastTimer <= 0) this._setHidden('toast-box', true);
     }
 
+    if (this._bannerTimer > 0 && (this._bannerTimer -= dt) <= 0) $('banner').className = 'hidden';
+    this._setBody('working', !story.freeDrive);
+    this._setBody('talking', Boolean(dialogue.current));
+    this._setBody('riding', player.driving || player.biking);
+
     // FPS + Frame time telemetry (updated 2x/sec; shown ONLY when user toggles F4!)
     this._fpsFrames++;
     this._fpsAccum += dt;
@@ -235,6 +316,7 @@ export class HudSystem {
 
     // Layer 1: Top-left minimal wallet + slim debt bar
     this._setText('lbl-wallet', `${fmtMoney(delivery.money)} сом`);
+    if (this.phoneTaken) this._setText('taken-s', `${Math.ceil(this.deps.mom?.taken || 0)} с`);
     this._setText('lbl-debt-mini', `${fmtMoney(story.debtLeft())}`);
     this._setText('lbl-chapter', story.chapterTitle());
     const debtPct = `${Math.min(100, (story.debtPaid / DEBT_TOTAL) * 100).toFixed(1)}%`;
@@ -247,24 +329,24 @@ export class HudSystem {
     let orderPct = 0;
     if (delivery.disabled) {
       this._setClass('order-strip', 'idle');
-      this._setClass('strip-chip', '');
-      this._setText('strip-chip', 'СВОБОДНАЯ ЕЗДА');
-      this._setText('strip-place', 'Проспект Чуй');
+      this._setText('strip-chip', '');
+      this._setText('strip-place', guide.goal?.label || '');
       this._setText('strip-dist', '');
       this._setText('strip-timer', '');
       this._setText('strip-pay', '');
     } else if (delivery.state === DeliveryState.WAITING) {
       this._setClass('order-strip', 'idle');
       this._setClass('strip-chip', '');
-      this._setText('strip-chip', 'НА ЛИНИИ');
-      this._setText('strip-place', 'Ожидание заказа');
+      const call = dialogue.current?.ch === 'call';
+      this._setText('strip-chip', call ? 'Звонок' : '');
+      this._setText('strip-place', call ? `${dialogue.current.who}${MOBILE ? '' : ' · Enter — дальше'}` : 'Ждём заказ');
       this._setText('strip-dist', '');
       this._setText('strip-timer', '');
       this._setText('strip-pay', '');
       this._setClass('p-chip', 'chip-muted');
-      this._setText('p-chip', 'НА ЛИНИИ');
+      this._setText('p-chip', 'Свободен');
       this._setText('p-place', 'Ждём заказ…');
-      this._setText('p-what', 'Заказы назначаются автоматически');
+      this._setText('p-what', 'Заказ придёт сам');
       this._setText('p-mods', '');
       this._setText('p-timer', '--:--');
       this._setText('p-dist', '—');
@@ -272,7 +354,7 @@ export class HudSystem {
     } else {
       const isPick = delivery.state === DeliveryState.TO_PICKUP;
       const cls = isPick ? 'pickup' : 'dropoff';
-      const label = isPick ? 'ЗАБРАТЬ' : 'ДОСТАВИТЬ';
+      const label = isPick ? 'Забери' : 'Отвези';
       const place = delivery.targetName();
       const dist = `${Math.round(guide.remaining)} м`;
       const tm = fmtTime(delivery.timeLeft);
@@ -306,32 +388,33 @@ export class HudSystem {
     if (this._cache.get('miniBar') !== bw) {
       this._cache.set('miniBar', bw);
       barEl.style.width = bw;
-      barEl.style.background = delivery.state === DeliveryState.TO_PICKUP ? 'var(--yellow)' : 'var(--green)';
+      const ring = $('mini-frame').style;
+      ring.setProperty('--pct', bw);
+      ring.setProperty('--ring', !delivery.order ? 'var(--ink)' : delivery.timeLeft < 20 ? 'var(--red)' : delivery.state === DeliveryState.TO_PICKUP ? 'var(--yellow)' : '#35b45a');
     }
 
-    // Turn indicator (hide redundant TriGIS banner while turn row is active!)
-    if (!delivery.disabled && guide.route.length > 1 && guide.turn.dir !== 0) {
+    // Turn indicator; the TriGIS line lives under it, or nobody would ever read the jokes
+    this._setBody('guided', Boolean(guide.goal && delivery.disabled));
+    if (guide.route.length > 1 && guide.turn.dir !== 0) {
       this._setHidden('turn-row', false);
-      this._setHidden('nav-box', true);
       this._setText('turn-arrow', guide.turn.dir > 0 ? '↱' : '↰');
-      const st = guide.turn.street ? ` · ${guide.turn.street}` : '';
-      this._setText('turn-label', `${Math.round(guide.turn.dist)} м ${guide.turn.dir > 0 ? 'направо' : 'налево'}${st}`);
+      this._setText('turn-label', `${Math.round(guide.turn.dist)} м`);
     } else {
       this._setHidden('turn-row', true);
     }
 
     // Diegetic world-space target waypoint pin (projected 3D -> screen)
     const pinEl = $('target-pin');
-    const tp = !delivery.disabled ? delivery.targetPos() : null;
+    const tp = delivery.disabled ? guide.goal?.pos : delivery.targetPos();
     if (pinEl && tp && player.camera) {
-      this._projV.set(tp[0], tp[1] + 3.0, tp[2]).project(player.camera);
+      this._projV.set(tp[0], tp[1] + 3.0 + liftAt(tp[0], tp[2]), tp[2]).project(player.camera);
       if (this._projV.z >= -1 && this._projV.z <= 1) {
         const sx = Math.max(40, Math.min(window.innerWidth - 44, (this._projV.x * 0.5 + 0.5) * window.innerWidth));
         let sy = Math.max(92, Math.min(window.innerHeight - 60, (-this._projV.y * 0.5 + 0.5) * window.innerHeight));
         if (sx > window.innerWidth - 280 && sy > window.innerHeight - 130) sy = window.innerHeight - 130;
         pinEl.style.left = `${sx.toFixed(1)}px`;
         pinEl.style.top = `${sy.toFixed(1)}px`;
-        this._setClass('target-pin', delivery.state === DeliveryState.TO_DROPOFF ? 'dropoff' : '');
+        this._setClass('target-pin', !delivery.disabled && delivery.state === DeliveryState.TO_DROPOFF ? 'dropoff' : '');
         this._setText('target-pin-dist', `${Math.round(guide.remaining)} м`);
         this._setHidden('target-pin', false);
       } else {
@@ -343,7 +426,8 @@ export class HudSystem {
 
     // Street + contextual vehicle speed + smart keycap prompt (bike always unlocked!)
     const me = player.getFocusPosition();
-    this._setText('mini-street', nearestStreet(me.x, me.z) || 'центр Бишкека');
+    const up = height(me.x, me.z);   // in the hills: metres above sea level next to the street
+    this._setText('mini-street', (nearestStreet(me.x, me.z) || 'центр Бишкека') + (up > 8 ? ` · ${Math.round(CITY_ALT + up)} м` : ''));
 
     if (player.driving) {
       this._setHidden('speed-box', false);
@@ -360,15 +444,17 @@ export class HudSystem {
       const dBike = bike ? Math.hypot(me.x - bike.position.x, me.z - bike.position.z) : Infinity;
       const dCar = Math.hypot(me.x - car.position.x, me.z - car.position.z);
       if (dBike < 2.8 && dBike <= dCar) {
-        this._setText('lbl-prompt', 'F — сесть на скутер · H — сигнал');
+        this._setText('lbl-prompt', MOBILE ? 'Нажми «Сесть»' : 'F — сесть на мопед');
         this._setHidden('lbl-prompt', false);
       } else if (dCar < 3.8) {
-        this._setText('lbl-prompt', 'F — сесть в Camry XV70');
+        this._setText('lbl-prompt', MOBILE ? 'Нажми «Сесть»' : 'F — сесть в машину');
         this._setHidden('lbl-prompt', false);
       } else {
         this._setHidden('lbl-prompt', true);
       }
     }
+
+    this._setBody('can-f', player.driving || player.biking || !$('lbl-prompt').classList.contains('hidden'));
 
     // Layer 3 phone updates (only when phone is open!)
     if (this.phoneOpen) {
@@ -385,7 +471,6 @@ export class HudSystem {
       this._setText('d-wallet', `${fmtMoney(delivery.money)} сом`);
       this._setText('d-car', player.biking ? 'мопед курьера' : story.vehicleName());
       this._setText('d-chapter', story.chapterTitle());
-      this._setText('d-mat', dialogue.mat ? 'включён' : 'запикан');
     }
 
     // Throttled radar redraw (~14 Hz) so Canvas2D stays effortless
@@ -431,23 +516,18 @@ export class HudSystem {
       (x0 - me.x) * scale, (z0 - me.z) * scale,
       (x1 - x0) * scale, (z1 - z0) * scale,
     );
+    if (this.map2?.img.naturalWidth) {
+      const [a0, b0, a1, b1] = this.map2.rect;
+      ctx.drawImage(this.map2.img, (a0 - me.x) * scale, (b0 - me.z) * scale, (a1 - a0) * scale, (b1 - b0) * scale);
+    }
+    const gorge = this.data?.uptown_map?.road;      // the mountain road has no map image: draw its line
+    if (gorge && me.z > 6800) {
+      ctx.beginPath();
+      for (let i = 0; i < gorge.length; i++) ctx[i ? 'lineTo' : 'moveTo']((gorge[i][0] - me.x) * scale, (gorge[i][1] - me.z) * scale);
+      ctx.strokeStyle = '#6d7681'; ctx.lineWidth = Math.max(2, 9 * scale); ctx.stroke();
+    }
     ctx.globalAlpha = 1.0;
     ctx.restore();
-
-    // Orbiting North indicator badge on radar frame
-    if (isRadar) {
-      const nEl = document.querySelector('.mini-north');
-      if (nEl) {
-        const fw = nEl.parentElement?.clientWidth || 214;
-        const fh = nEl.parentElement?.clientHeight || 146;
-        const nx = Math.sin(camYaw), ny = -Math.cos(camYaw);
-        const rx = fw * 0.5 - 14, ry = fh * 0.5 - 14;
-        const k = Math.min(Math.abs(nx) > 1e-4 ? rx / Math.abs(nx) : 999, Math.abs(ny) > 1e-4 ? ry / Math.abs(ny) : 999);
-        nEl.style.left = `${(fw * 0.5 + nx * k).toFixed(1)}px`;
-        nEl.style.top = `${(fh * 0.5 + ny * k).toFixed(1)}px`;
-        nEl.style.transform = 'translate(-50%, -50%)';
-      }
-    }
 
     // Subtle dark-cool GTA tint over map raster for sharp route readability
     ctx.fillStyle = 'rgba(10, 14, 18, 0.22)';
@@ -467,7 +547,7 @@ export class HudSystem {
       ctx.strokeStyle = 'rgba(0,0,0,0.65)';
       ctx.lineWidth = isRadar ? 10 : 7;
       ctx.stroke();
-      ctx.strokeStyle = delivery.state === DeliveryState.TO_PICKUP ? '#f5c828' : '#4ee87a';
+      ctx.strokeStyle = delivery.disabled || delivery.state === DeliveryState.TO_PICKUP ? '#f5c828' : '#4ee87a';
       ctx.lineWidth = isRadar ? 6 : 4;
       ctx.stroke();
     }
@@ -481,7 +561,7 @@ export class HudSystem {
       ctx.fillStyle = 'rgba(15, 18, 24, 0.8)';
       ctx.beginPath(); ctx.arc(lx, ly, 4.5, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#e6eaf0';
-      ctx.fillText(lm.label, lx, ly - 8);
+      ctx.fillText(t(lm.label), lx, ly - 8);
     }
 
     // Courier Bike pin (yellow diamond — always visible when not riding!)
@@ -516,6 +596,10 @@ export class HudSystem {
     if (tp && !delivery.disabled) {
       let [tx, ty] = toPx(tp[0], tp[2]);
       const pad = 14;
+      if (isRadar) {   // круглый радар: цель за краем прижимаем к окружности
+        const dx = tx - W / 2, dy = ty - H / 2, d = Math.hypot(dx, dy), R = W / 2 - pad - 4;
+        if (d > R) { tx = W / 2 + (dx * R) / d; ty = H / 2 + (dy * R) / d; }
+      }
       tx = Math.max(pad, Math.min(W - pad, tx));
       ty = Math.max(pad, Math.min(H - pad - 10, ty));
       const col = delivery.state === DeliveryState.TO_PICKUP ? '#f5c828' : '#4ee87a';

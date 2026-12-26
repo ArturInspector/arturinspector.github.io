@@ -1,0 +1,127 @@
+// Язык игры: английский по умолчанию, русский в настройках или ?lang=ru.
+// Код пишет строки по-русски, а t() переводит их на выходе, перед показом. Названия без перевода идут латиницей.
+const KEY = 'bishkek_lang_v1';
+const q = new URLSearchParams(location.search).get('lang');
+let saved = null;
+try { saved = localStorage.getItem(KEY); } catch { /* ignore */ }
+export const LANG = [q, saved].find((x) => x === 'ru' || x === 'en') || 'en';
+export function setLang(l) {
+  try { localStorage.setItem(KEY, l); } catch { /* ignore */ }
+  const u = new URL(location.href);
+  u.searchParams.delete('new');
+  if (u.searchParams.has('lang')) u.searchParams.set('lang', l);
+  location.replace(u);
+}
+
+// имена в en/script.txt -> русские id, на которых держатся лица и логика
+export const SPEAKERS = { Beka: 'Бека', Taalay: 'Таалай', Mom: 'Апа', Zhanna: 'Жанна', Nurik: 'Нурик', Cashier: 'Кассир' };
+
+const D = {
+  // старт
+  'Жаднекс Еда': 'Greedex Eats', 'Ж': 'G', 'Загружаем квартал…': 'Loading the city…', 'Начать смену': 'Start shift', 'Продолжить смену': 'Continue shift',
+  'Просто покататься': 'Just drive around', 'Начать заново': 'Start over', 'Точно? Весь прогресс сгорит': 'Sure? All progress will be lost',
+  'Ты въехал в Лексус Беки и должен ему': "You crashed into Beka's Lexus and owe him", '. Развози еду и верни долг.': '. Deliver food and pay it back.',
+  'Поехали кататься': 'Go for a ride', 'Tab — места и работа': 'Tab for places and work', 'Места': 'Places', 'Работа': 'Work', 'Работа курьером': 'Courier job',
+  'Ты въехал в Лексус и должен хозяину 120 000 сом. Развози еду и верни долг.': 'You crashed into a Lexus and owe its owner 120 000 som. Deliver food and pay it back.',
+  'Навигатор': 'Navigator', 'Говорит': 'Talks', 'Молчит': 'Silent',
+  'Начать работу': 'Start work', 'Продолжить работу': 'Continue work', 'Бросить работу': 'Stop work',
+  'ехать': 'drive', 'сесть, слезть': 'get on, get off', 'телефон': 'phone', 'Поверни телефон': 'Turn your phone',
+  'Загружаем данные проспекта Чуй (OSM)…': 'Loading Chuy Avenue…', 'Строим город выше Чуя: Политех, вокзал, микрорайоны…': 'Building the upper city…',
+  'Запускаем светофоры, велосипед, Camry и трафик…': 'Switching on the traffic…', 'Готово!': 'Ready!', 'Готовим шейдеры…': 'Preparing shaders…', 'Ала-Арча': 'Ala-Archa', 'Загружаем PBR-текстуры и карты…': 'Loading textures…',
+  'Строим дороги, тротуары и арыки…': 'Building roads…', 'Загружаем ориентиры и кинотеатр «Ала-Тоо»…': 'Loading landmarks…', 'Строим фасады с интерьерами…': 'Building houses…',
+  'Сажаем карагачи, тополя и ели…': 'Planting trees…', 'Расставляем фонари, остановки и вывески…': 'Placing street lights and signs…',
+  'Ставим припаркованные машины и горы Ала-Тоо…': 'Parking cars, raising mountains…',
+  'Вокзал': 'Railway station', 'Политех': 'Polytech', 'Вефа': 'Vefa', '12-й микрорайон': 'Microdistrict 12', '7-й микрорайон': 'Microdistrict 7',
+  // игра
+  'Долг': 'Debt', 'км/ч': 'km/h', 'Катаемся': 'Free ride', 'Звонок': 'Call', 'Ждём заказ': 'Waiting for an order', 'Ждём заказ…': 'Waiting for an order…', 'Забери': 'Pick up', 'Отвези': 'Deliver to',
+  'Свободен': 'Free', 'Заказ придёт сам': 'It will come by itself', 'Хрупкое': 'Fragile', 'Горячее (+30%)': 'Hot (+30%)', 'Лифт сломан': 'Lift is broken',
+  'Нажми «Сесть»': 'Tap "Get on"', 'F — сесть на мопед': 'F to get on the moped', 'F — сесть в машину': 'F to get in the car', 'центр Бишкека': 'Bishkek centre', 'Бишкек': 'Bishkek',
+  'Довёз': 'Delivered', 'СКУТЕР': 'MOPED', 'Уят болду': 'Uyat!', 'Не успел. Заказ сгорел.': 'Shame! Too late, the order is gone.', 'Апа забрала телефон': 'Shame! Mom took your phone',
+  'Апа звонит': 'Mom is calling', 'Сбросить': 'Decline', 'Ответить': 'Answer', 'Сбросишь ещё раз, и она заберёт телефон.': "Decline once more and she'll take your phone.",
+  'Апа вернула телефон. Больше так не делай.': "Mom gave the phone back. Don't do that again.", 'Телефон у апы. Жди.': 'Mom has your phone. Wait.',
+  'Клиент заплатил': 'Customer paid', 'Комиссия': 'Our fee', 'Тебе': 'You get', 'За грустное лицо': 'For a sad face', 'За хорошую погоду': 'For good weather', 'За то, что дышал на еду': 'For breathing on food',
+  'За лишний поворот': 'For an extra turn', 'За слово «здрасьте»': 'For saying "hi"', 'За тень на дороге': 'For your shadow',
+  // подсказки
+  'Води левым пальцем: вверх — газ, вбок — руль': 'Use your left thumb: up to go, sideways to steer', 'Езжай по линии на дороге': 'Follow the line on the road', 'Еда у тебя. Вези к зелёной точке': 'You have the food. Go to the green marker',
+  'Заказ и чаты — в телефоне': 'Your order and chats are in the phone', 'Подойди к машине и нажми «Сесть»': 'Walk to the car and tap "Get on"', 'Води левым пальцем, тормоз справа': 'Left thumb to drive, brake is on the right',
+  'W — газ · S — тормоз · A и D — руль': 'W to go · S to brake · A and D to steer', 'Tab — твой телефон': 'Tab opens your phone', 'Подойди к машине и нажми F': 'Walk to the car and press F', 'W — газ · S — тормоз · Space — ручник · F — выйти': 'W to go · S to brake · Space for handbrake · F to get out',
+  'Поехали': "Let's go", 'Поехали. H — сигнал': "Let's go. H to honk", 'Застрял? T — вернуться на дорогу': 'Stuck? Press T to get back on the road',
+  // кнопки
+  'Сигнал': 'Honk', 'Слезть': 'Get off', 'Сесть': 'Get on', 'Тормоз': 'Brake', 'Бег': 'Run', 'Дальше': 'Skip', 'Телефон': 'Phone',
+  // телефон
+  'Заказ': 'Order', 'Чаты': 'Chats', 'Ещё': 'More', 'Ты должен Беке': 'You owe Beka', 'В кошельке': 'In your wallet', 'Сейчас отдать': 'Pay now', 'Пролог': 'Prologue', 'мопед': 'moped', 'мопед курьера': 'courier moped',
+  'Сухо': 'Dry', 'Дождь': 'Rain', 'Снег': 'Snow', 'день': 'day', 'вечер': 'evening', 'Закрыть телефон': 'Close phone', 'Пока никто не писал. Наслаждайся.': 'Nobody wrote yet. Enjoy it.',
+  // настройки
+  'Настройки': 'Settings', 'Закрыть': 'Close', 'Город': 'City', 'Сезон': 'Season', 'Погода': 'Weather', 'Время': 'Time', 'Лето': 'Summer', 'Осень': 'Autumn', 'Зима': 'Winter', 'Ясно': 'Clear', 'Снегопад': 'Snowfall', 'Смог': 'Smog',
+  'День': 'Day', 'Вечер': 'Evening', 'Звук': 'Sound', 'Игра': 'Game', 'Радио': 'Radio', 'Мат': 'Swearing', 'Как есть': 'As is', 'Запикать': 'Bleep', 'Управление и картинка': 'Controls and picture', 'Графика': 'Graphics', 'Красиво': 'Pretty', 'Быстро': 'Fast',
+  'Камера': 'Camera', 'Мышь': 'Mouse', 'Герой': 'Hero', 'Облик': 'Look', 'Курьер': 'Courier', 'Спорт': 'Sport', 'Фланель': 'Flannel', 'Худи': 'Hoodie', 'Девушка': 'Girl', 'Язык': 'Language', 'Русский': 'Русский',
+  'строка': 'row', 'изменить': 'change', 'закрыть': 'close', 'Фары включены': 'Headlights on', 'Фары выключены': 'Headlights off', 'Радио на паузе': 'Radio paused', 'Радио пусто': 'No radio', 'Мат: включён': 'Swearing: on', 'Мат: запикан': 'Swearing: bleeped',
+  'Камера: игрок': 'Camera: player', '0 — назад': '0 to go back', 'Спавн (Нурик': 'Start (Nurik', 'велик': 'bike', 'Проспект Чуй (восток)': 'Chuy Avenue (east)', 'Кыргызтелеком': 'Kyrgyztelecom', 'Куранты': 'Clock Tower', 'Площадь Ала-Тоо': 'Ala-Too Square', 'Кинотеатр «Ала-Тоо»': 'Ala-Too Cinema', 'ЦУМ «Айчурек»': 'TSUM',
+  // люди
+  'Бека Бакирович': 'Beka Bakirovich', 'Бека': 'Beka', 'Таалай (брат)': 'Taalay (brother)', 'Таалай': 'Taalay', 'Апа': 'Mom', 'Жаднекс Еда · Жанна': 'Greedex Eats · Zhanna', 'Жанна': 'Zhanna', 'Нурик': 'Nurik', 'Кассир': 'Cashier', 'ТриГИС': 'TriGIS',
+  'Раб-стажёр': 'Trainee serf', 'Раб 3-го класса': 'Serf, 3rd class', 'Раб 2-го класса': 'Serf, 2nd class', 'Раб 1-го класса': 'Serf, 1st class', 'Старший раб': 'Senior serf', 'Раб месяца': 'Serf of the month', 'Раб-легенда': 'Legendary serf', 'Раб, освобождённый от выходных навсегда': 'Serf freed from days off forever',
+  'Первый день': 'First day', 'На мопеде по Чуй': 'Down Chuy on a moped', 'Ласточка': 'The Swallow', 'Не трясти': 'Do not shake', 'Свой Фит': 'A Fit of my own', 'Белый дом': 'The White House', 'Комфорт+': 'Comfort+', 'Свободная езда': 'Free ride', 'Свободная смена': 'Open shift',
+  'Нексия «Ласточка»': 'Nexia "Swallow"', 'Хонда Фит «Самурай»': 'Honda Fit "Samurai"', 'Камри «Комфорт+»': 'Camry "Comfort+"', 'направо': 'right', 'налево': 'left', 'Улица без названия, как и всё хорошее': 'A street with no name, like all good things',
+  // еда
+  '2 самсы и чай': '2 samsas and tea', 'лагман': 'lagman', 'шаурма и айран': 'shawarma and ayran', 'плов на двоих': 'plov for two', 'манты, 10 шт': '10 manty', 'пицца': 'pizza', 'бешбармак': 'beshbarmak', 'чучвара': 'chuchvara', 'куурдак': 'kuurdak', 'ганфан': 'ganfan', 'шорпо': 'shorpo', 'боорсоки к чаю': 'boorsoks for tea', 'гамбургер и кола': 'burger and cola', 'суши «Филадельфия»': 'Philadelphia sushi',
+  'плов для Беки': 'plov for Beka', 'манты, 100 шт': '100 manty', 'посылка (шевелится)': 'a parcel (it moves)', 'трёхъярусный торт': 'a three-tier cake', 'шаурма «с секретом»': 'shawarma "with the secret"', 'ужин для Беки': 'dinner for Beka',
+  // места
+  'Шаурма без названия': 'Nameless Shawarma', 'Кафешка без вывески': 'Cafe With No Sign', 'Ресторан «Той-Той»': 'Toy-Toy Restaurant', 'Бар «Последний»': 'The Last Bar', 'Ночник «24/7»': 'Night Shop 24/7', 'Магазин «Береке»': 'Bereke Shop', 'Кура Фрайд Чуй': 'Chuy Fried Chicken', 'Домино-Шмомино': 'Domino-Shmomino', 'Кофе Лайк-Шмайк': 'Coffee Like-Shmike', 'Глобус-Шмобус': 'Globus-Shmobus', 'Пицца Нью-Йорк-Кочкор': 'New York-Kochkor Pizza',
+  'Ала Тоо кинотеатр': 'Ala-Too Cinema', 'Ала-Тоо': 'Ala-Too', 'Бегемот': 'Hippo', 'Изюм': 'Raisin', 'Империя пиццы': 'Pizza Empire', 'Ожак Кебаб': 'Ocak Kebab', 'Пловная': 'Plov House', 'Просто кофейня': 'Just a Coffee Shop', 'Просто столовая': 'Just a Canteen', 'Советская столовая': 'Soviet Canteen',
+  'Акыйкатчы Кыргызской Республики': 'Ombudsman Office', 'ГУМ "Чынар"': 'GUM Chynar', 'Дом итальянской мебели': 'Italian Furniture House', 'Дом художника': "Artists' House", 'Жогорку Кеңеш': 'Parliament', 'Илбирс Киевская': 'Ilbirs Kievskaya', 'Информационное агентство КАБАР': 'Kabar News Agency', 'Министерство Культуры, Информации и Туризма': 'Ministry of Culture', 'Республиканская библиотека имени Баялинова': 'Bayalinov Library', 'Спец Поликлиника': 'Special Clinic', 'Улуттук тарыхый музейи': 'History Museum', 'ЦУМ 2': 'TSUM 2', 'ЦУМ «Айчүрөк»': 'TSUM', 'ЦУМ': 'TSUM', 'Чуй проспект': 'Chuy Ave', 'школа № 24': 'School 24',
+  // помощь
+  'Управление': 'Controls', '/ стрелки — идти / ехать,': '/ arrows to walk or drive,', '— спринт': 'to sprint', '— прыжок / ручной тормоз': 'to jump / handbrake', '— обзор,': 'to look,', '— дистанция камеры': 'for camera distance', 'Колесо': 'Wheel',
+  '— сесть / слезть (велосипед или Camry XV70)': 'to get on / off (moped or Camry)', '— звонок (велосипед) / клаксон (Camry)': 'to honk', '— радио пуск/пауза,': 'radio on / pause,', '— трек,': 'track,', '— громкость': 'volume',
+  '— обзор сцен (вокзал, Политех, микрорайоны, спавн, Чуй, Куранты, Ала-Тоо, кинотеатр, ЦУМ),': 'city views,', '— к игроку': 'back to the player', '— настройки: сезон, погода, время, звук, графика, мышь, облик': 'settings',
+  '— фары. Быстро:': 'headlights. Quick keys:', '— время,': 'time,', '— сезон,': 'season,', '— дождь / снегопад,': 'rain / snow,', '— смог': 'smog', '— увеличить радар,': 'bigger radar,', '— телефон (': 'phone (', 'вкладки)': 'tabs)', '— пропустить реплику,': 'to skip a line,', '— закрыть окно': 'to close a window', '— графика,': 'graphics,', '— мат,': 'swearing,', '— FPS/GPU монитор': 'FPS / GPU monitor',
+};
+const CYR = /[А-Яа-яЁёӨөҮүҢң«]/;
+const P = [
+  [/^([+\d\s−-]+) сом$/, (m) => `${m[1]} som`], [/^(\d+) м$/, (m) => `${m[1]} m`], [/^(\d+) с$/, (m) => `${m[1]} s`], [/^([\d.]+) из 5$/, (m) => `${m[1]} out of 5`],
+  [/^(.+), звонок$/, (m) => `${t(m[1])}, call`], [/^(.+), голосовое$/, (m) => `${t(m[1])}, voice message`], [/^Enter — дальше$/, () => 'Enter to skip'],
+  [/^Апа кинула (\d+) сом на обед$/, (m) => `Mom sent you ${m[1]} som for lunch`], [/^Пропущенных(?: от апы)?: (\d) из (\d)$/, (m) => `Missed calls from Mom: ${m[1]} of ${m[2]}`],
+  [/^(\d+) доставок$/, (m) => `${m[1]} deliveries`], [/^подъезд, (\d+) эт\. дом$/, (m) => `${m[1]}-floor block`],
+  [/^Глава (\d+)$/, (m) => `Chapter ${m[1]}`], [/^(Пролог|Глава \d+)\. (.+)$/, (m) => `${t(m[1])}. ${t(m[2])}`],
+  [/^Повышение! Теперь вы «(.+)»\. .+$/, (m) => `Promotion! You are now "${t(m[1])}". Same pay, more pride.`],
+  [/^Радио громкость: (.+)$/, (m) => `Radio volume: ${m[1]}`], [/^Обзор: (.+)$/, (m) => `View: ${t(m[1])}`], [/^Ошибка запуска: (.+)$/, (m) => `Could not start: ${m[1]}`],
+  [/^(Время|Погода|Сезон|Графика|Радио): (.+)$/, (m) => `${t(m[1])}: ${t(m[2])}`], [/^♪ (.+)$/, (m) => `♪ ${t(m[1])}`], [/^«(.+)»$/, (m) => `"${t(m[1])}"`],
+];
+const TL = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'yo', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', ө: 'o', ү: 'u', ң: 'ng' };
+const KIND = [[/(?:^|\s)(улица|көчөсү|ул\.)(?=\s|$)/i, ' St'], [/(?:^|\s)(бульвар|бульвары)(?=\s|$)/i, ' Blvd'], [/(?:^|\s)(проспект|проспекти|проспектиси)(?=\s|$)/i, ' Ave'], [/(?:^|\s)(переулок)(?=\s|$)/i, ' Lane'], [/^(школа)(?=\s|$)/i, ' School'], [/^(магазин)(?=\s|$)/i, ' Shop'], [/^(кафе)(?=\s|$)/i, ' Cafe']];
+export const misses = new Set();   // строки, ушедшие в транслит: видно в проверке
+
+function name(s) {
+  misses.add(s);
+  let tail = '';
+  for (const [re, en] of KIND) if (re.test(s)) { s = s.replace(re, ' ').trim(); tail = en; break; }
+  const out = s.replace(/[А-Яа-яЁёӨөҮүҢң]/g, (c) => {
+    const l = TL[c.toLowerCase()] ?? c;
+    return c === c.toLowerCase() ? l : l.charAt(0).toUpperCase() + l.slice(1);
+  });
+  return out.replace(/[«»]/g, '"').replace(/\s+/g, ' ') + tail;
+}
+const memo = new Map();
+export function t(s) {
+  if (LANG === 'ru' || typeof s !== 'string' || !CYR.test(s)) return s;
+  const hit = memo.get(s);
+  if (hit !== undefined) return hit;
+  let r = D[s];
+  if (r === undefined) { const c = s.charAt(0).toUpperCase() + s.slice(1); if (D[c]) r = D[c].toLowerCase(); }
+  if (r === undefined && s.includes(' · ')) r = s.split(' · ').map(t).join(' · ');
+  if (r === undefined) for (const [re, f] of P) { const m = s.match(re); if (m) { r = f(m); break; } }
+  if (r === undefined) r = name(s);
+  if (memo.size > 1500) memo.clear();
+  memo.set(s, r);
+  return r;
+}
+
+// Разметка в index.html английская (чтобы не мигала при загрузке); для русского возвращаем оригинал
+export function localizePage(root = document.body) {
+  document.documentElement.lang = LANG;
+  const back = LANG === 'ru' ? Object.fromEntries(Object.entries(D).map(([ru, en]) => [en, ru])) : null;
+  const f = (s) => { const k = s.trim(); if (!k) return s; const r = back ? back[k] ?? k.replace(/^(.+) som$/, '$1 сом') : t(k); return s.replace(k, r); };
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) if (!/SCRIPT|STYLE|KBD/.test(n.parentElement.tagName)) n.data = f(n.data);
+  for (const e of root.querySelectorAll('[aria-label],[title]')) for (const a of ['aria-label', 'title']) if (e.hasAttribute(a)) e.setAttribute(a, f(e.getAttribute(a)));
+  document.title = t('Бишкек');
+}

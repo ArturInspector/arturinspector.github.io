@@ -18,7 +18,13 @@ function segX(ax, az, bx, bz, cx, cz, dx, dz) {
 }
 
 export class PedNav {
-  constructor(paths, physics, lanes, weightFn) {
+  // lazy: nothing is built yet, run `job` step by step (one path per step), the big city does it between frames
+  constructor(paths, physics, lanes, weightFn, lazy = false) {
+    this.job = this._build(paths, physics, lanes, weightFn);
+    if (!lazy) while (!this.job.next().done);
+  }
+
+  * _build(paths, physics, lanes, weightFn) {
     this.nodes = [];
     this.edges = [];
     const grid = new Map();
@@ -76,6 +82,7 @@ export class PedNav {
           }
           prev = cur;
         }
+        yield;
       }
     }
     this._dropIslands(15);

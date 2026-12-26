@@ -1,0 +1,11 @@
+{
+ "osm_id": 37079635,
+ "fit": true,
+ "yaw_deg": 0,
+ "note": "Вокзал Бишкек-2, готовая модель без изменений, фасад на север к бульвару Эркиндик.",
+ "model": "bishkek_hero_bishkek2_station_lod0.glb",
+ "lods": ["bishkek_hero_bishkek2_station_lod0.glb", "bishkek_hero_bishkek2_station_lod1.glb", "bishkek_hero_bishkek2_station_lod2.glb"],
+ "collision": "bishkek_hero_bishkek2_station_col.glb",
+ "source": "godot/assets/ready (как есть, по ссылке)",
+ "ready": "bishkek_hero_bishkek2_station"
+}

@@ -1,5 +1,6 @@
 import { DEBT_TOTAL, fmtMoney } from './config.js';
 import { DeliverySystem, DeliveryState } from './delivery.js';
+import { MOBILE } from './touch.js';
 
 // Port of ChuyStory.gd: prologue + 6 chapters, 120 000 som debt to Beka,
 // vehicle unlocks (courier moped -> Nexia -> Fit -> Camry); the game starts sitting on the moped, onboarding hints, ranks.
@@ -41,11 +42,18 @@ const RANKS = [
   [25, 'Старший раб'], [40, 'Раб месяца'], [60, 'Раб-легенда'], [100, 'Раб, освобождённый от выходных навсегда'],
 ];
 
-const HINTS = {
-  walk: 'W — газ · S — тормоз · A / D — руль · F — слезть с мопеда',
-  follow: 'Следуй по маршруту на дороге или ориентируйся по радару',
-  carry: 'Заказ у тебя. Неси к зелёной точке, пока не кончился таймер вверху',
-  tab: 'Tab — телефон: заказ, чаты, долг Беке. Q / E — вкладки',
+const HINTS = MOBILE ? {
+  walk: 'Води левым пальцем: вверх — газ, вбок — руль',
+  follow: 'Езжай по линии на дороге',
+  carry: 'Еда у тебя. Вези к зелёной точке',
+  tab: 'Заказ и чаты — в телефоне',
+  car: 'Подойди к машине и нажми «Сесть»',
+  drive: 'Води левым пальцем, тормоз справа',
+} : {
+  walk: 'W — газ · S — тормоз · A и D — руль',
+  follow: 'Езжай по линии на дороге',
+  carry: 'Еда у тебя. Вези к зелёной точке',
+  tab: 'Tab — твой телефон',
   car: 'Подойди к машине и нажми F',
   drive: 'W — газ · S — тормоз · Space — ручник · F — выйти',
 };
@@ -93,24 +101,57 @@ export class StoryDirector {
     if (freeDrive) {
       this.tier = 3;
       this.delivery.disabled = true;
+      this._fresh = freshSave;
       return;
     }
+    this._begin(freshSave);
+  }
+
+  // Сюжет по желанию: включается и выключается из телефона, прогресс лежит в сохранении
+  startWork(fresh = false) {
+    if (!this.freeDrive) return;
+    this.freeDrive = false;
+    this.delivery.disabled = false;
+    if (fresh) this.delivery.reset();
+    Object.assign(this, { chapter: 0, phase: Phase.INTRO, regularDone: 0, debtPaid: 0, tier: 0 });
+    this._begin(fresh || this._fresh);
+    this._fresh = false;
+  }
+
+  stopWork() {
+    if (this.freeDrive) return;
+    this.freeDrive = true;
+    this._waitingScene = '';
+    this._setHint('');
+    this.delivery.abort();
+    this.delivery.disabled = true;
+    this.dialogue.clear();
+  }
+
+  static hasSave() { try { return Boolean(localStorage.getItem(SAVE_KEY)); } catch { return false; } }
+
+  _begin(freshSave) {
+    const { delivery, dialogue, player } = this;
     if (freshSave) {
       try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
     } else {
       this._load();
     }
 
+    if (!this._wired) this._wire(delivery, dialogue, player);
+    this._applyTier();
+    this._enterPhase(this.phase, true);
+  }
+
+  _wire(delivery, dialogue, player) {
+    this._wired = true;
     delivery.on('started', (o) => this._onOrderStarted(o));
     delivery.on('picked', (o) => this._onPickedUp(o));
     delivery.on('delivered', (o, info) => this._onDelivered(o, info));
     delivery.on('failed', (o) => this._onFailed(o));
     delivery.on('crashed', (o) => this._onCrashed(o));
     dialogue.onSceneFinished((id) => this._onSceneFinished(id));
-    player.onEnterCar(() => this._onEnteredCar());
-
-    this._applyTier();
-    this._enterPhase(this.phase, true);
+    player.onEnterCar(() => { if (!this.freeDrive) this._onEnteredCar(); });
   }
 
   debtLeft() { return DEBT_TOTAL - this.debtPaid; }
@@ -196,7 +237,7 @@ export class StoryDirector {
         .slice(0, 8);
       let best = cands[0]?.q || this.delivery.pickups[0], bestLen = Infinity;
       for (const c of cands) {
-        const r = this.nav ? this.nav.route(me.x, me.z, c.q.x, c.q.z, false) : [];
+        const r = this.nav ? this.nav.route(me.x, me.z, c.q.x, c.q.z, 'bike') : [];
         let rl = 0;
         for (let i = 1; i < r.length; i++) rl += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]);
         if (rl > 0 && rl < bestLen) { bestLen = rl; best = c.q; }

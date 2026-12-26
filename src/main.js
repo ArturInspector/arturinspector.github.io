@@ -1,3 +1,4 @@
+import { prepareShops } from './shops.js';
 import * as THREE from 'three';
 import { createShaderUniforms } from './shaders.js';
 import { LookSystem } from './look.js';
@@ -19,10 +20,20 @@ import { AudioSystem } from './audio.js';
 import { RadioPlayer } from './radio.js';
 import { HudSystem } from './hud.js';
 import { SegmentLayouts } from './layouts.js';
+import { SmallCull } from './smallCull.js';
 import { FX_CFG } from './config.js';
 import { patchHeightFog, installHdri, installFx } from './fx.js';
 import { EdgeDressing } from './edges.js';
-import { installTouch } from './touch.js';
+import { installGrade, ResolutionGovernor } from './post.js';
+import { installTouch, MOBILE } from './touch.js';
+import { Settings } from './settings.js';
+import { MomCalls } from './mom.js';
+import { FreeRide } from './free.js';
+import { t as tr, LANG, setLang, localizePage } from './i18n.js';
+localizePage();
+import { patchTerrain } from './terrain.js';
+import { Uptown, PLACES } from './uptown.js';
+import { installTexBudget } from './texBudget.js';
 
 const params = new URLSearchParams(window.location.search);
 const FRESH_SAVE = params.get('new') === '1';
@@ -54,19 +65,21 @@ const welcomeEl = document.getElementById('welcome');
 
 function progress(p, msg) {
   loadFill.style.width = `${Math.round(p * 100)}%`;
-  if (msg) loadText.textContent = msg;
+  if (msg) loadText.textContent = tr(msg);
 }
 
 async function boot() {
   patchHeightFog();   // ?fx=1: before any material compiles
+  if (!LITE && params.get('uptown') !== '0') patchTerrain();   // hills (src/terrain.js)
   const canvas = document.getElementById('gl');
+  if (params.get('texbudget') !== '0') installTexBudget(canvas);   // ?texbudget=0: full-size model textures (4 GB)
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
 
   const scene = new THREE.Scene();
   // Near=0.5, Far=12000 gives 17x better depth-buffer precision (kills Z-fighting flicker!)
-  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 12000);
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 60000);   // the range behind the city is 1-41 km away; depth precision depends on near, not on far
   const shared = createShaderUniforms();
 
   const look = new LookSystem(renderer, scene, camera, shared);
@@ -77,6 +90,8 @@ async function boot() {
   const radio = new RadioPlayer();
 
   progress(0.06, 'Загружаем данные проспекта Чуй (OSM)…');
+  // the city above the Chuy strip (src/uptown.js): ?uptown=0 = without it; phones keep the old map (memory)
+  const uptownReady = LITE || params.get('uptown') === '0' ? null : Uptown.load().catch((e) => { console.error('uptown', e); return null; });
   const [data, carLib] = await Promise.all([
     fetch('/assets/chuy/chuy_block.json').then((r) => r.json()),
     loadCarLibrary(undefined, shared),
@@ -98,14 +113,31 @@ async function boot() {
 
   const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy() || 8);
   const builder = new CityBuilder(scene, physics, shared, carLib, maxAniso, renderer);
+  const uptown = await uptownReady;
+  if (uptown && FX_CFG.yard) await prepareShops(uptown.d);
+  data.uptown = Boolean(uptown);
+  uptown?.mergeBuildings(data);
+  if (uptown && params.get('at')) uptown.spawnAt(data, params.get('at'));
+  const at0 = (CAM && (params.get('cpos') || params.get('campos'))?.split(',').map(Number)) || [data.spawn.x, 0, data.spawn.z];
+  data.start = { x: at0[0], z: at0[2] };   // what is near it is loaded first, the rest on approach
   await builder.build(data, progress);
+  if (uptown) {
+    progress(0.8, 'Строим город выше Чуя: Политех, вокзал, микрорайоны…');
+    await uptown.build(builder, data);
+  }
   await fxReady;
+  installGrade(look);   // after fx: it replaces the output / LUT / CAS / grain chain
+  const governor = new ResolutionGovernor(look);
   if (params.get('layouts') !== '0') await new SegmentLayouts(scene, physics, builder).setup(data); // T-034 street layouts (?layouts=0 = before)
   if (params.get('edges') !== '0') await new EdgeDressing(scene, physics).setup(); // S5 edge props from ready assets (?edges=0 = before)
 
   progress(0.88, 'Запускаем светофоры, велосипед, Camry и трафик…');
+  uptown?.mergeGraph(data);
   const signals = new SignalsSystem(scene, physics);
   signals.setup(data);
+  builder.lodSets.push({ update: (x, z) => signals.view(x, z) });
+  builder.lodSets.push(new SmallCull(['StreetFurniture', 'RoadHardware', 'FacadeDetails', 'EdgeDressing', 'SegmentLayouts', 'Fences', 'Barriers', 'Buildings'].map((n) => scene.getObjectByName(n)),
+    (o) => /_L\d$/.test(o.name)));   // *_L0.. belong to the distance LOD sets
 
   const player = new PlayerController(scene, camera, physics);
   const car = new PlayerCar(scene, physics, shared);
@@ -134,27 +166,53 @@ async function boot() {
   nav.setup(data, physics);
 
   const dialogue = new DialogueSystem();
-  await dialogue.load('/story/ru/script.txt');
+  await dialogue.load();
   dialogue.onLineStarted((line) => radio.setDucked(line.ch === 'call' || line.ch === 'voice'));
   dialogue.onLineEnded(() => radio.setDucked(false));
 
   const delivery = new DeliverySystem(scene, physics, nav, shared);
   await delivery.setup(data, player, FRESH_SAVE);
+  uptown?.release(data);
   car.setLife(life);
   bike.setLife(life);
   car.onImpact((imp) => { delivery.notifyImpact(imp); player.addShake(Math.min(0.42, imp * 0.032)); });
+  car.onJolt = (j) => player.addShake(Math.min(0.13, (j - 0.025) * 0.9));
   bike.onImpact((imp) => { delivery.notifyImpact(imp); player.addShake(Math.min(0.35, imp * 0.038)); });
 
   const guide = new RouteGuide(scene, physics, nav, delivery, player, dialogue, nearestStreet);
   const story = new StoryDirector();
   const hud = new HudSystem();
+  const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
   let season = 'summer';
   let weather = 'clear';
-  const applyEvening = (on) => {
+  let eveningReady = false, eveningWanted = false;
+  // Shaders of every mesh, also of those not in view yet. The program depends on the render target, so set the one in use
+  const compileAll = () => {
+    const rt = renderer.getRenderTarget();
+    renderer.setRenderTarget(look.composer.readBuffer);
+    const ready = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(rt);
+    return ready;
+  };
+  // The first evening adds 12 lights, so every material needs a new shader: build them in the background, then switch
+  const applyEvening = async (on) => {
+    eveningWanted = on;
+    if (on && !eveningReady) {
+      const lights = [...builder.lampPool, ...car.headSpots], was = lights.map((l) => l.visible);
+      const bg = scene.environment;
+      for (const l of lights) l.visible = true;
+      scene.environment = look.envEvening || bg;
+      const ready = compileAll();
+      scene.environment = bg;
+      lights.forEach((l, i) => { l.visible = was[i]; });
+      await ready;
+      eveningReady = true;
+      if (!eveningWanted) return;
+    }
     look.apply(on);
     builder.setNight(on ? 1.0 : 0.0);
     car.setEveningMode(on);
@@ -171,6 +229,7 @@ async function boot() {
     snow = s;
     shared.uSnow.value = s;
     look.setSnow(s);
+    uptown?.seasonChanged(camera.position);
     car.snow = s;
     bike.snow = s;
   };
@@ -179,55 +238,48 @@ async function boot() {
     shared.uSmog.value = s;
     look.setSmog(s);
   };
-  const syncEnvUi = () => {
-    const sLbl = { summer: '☀️ Лето', autumn: '🍂 Осень', winter: '❄️ Зима' }[season] || '☀️ Лето';
-    const wLbl = { clear: 'Ясно', rain: 'Дождь', smog: 'Смог' }[weather] || 'Ясно';
-    const tLbl = look.evening ? ' · Вечер' : '';
-    const btn = document.getElementById('env-btn');
-    if (btn) btn.textContent = `${sLbl} · ${wLbl}${tLbl}`;
-    document.querySelectorAll('#env-pop .env-row').forEach((row) => {
-      const grp = row.dataset.group;
-      const cur = grp === 'season' ? season : (grp === 'weather' ? weather : (grp === 'skin' ? player.skinId : (look.evening ? 'evening' : 'day')));
-      row.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.val === cur));
-    });
-  };
-  const applySeason = (s) => {
-    season = s;
-    look.setSeason(s);
-    crowd.setSeason(s);
-    applySnow(s === 'winter' ? 0.92 : 0.0);
-    if (s === 'winter' && weather === 'rain') { weather = 'clear'; applyWetness(0.28); }
-    else if (weather === 'clear') applyWetness(s === 'autumn' ? 0.28 : 0.12);
+  // Season, weather and time are three independent choices; everything else follows from them
+  const applyWorld = () => {
+    const winter = season === 'winter', precip = weather === 'rain';
+    look.snowfall = winter && precip;
+    const roses = scene.getObjectByName('PolyRoses');
+    if (roses) roses.count = winter ? 0 : roses.instanceMatrix.count;   // its own LOD drives .visible
+    look.setSeason(season);
+    crowd.setSeason(season);
+    applySnow(winter ? 0.92 : 0.0);
+    applySmog(weather === 'smog' ? 0.95 : 0.0);
+    applyWetness(precip && !winter ? 0.85 : season === 'summer' ? 0.12 : 0.28);
+    audio.setRain(precip && !winter);
     syncEnvUi();
   };
-  const applyWeather = (w) => {
-    weather = w;
-    if (w === 'rain') { applyWetness(0.85); applySmog(0.0); audio.setRain(true); if (season === 'winter') { season = 'autumn'; look.setSeason('autumn'); applySnow(0.0); } }
-    else if (w === 'smog') { applySmog(0.95); applyWetness(0.18); audio.setRain(false); }
-    else { applySmog(0.0); audio.setRain(false); applyWetness(season === 'autumn' ? 0.28 : 0.12); }
-    syncEnvUi();
-  };
+  const applySeason = (s) => { season = s; applyWorld(); };
+  const applyWeather = (w) => { weather = w; applyWorld(); };
 
-  document.getElementById('env-btn')?.addEventListener('click', (ev) => {
-    ev.stopPropagation();
-    document.getElementById('env-pop')?.classList.toggle('hidden');
+  const seasons = [['summer', 'Лето'], ['autumn', 'Осень'], ['winter', 'Зима']];
+  const weathers = () => [['clear', 'Ясно'], ['rain', season === 'winter' ? 'Снегопад' : 'Дождь'], ['smog', 'Смог']];
+  let free = null;
+  const settings = new Settings([
+    { id: 'lang', group: 'Город', label: 'Язык', own: true, options: () => [['en', 'English'], ['ru', 'Русский']], get: () => LANG, set: (v) => { if (v !== LANG) setLang(v); } },
+    { id: 'season', group: 'Город', label: 'Сезон', options: () => seasons, get: () => season, set: applySeason },
+    { id: 'weather', group: 'Город', label: 'Погода', options: weathers, get: () => weather, set: applyWeather },
+    { id: 'time', group: 'Город', label: 'Время', options: () => [['day', 'День'], ['evening', 'Вечер']], get: () => (eveningWanted ? 'evening' : 'day'), set: (v) => applyEvening(v === 'evening') },
+    { id: 'volume', group: 'Звук', label: 'Игра', range: true, get: () => audio.volume * 100, set: (v) => audio.setVolume(v / 100) },
+    { id: 'radio', group: 'Звук', label: 'Радио', range: true, get: () => Math.round(radio.baseVol * 100), set: (v) => radio.setVolume(v / 100) },
+    { id: 'nav', group: 'Звук', label: 'Навигатор', own: true, options: () => [['on', 'Говорит'], ['off', 'Молчит']], get: () => (free?.on === false ? 'off' : 'on'), set: (v) => { if (free && free.on !== (v === 'on')) free.set(v === 'on'); } },
+    { id: 'mat', group: 'Звук', label: 'Мат', own: true, options: () => [['on', 'Как есть'], ['off', 'Запикать']], get: () => (dialogue.mat ? 'on' : 'off'), set: (v) => { if (dialogue.mat !== (v === 'on')) dialogue.toggleMat(); } },
+    ...(LITE ? [] : [{ id: 'quality', group: 'Управление и картинка', label: 'Графика', options: () => [['high', 'Красиво'], ['low', 'Быстро']], get: () => (look.highQuality ? 'high' : 'low'), set: (v) => { if (look.highQuality !== (v === 'high')) look.setQuality(v === 'high'); } }]),
+    { id: 'sens', group: 'Управление и картинка', label: MOBILE ? 'Камера' : 'Мышь', range: true, get: () => player.lookSens * 50, set: (v) => { player.lookSens = Math.max(5, v) / 50; } },
+    { id: 'skin', group: 'Герой', label: 'Облик', own: true, wrap: true, options: () => [['rb_male_17', 'Курьер'], ['rb_male_10', 'Спорт'], ['rb_delivery', 'Фланель'], ['rb_male_04', 'Худи'], ['rb_female_11', 'Девушка'], ['nurik', 'Нурик']], get: () => player.skinId, set: (v) => { player.setSkin(v).then(() => syncEnvUi()); } },
+  ], {
+    canOpen: () => welcomeEl.classList.contains('hidden') && !hud.phoneOpen && !hud.helpOpen,
+    onOpen: () => { keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); },
+    summary: () => `${{ summer: '☀️', autumn: '🍂', winter: '❄️' }[season]} ${seasons.find(([v]) => v === season)[1]} · ${weathers().find(([v]) => v === weather)[1]}${eveningWanted ? ' · Вечер' : ''}`,
   });
-  document.getElementById('env-pop')?.addEventListener('click', (ev) => {
-    ev.stopPropagation();
-    const b = ev.target.closest('button[data-val]');
-    if (!b) return;
-    const grp = b.parentElement?.dataset.group;
-    if (grp === 'season') applySeason(b.dataset.val);
-    else if (grp === 'weather') applyWeather(b.dataset.val);
-    else if (grp === 'time') applyEvening(b.dataset.val === 'evening');
-    else if (grp === 'skin') {
-      player.setSkin(b.dataset.val).then(() => syncEnvUi());
-    }
-  });
+  function syncEnvUi() { settings?.sync(); }
 
   applyEvening(false);
-  applySeason('summer');
-  applyWeather('clear');
+  applyWorld();
+  settings.load();
 
   const sp = data.spawn;
   const SHOTS = {
@@ -248,6 +300,13 @@ async function boot() {
     Digit6: ['tsum', 'ЦУМ «Айчурек»'],
   };
 
+  if (uptown) {
+    ['politech', 'mkr', 'vokzal'].forEach((id, i) => {
+      SHOTS[id] = PLACES[id].cam;
+      SHOT_KEYS[`Digit${7 + i}`] = [id, PLACES[id].label];
+    });
+  }
+
   const applyShot = (id) => {
     const s = SHOTS[id] || SHOTS.chuy_east;
     player.lockCamera(s[0], s[1]);
@@ -258,21 +317,76 @@ async function boot() {
     return s;
   };
 
+  // Старт: камера сама гуляет по городу, поверх только название и кнопка
+  const TOUR = ['ala_too', 'cinema', 'chuy_east', 'tsum'];
+  let tourT = 0;
+  const tourPos = { x: 0, z: 0 };
+  const tour = (dt) => {
+    tourT += dt;
+    const [p, l] = SHOTS[TOUR[Math.floor(tourT / 9) % TOUR.length]], k = (tourT % 9) / 9 - 0.5;
+    const dx = l[0] - p[0], dz = l[2] - p[2], n = Math.hypot(dx, dz) || 1;
+    // медленный проезд вбок и немного вперёд
+    const x = p[0] - (dz / n) * k * 3 + (dx / n) * k * 5, z = p[2] + (dx / n) * k * 3 + (dz / n) * k * 5;
+    player.lockCamera([x, p[1], z], l);
+    tourPos.x = x; tourPos.z = z;
+    return tourPos;
+  };
+
+  // Перенестись к месту: на дорогу рядом, лицом к нему
+  const goTo = ({ x, z, look: at }) => {
+    const d = nav.closestDriveNode(x, z), rx = -Math.cos(d.yaw), rz = Math.sin(d.yaw);
+    const put = (v, px, pz) => { v.yaw = d.yaw; v.speed = 0; v.vx = v.vz = v.angVel = 0; v.steer = 0; v.position.set(px, physics.groundHeight(px, pz), pz); };
+    if (!player.driving && !player.biking) player.enterBike();
+    if (player.driving) { car.teleport(d.x, d.z, d.yaw); put(bike, d.x + rx * 3, d.z + rz * 3); }
+    else { put(bike, d.x + rx * 1.5, d.z + rz * 1.5); car.teleport(d.x - Math.sin(d.yaw) * 9, d.z - Math.cos(d.yaw) * 9, d.yaw); }
+    player.camYaw = Math.atan2(at[0] - d.x, at[1] - d.z) + Math.PI; player._pivInit = false;
+    stuckT = 0;
+  };
+  const SIGHTS = [
+    { label: 'Площадь Ала-Тоо', x: 12, z: 50, look: [12, -32] },
+    { label: 'Кинотеатр «Ала-Тоо»', x: 332, z: 50, look: [328, 22] },
+    { label: 'ЦУМ', x: 885, z: 60, look: [892, 22] },
+    { label: 'Куранты', x: 710, z: 85, look: [748, 124] },
+    ...(uptown ? Object.values(PLACES).map((p) => ({ label: p.label, x: p.x, z: p.z, look: [p.cam[1][0], p.cam[1][2]] })) : []),
+  ];
+
   // Make Camry XV70 right beside Nurik immediately accessible — zero story lock!
   // Also supports ?drive=1 (or clicking "Свободная езда") to spawn straight inside Camry with zero story/calls.
-  const startGame = async (freeDrive) => {
+  free = new FreeRide({ sights: SIGHTS, nav, physics, guide, story, dialogue, player, delivery, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
+  const startGame = async (freeDrive, onBike = false) => {
     welcomeEl.classList.add('hidden');
+    player.unlockCamera();
     hud.show();
     story.setup(nav, delivery, dialogue, player, FRESH_SAVE, freeDrive);
-    hud.setup(data, { delivery, story, guide, player, car, bike, dialogue, nearestStreet, look });
+    hud.setup(data, { delivery, story, guide, player, car, bike, dialogue, nearestStreet, look, mom, openSettings: () => settings.toggle(true) });
     // the courier starts sitting on the moped (founder, cycle 1); free drive still starts in the Camry
-    if (freeDrive) player.enterCar();
+    hud.setMode(!freeDrive);
+    if (freeDrive && !onBike) player.enterCar();
     else player.enterBike();
+    if (freeDrive && !AUTO_START && !MOBILE) hud.showToast('Tab — места и работа', 5);
     await audio.unlock({ camera, player, car, life, nav, signals, hud, delivery, dialogue, guide });
     if (!AUTO_START) {
       radio.start();
       safePointerLock();
     }
+  };
+
+  // T: put a stuck vehicle back on the nearest lane
+  const recover = () => {
+    const v = player.driving ? car : player.biking ? bike : null;
+    if (!v) return;
+    const d = nav.closestDriveNode(v.position.x, v.position.z);
+    v.yaw = d.yaw; v.speed = 0; v.vx = v.vz = v.angVel = 0; v.steer = 0;
+    v.position.set(d.x, physics.groundHeight(d.x, d.z), d.z);
+    player.camYaw = d.yaw + Math.PI; player._pivInit = false;
+    stuckT = 0;
+  };
+  let stuckT = 0;
+  const watchStuck = (dt) => {
+    const v = player.driving ? car : player.biking ? bike : null;
+    const push = v && (keys.has('KeyW') || keys.has('ArrowUp') || keys.has('KeyS') || keys.has('ArrowDown'));
+    stuckT = push && Math.abs(v.speed) < 0.6 ? stuckT + dt : 0;
+    if (stuckT > 2) { hud.showToast('Застрял? T — вернуться на дорогу', 3.0); stuckT = -6; }
   };
 
   // Input handling
@@ -305,12 +419,14 @@ async function boot() {
         const dCar = Math.hypot(player.position.x - car.position.x, player.position.z - car.position.z);
         if (dBike < 2.8 && dBike <= dCar) {
           player.enterBike();
-          hud.showToast('Велосипед курьера · H — звонок · Shift — спринт', 2.4);
+          hud.showToast(MOBILE ? 'Поехали' : 'Поехали. H — сигнал', 2.4);
         } else if (dCar < 3.8) {
           if (story.carUnlocked()) player.enterCar();
           else dialogue.bark('say_car_locked');
         }
       }
+    } else if (e.code === 'KeyT') {
+      recover();
     } else if (e.code === 'KeyH') {
       if (player.driving) audio.play3d('horn_short', car.position.x, car.position.z, 0, 1.0);
       else if (player.biking) audio.playBikeBell();
@@ -318,19 +434,15 @@ async function boot() {
       const on = car.toggleLights();
       hud.showToast(on ? 'Фары включены' : 'Фары выключены', 1.8);
     } else if (e.code === 'KeyN') {
-      applyEvening(!look.evening);
-      hud.showToast(look.evening ? 'Вечер (ChuyLook LUT)' : 'День (ChuyLook LUT)', 2.0);
+      hud.showToast(`Время: ${settings.cycle('time').toLowerCase()}`, 2.0);
     } else if (e.code === 'KeyR') {
-      applyWeather(weather === 'rain' ? 'clear' : 'rain');
-      hud.showToast(weather === 'rain' ? 'Погода: дождь' : 'Погода: ясно', 2.0);
+      hud.showToast(`Погода: ${settings.choose('weather', weather === 'rain' ? 'clear' : 'rain').toLowerCase()}`, 2.0);
     } else if (e.code === 'KeyG') {
-      applyWeather(weather === 'smog' ? 'clear' : 'smog');
-      hud.showToast(weather === 'smog' ? 'Бишкекский смог (AQI 340)' : 'Смог: чисто (AQI 28)', 2.2);
+      hud.showToast(`Погода: ${settings.choose('weather', weather === 'smog' ? 'clear' : 'smog').toLowerCase()}`, 2.0);
     } else if (e.code === 'KeyJ') {
-      applySeason(season === 'winter' ? 'summer' : 'winter');
-      hud.showToast(season === 'winter' ? 'Сезон: Зима (снег и гололёд)' : 'Сезон: Лето', 2.2);
+      hud.showToast(`Сезон: ${settings.cycle('season').toLowerCase()}`, 2.0);
     } else if (e.code === 'KeyV') {
-      document.getElementById('env-pop')?.classList.toggle('hidden');
+      settings.toggle();
     } else if (e.code === 'KeyB') {
       const on = radio.toggle();
       hud.showToast(on ? `Радио: ${radio.currentTitle()}` : 'Радио на паузе', 2.0);
@@ -341,9 +453,9 @@ async function boot() {
       radio.next();
       hud.showToast(`♪ ${radio.currentTitle()}`, 2.0);
     } else if (e.code === 'Minus') {
-      hud.showToast(`Радио громкость: ${radio.adjustVolume(-0.1)}%`, 1.4);
+      hud.showToast(`Радио громкость: ${radio.adjustVolume(-0.1)}%`, 1.4); settings.save('radio'); settings.sync();
     } else if (e.code === 'Equal') {
-      hud.showToast(`Радио громкость: ${radio.adjustVolume(0.1)}%`, 1.4);
+      hud.showToast(`Радио громкость: ${radio.adjustVolume(0.1)}%`, 1.4); settings.save('radio'); settings.sync();
     } else if (e.code === 'Digit0') {
       player.unlockCamera();
       hud.showToast('Камера: игрок', 1.6);
@@ -356,9 +468,9 @@ async function boot() {
     } else if (e.code === 'Tab') {
       hud.togglePhone();
     } else if (e.code === 'KeyQ' && hud.phoneOpen) {
-      hud.setTab(hud.tab - 1);
+      hud.stepTab(-1);
     } else if (e.code === 'KeyE' && hud.phoneOpen) {
-      hud.setTab(hud.tab + 1);
+      hud.stepTab(1);
     } else if (e.code === 'Enter') {
       dialogue.skip();
     } else if (e.code === 'F1') {
@@ -366,11 +478,10 @@ async function boot() {
       hud.toggleHelp();
     } else if (e.code === 'F2') {
       e.preventDefault();
-      look.setQuality(!look.highQuality);
-      hud.showToast(look.highQuality ? 'Качество: высокое' : 'Качество: быстрое (0.77×)', 2.0);
+      if (!LITE) hud.showToast(`Графика: ${settings.cycle('quality').toLowerCase()}`, 2.0);
     } else if (e.code === 'F3') {
       e.preventDefault();
-      const on = dialogue.toggleMat();
+      const on = dialogue.toggleMat(); settings.sync();
       hud.showToast(on ? 'Мат: включён' : 'Мат: запикан', 2.0);
     } else if (e.code === 'F4') {
       e.preventDefault();
@@ -381,11 +492,11 @@ async function boot() {
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
-  installTouch({ keys, player, isPlaying: () => welcomeEl.classList.contains('hidden') && !hud.phoneOpen && !hud.helpOpen });
+  installTouch({ keys, player, isPlaying: () => welcomeEl.classList.contains('hidden') && !settings.open && !hud.phoneOpen && !hud.helpOpen });
 
   let pointerLockBlocked = false;
   const safePointerLock = () => {
-    if (pointerLockBlocked || document.pointerLockElement || !canvas.requestPointerLock) return;
+    if (MOBILE || pointerLockBlocked || document.pointerLockElement || !canvas.requestPointerLock) return;
     try {
       const res = canvas.requestPointerLock();
       if (res && typeof res.catch === 'function') {
@@ -422,10 +533,44 @@ async function boot() {
     }
   }, { passive: true });
 
-  window.addEventListener('resize', () => look.resize(window.innerWidth, window.innerHeight));
+  window.addEventListener('resize', () => { look.resize(window.innerWidth, window.innerHeight); });
 
-  document.getElementById('btn-play').addEventListener('click', () => startGame(false));
-  document.getElementById('btn-drive').addEventListener('click', () => startGame(true));
+  const $id = (id) => document.getElementById(id);
+  $id('btn-play').addEventListener('click', () => startGame(true, true));
+  $id('btn-lang').textContent = LANG === 'ru' ? 'English' : 'Русский';
+  $id('btn-lang').addEventListener('click', () => setLang(LANG === 'ru' ? 'en' : 'ru'));
+
+  // работа: начать, бросить, начать сюжет заново
+  let saved = !FRESH_SAVE && StoryDirector.hasSave();
+  const syncWork = () => {
+    $id('btn-work').textContent = tr(saved ? 'Продолжить работу' : 'Начать работу');
+    $id('btn-new').textContent = tr('Начать заново'); delete $id('btn-new').dataset.sure;
+    $id('btn-new').classList.toggle('hidden', !saved);
+  };
+  syncWork();
+  const work = (fresh) => {
+    if (hud.phoneOpen) hud.togglePhone();
+    hud.setMode(true);
+    story.startWork(fresh);
+    saved = true;
+  };
+  $id('btn-work').addEventListener('click', () => work(false));
+  $id('btn-new').addEventListener('click', (e) => {
+    const nb = e.currentTarget;
+    if (nb.dataset.sure) work(true);
+    else { nb.dataset.sure = '1'; nb.textContent = tr('Точно? Весь прогресс сгорит'); }
+  });
+  $id('btn-quit').addEventListener('click', () => {
+    if (hud.phoneOpen) hud.togglePhone();
+    mom.stop(); story.stopWork(); hud.setMode(false); syncWork(); free.next = 1;
+  });
+
+  for (const p of SIGHTS) {
+    const b = document.createElement('button');
+    b.textContent = tr(p.label);
+    b.addEventListener('click', () => { hud.togglePhone(); goTo(p); free.visited(p.label); });
+    $id('places').append(b);
+  }
 
   // Debug / visual verification API
   window.__CHUY__ = {
@@ -449,6 +594,7 @@ async function boot() {
       fps: hud.fps,
       frameMs: Number(hud.frameMs.toFixed(1)),
       ...look.perf,
+      renderScale: look.renderScale,
       evening: look.evening,
       wetness,
       snow,
@@ -501,7 +647,7 @@ async function boot() {
     start: (drv = false) => startGame(drv),
     togglePhone: () => hud.togglePhone(),
     togglePerf: () => hud.togglePerf(),
-    dbg: { delivery, story, player, bike, car, dialogue },
+    dbg: { free, goTo, SIGHTS, mom, delivery, story, player, bike, car, dialogue, look, life, crowd, builder, guide, physics, hud },
   };
 
   if (FX_CFG.wet) {
@@ -509,6 +655,11 @@ async function boot() {
     // rain threshold (0.45), so no rain streaks and no darkened sky
     applyWetness(0.75);
     look.setWetness(0.4);
+  }
+  if (!CAM && params.get('warm') !== '0') {
+    // without this the shaders were built while driving: stalls of 0.2-0.5 s at the first tree, parked car or wire (?warm=0 = before)
+    progress(0.96, 'Готовим шейдеры…');
+    await compileAll();
   }
   progress(1.0, 'Готово!');
   loadEl.classList.add('hidden');
@@ -533,6 +684,7 @@ async function boot() {
     const cp = (params.get('campos') || '').split(',').map(Number);
     const cs = cp.length === 6 && cp.every(Number.isFinite) ? [cp.slice(0, 3), cp.slice(3)] : (CAM_SHOTS[CAM] || CAM_SHOTS.a);
     if (CAM === 'f') applyEvening(true);
+    if (uptown?.inRect(cs[0][0], cs[0][2])) player.getFocusPosition = () => new THREE.Vector3(cs[0][0], 0, cs[0][2]);   // traffic rings the shot
     const noKeys = new Set();
     for (let i = 0; i < 600; i++) {
       car.update(FIXED_DT, noKeys);
@@ -580,14 +732,15 @@ async function boot() {
   let nightTick = 0;
   function frame(now) {
     requestAnimationFrame(frame);
-    const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+    governor.frame(now - last);
+    const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000));
     last = now;
     shared.uTime.value = now * 0.001;
 
     // Fixed-timestep physics accumulator (stable car/bike/character feel across framerates!)
     physAccum += dt;
     let steps = 0;
-    while (physAccum >= FIXED_DT && steps < 3) {
+    while (physAccum >= FIXED_DT && steps < 6) {
       car.update(FIXED_DT, keys);
       bike.update(FIXED_DT, keys);
       player.update(FIXED_DT, keys);
@@ -603,12 +756,15 @@ async function boot() {
       dialogue.update(dt);
       delivery.update(dt);
       story.update(dt);
+      mom.update(dt);
+      free.update(dt);
       guide.update(dt, shared.uTime.value);
       hud.update(dt);
+      watchStuck(dt);
       audio.update(dt);
     }
 
-    const focus = player.getFocusPosition();
+    const focus = welcomeEl.classList.contains('hidden') ? player.getFocusPosition() : tour(dt);
     look.update(dt, focus);
     builder.updateLod(camera.position);   // no-op until the camera moved 3 m
     nightTick -= dt;
@@ -623,5 +779,5 @@ async function boot() {
 
 boot().catch((err) => {
   console.error(err);
-  loadText.textContent = `Ошибка запуска: ${err.message}`;
+  loadText.textContent = tr(`Ошибка запуска: ${err.message}`);
 });

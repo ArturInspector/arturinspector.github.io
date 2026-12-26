@@ -105,7 +105,7 @@ export async function installHdri(look) {
     const origApply = look.apply.bind(look);
     look.apply = (evening) => {
       origApply(evening);
-      look.scene.environmentRotation.set(0, evening ? yaw.Evening : yaw.Day, 0);
+      look.scene.environmentRotation.set(0, evening ? yaw.Evening : look.frost ? 0 : yaw.Day, 0);
     };
     look.apply(look.evening);
   } catch (e) {

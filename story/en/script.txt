@@ -1,0 +1,441 @@
+# "Greedex Eats: Bishkek" lines, English. Same scene and pool ids as ../ru/script.txt, same format.
+# Speaker names here are mapped to the Russian ids in web-three/src/i18n.js (SPEAKERS).
+
+== prologue_call
+@call Beka
+Beka: Hello. Was it you who rode a bicycle into my Lexus yesterday?
+Nurik: I didn't ride into it. It was just standing there.
+Beka: It was standing there because it was PARKED, genius. Anyway. Repairs: one hundred and twenty thousand.
+Beka: The rental bike is scrap too, but that's between you and the rental guys, brother.
+Nurik: I don't have a hundred and twenty thousand.
+Beka: You will. I hear Greedex Eats hires any idiot. Congratulations, you qualify.
+@say
+Nurik: Well, that's not great.
+
+== prologue_order
+@push
+Zhanna: Welcome, serf! Oops. Partner. Your first order: {what} from "{pickup}". Follow the line on the road.
+Zhanna: Your company moped is already under you. The rent comes out of your tips. Don't thank us.
+
+== prologue_pickup
+@say
+Cashier: You're new? It shows. Keep the box level, plov doesn't like being shaken.
+Nurik: Who does?
+Cashier: Nobody, brother. So don't shake it.
+
+== prologue_drop
+@say
+Customer: Oh, that was fast! First time a courier got here before I got hungry again.
+Customer: Here, a tip. Rakhmat.
+
+== prologue_done
+@push
+Zhanna: Congratulations on your first delivery, serf! You've been paid. Rating: five stars. For now.
+@call Beka
+Beka: I saw, I saw. {pay} som. Just {debt} more and we're even. Work, courier.
+@say
+Nurik: Is he watching me?
+@push
+Zhanna: Orders will come by themselves. Don't decline them. You can't anyway, there's no button.
+
+== ch1_intro
+@voice Mom
+Mom: Son, did you get there? Bishkek is big, have you eaten at least? Call your mother.
+@say
+Nurik: Later, Mom. Debt first.
+
+== ch1_story_start
+@call Beka
+Beka: Courier. It's my lunchtime. Plov from "{pickup}", to me, at {door}. In person.
+Beka: If the plov is cold, that's a thousand off your pay, got it? And a thousand off my mood.
+
+== ch1_story_pickup
+@say
+Cook: This is for Beka? Allah help you. Run, he hates waiting.
+
+== ch1_story_drop
+@say
+Beka: Right. Let me feel it. ...Warm. You're lucky, Kochkorka.
+Beka: Yellow carrots, not red. Good. I respect "{pickup}".
+Nurik: Can I go?
+Beka: You can. This chapter's payment is {inst} som. Don't forget, or Lyokha will be upset.
+Nurik: Who's Lyokha?
+Beka: My Lexus, genius. Who else.
+
+== ch1_pay
+@push
+Zhanna: {inst} som were taken from your account at the request of "Beka Bakirovich". We don't know who that is. We're scared.
+
+== ch2_intro
+@call Taalay
+Taalay: Little brother! It's Taalay. Mom says you haul lagman on a moped. In winter. Shame on the family.
+Taalay: Take my Swallow. A Nexia, ninety-eight, not one accident. Well, one. Well, three.
+Taalay: She's parked right next to you. Blue. Well, she used to be blue.
+Taalay: One condition: bring her back with petrol. And no dents. Kidding, the dents are there already, just don't add any.
+@push
+Zhanna: Vehicle added: {car}. By car the orders go further and pay more. Walk up to it and get in.
+
+== ch2_car_tutorial
+@say
+Nurik: Right. Gas, brake, handbrake. Same as Taalay's. Except he also prays.
+
+== ch2_story_start
+@call Taalay
+Taalay: Bro, urgent! My mother-in-law made manty for a wedding feast. A hundred of them. It's at "{door}", it starts in three minutes.
+Taalay: If you're late, she'll kill me, bring me back and kill me again. She knows how.
+
+== ch2_story_pickup
+@say
+Mother-in-law: You're Taalay's brother? So skinny. Here are the manty, one hundred, I counted. I'll count them there too.
+Nurik: I won't eat any.
+Mother-in-law: That's what they all say.
+
+== ch2_story_drop
+@say
+Toastmaster: The manty are here! Hooray! Pour the courier a drink!
+Nurik: I'm driving.
+Toastmaster: Then it isn't alcohol, it's kumis! All right, all right, take the envelope.
+@call Taalay
+Taalay: My mother-in-law called and said "decent boy". Bro, in twenty years she's never said that about ME.
+@call Beka
+Beka: I heard you were at a wedding. And nobody invited me. Payment: {inst} som. Call it my gift to the newlyweds.
+
+== ch2_pay
+@push
+Zhanna: {inst} som taken. Reminder: Greedex Eats is not responsible for couriers' debts to private persons with Lexuses.
+
+== ch3_intro
+@push
+Zhanna: New order type: "Parcel". Description: none. Weight: it's moving. Please do not open.
+@say
+Nurik: "Weight: it's moving." Well, that's not great.
+
+== ch3_story_start
+@push
+Zhanna: Pick up the parcel at "{pickup}" and take it to {door}. DO NOT SHAKE. We don't know what's inside either. We're not paid to know.
+
+== ch3_story_pickup
+@say
+Man in a cap: You the courier? Take the box. Don't ask questions. The holes in the lid are for ventilation.
+Nurik: Ventilation of what?
+Man in a cap: Don't. Ask. Questions.
+
+== ch3_story_mid
+@say
+Box: COCK-A-DOODLE-DOOO!
+Nurik: ...
+Nurik: It's a rooster. I have a rooster in my car. I came to Bishkek to get away from roosters.
+
+== ch3_story_drop
+@say
+Recipient: Petya! My little Petya! Alive! He was stolen from me at Osh Bazaar, I searched for three days!
+Recipient: Who sent him? A man in a cap? That rat, he's the one who stole him. Guess his conscience woke up.
+Nurik: Can I go?
+Recipient: Wait, I'll give you an egg. From Petya. Kidding, he's a rooster. Take cash.
+@call Beka
+Beka: You're moving stolen roosters? I underestimated you, Kochkorka. Payment: {inst}.
+
+== ch3_pay
+@push
+Zhanna: {inst} som taken. Also, transporting live birds is against our terms of service. We saw nothing.
+
+== ch4_intro
+@call Taalay
+Taalay: Little brother, I'm taking the Swallow back, she's going to work as a taxi. You flew her more than she flew in her whole life.
+Taalay: But I found you a Honda Fit! Right-hand drive, Japanese, like a samurai. The samurai is a bit bruised, but honest.
+@push
+Zhanna: Vehicle updated: {car}. Orders pay more now. The samurai is, apparently, your personal choice.
+
+== ch4_story_start
+@call Beka
+Beka: Courier. Listen like you've never listened in your life. It's my mother's birthday.
+Beka: The cake from "{pickup}", to my mother, at "{door}". Not one bump, got it? If the cake gets squashed, I'll squash you.
+Beka: That's not a threat. That's a weather forecast.
+
+== ch4_story_pickup
+@say
+Baker: Three tiers. With nuts. Drive roughly and it'll be one tier. Very roughly and it'll be a pizza.
+
+== ch4_story_drop
+@say
+Beka's mother: Oh, is this from my little Beka? He's such a good boy. Are you his friend?
+Nurik: Almost. I owe him money.
+Beka's mother: Everybody owes him, son. He's been like that since he was little. Have a piece, you're skinny.
+@call Beka
+Beka: My mother called. She says the courier was polite. You, polite? ...Fine. Fine, damn it. Thank you.
+Beka: Payment: {inst}. A thank-you isn't money, you know that.
+
+== ch4_story_fail_bump
+@call Beka
+Beka: My mother says the cake looks "like someone sat in it". Did you sit in it?!
+
+== ch4_pay
+@push
+Zhanna: {inst} som taken. Greedex Eats wishes Beka Bakirovich's mother a happy birthday. We have no idea who any of these people are.
+
+== ch5_intro
+@push
+Zhanna: Congratulations! Your rating now gets you VIP orders. That means the same orders, but scarier.
+
+== ch5_story_start
+@push
+Zhanna: VIP order. Shawarma from "{pickup}". Address: {door}. Customer's note: "no onion, with the secret, tell nobody".
+@say
+Nurik: Shawarma to parliament. What secret can a shawarma have?
+
+== ch5_story_pickup
+@say
+Shawarma man: "With the secret" means double sauce. The minister always gets it. Just don't tell his wife, she has him on a diet.
+Nurik: How do you know?
+Shawarma man: Brother, I've sent shawarma to that building for twenty years. I know everything. Ministers change, the sauce doesn't.
+
+== ch5_story_drop
+@say
+Guard: Stop. Who? Where? Why?
+Nurik: Greedex Eats. Shawarma. With the secret.
+Guard: ...Go in. Third floor. And tell them they could have ordered for us too, the cheapskates.
+Aide: Quiet, quiet, give it here. No receipt needed. There was no receipt. There was no shawarma. You were not here.
+Nurik: Was there money?
+Aide: Money, there was. Here. It's not a bribe, it's a tip. Big difference. Legally.
+@call Beka
+Beka: You took shawarma to the White House? Courier, you scare me. One more payment and you'll be a member of parliament. Payment: {inst}.
+
+== ch5_pay
+@push
+Zhanna: {inst} som taken. VIP delivery counted. The order record was deleted at the customer's request. And at ours.
+
+== ch6_intro
+@call Taalay
+Taalay: Bro, you killed the Honda too. The samurai committed harakiri.
+Taalay: But Beka says he has a Camry for you. Don't ask. I didn't ask. He looked at me, and I didn't ask.
+@call Beka
+Beka: Courier. It's my nephew's Camry. He's in Dubai, he doesn't need it. Drive it. "Comfort Plus" rate, pays more.
+Beka: One last payment left. I want to see how you work. I'll be calling. Every order.
+@push
+Zhanna: Vehicle updated: {car}. "Comfort+" rate. Please don't play gangster songs at full volume. At least not at traffic lights.
+
+== ch6_story_start
+@call Beka
+Beka: A marathon, courier. Three orders in a row, never late. The first is from "{pickup}". Go.
+
+== ch6_story_mid
+@call Beka
+Beka: Right, number two. You drive like Taalay. That's not a compliment.
+
+== ch6_story_mid2
+@call Beka
+Beka: Last one. Deliver it and we're even. If not, well, Lyokha remembers everything.
+
+== ch6_story_drop
+@call Beka
+Beka: ...That's it. A hundred and twenty thousand. You've paid it off, Kochkorka.
+Nurik: My name's Nurik.
+Beka: I know you're Nurik. Listen. Come work for me. Personal courier. Salary, Camry, respect.
+Nurik: I'm with Greedex now, bro.
+Beka: ...Ha. Fucking respect. Call me if you need anything. And if anyone rides into Lyokha, find them for me.
+@voice Mom
+Mom: Son, Taalay says you paid off the debt. I'm proud. Now eat something at last, for the love of Allah.
+@say
+Nurik: OK, Mom. One more order first.
+@push
+Zhanna: New order!
+
+== ch6_pay
+@push
+Zhanna: Final payment taken: {inst} som. Debt to "Beka Bakirovich": 0. We're happy. We're not scared any more.
+
+== pool:push_new_order
+- Zhanna: New order: {what} from "{pickup}". The customer is already hungry. Again.
+- Zhanna: New order: {what}. Pick up at "{pickup}". The customer wrote "hurry up". They always write "hurry up".
+- Zhanna: Order! {what} from "{pickup}". Pays {pay} som. That's more than nothing.
+- Zhanna: New order: {what}. "{pickup}". Customer's note: "courier, don't ring, I'm asleep". They ordered food and they're asleep. We want that too.
+- Zhanna: {what} from "{pickup}". The customer added three knife emojis. Probably joking.
+- Zhanna: Order: {what}. "{pickup}". If you're late, the customer will write a review. You know the reviews they write.
+- Zhanna: New order, {what}. Pays {pay} som. Zhanna believes in you. The algorithm, not so much.
+
+== pool:push_hurry
+- Zhanna: Less than a minute left. Please speed up. We're asking nicely. For now.
+- Zhanna: The customer asks where the courier is. We said "on the way". Don't make us liars, you turtle.
+- Zhanna: The timer is turning red. So is Zhanna. With anger.
+- Zhanna: Dear courier, where the hell are you? Sorry. This is an automated message.
+- Zhanna: The food is cooling at two degrees a minute. Your rating is cooling faster.
+
+== pool:push_late
+- Zhanna: Time's up. The customer cancelled and ate frozen dumplings. You lost to dumplings.
+- Zhanna: Late. The customer gave one star and wrote "the courier was beautiful at heart, but not at my door".
+- Zhanna: Order cancelled. You can keep the food. That's not a reward. That's pity.
+- Zhanna: Time's up. The algorithm marked you as "slow". Don't worry, all of Bishkek is in there.
+- Zhanna: Late. A bit more and the algorithm will "set you free". Not the freedom you dreamed of.
+- Zhanna: Order cancelled. The fine comes out of your pay. If you have no pay, out of your children's.
+
+== pool:push_idle
+- Zhanna: You've been standing still for a minute. We see it. We see everything.
+- Zhanna: Why are we standing? The samsa won't deliver itself. We checked.
+- Zhanna: Courier, are you alive? Blink your headlights twice.
+
+== pool:push_crash
+- Zhanna: The box sensor recorded a hit. The lagman is now soup.
+- Zhanna: Crash! The food is squashed. The customer will eat it "as is".
+- Zhanna: Was that a kerb, or is that how you park? Doesn't matter. Money off.
+- Zhanna: Crash recorded. If it was a minibus, it started it, we know.
+
+== pool:say_pickup
+- Cashier: Here, it's hot. Don't tip the bag, the sauce in there has a life of its own.
+- Cashier: Greedex again? Do you all have the same face? Here, brother.
+- Cashier: Twenty minutes to cook, and you'll drop it in two. I know you lot.
+- Cashier: Wait, I'll add some bread. Done, run. Don't run! Walk fast. You get it.
+- Cashier: Courier? Finally. The cook was about to eat it himself.
+- Cashier: That's the last one today. Kidding. There's never a last one with you.
+- Cashier: The customer asked for "extra onion". We added it. Now it's your problem.
+- Cashier: Here. If they ask why it took so long, say "traffic on Chuy". Always works.
+
+== pool:say_drop
+- Customer: Oh, at last! I was about to call my mom to cook something.
+- Customer: You're on a moped? Respect. Here's a tip.
+- Customer: Where are the forks? I said, where are the forks?! ...Fine, we'll use our hands, I'm from Talas.
+- Customer: Thanks, brother. Five stars. Well, four. Five stars don't exist, just like happiness.
+- Customer: You're faster than yesterday's one. Yesterday's one never came.
+- Customer: I'm in a bathrobe, don't look. Give it here. Rakhmat.
+- Customer: Is this mine? Did I order this? Well, if it came, it's fate.
+- Grandma: Sonny, are you married? No? I have a granddaughter, she's studying to be a doctor. Take a tip.
+- Customer: The lift is broken and you still came up? You're a hero. Small, sweaty, but a hero.
+- Customer: I ordered it without onion. ...Fine, you didn't cook it. Go in peace.
+
+== pool:say_drop_late
+- Customer: Forty minutes! I managed to lose weight in forty minutes!
+- Customer: Where have you been? Karakol? Give it here, it's cold already, damn it.
+- Customer: I don't need it any more, I ate. Fine, give it here, it'll do for breakfast.
+
+== pool:say_drop_damaged
+- Customer: What's this, plov or a photo of plov after a car crash?
+- Customer: Why is the lagman in the bag and not in the box? ...Oh, it was in the box. I see.
+- Customer: Did you sit in it? Fine. Hunger isn't picky.
+
+== pool:voice_apa
+- Mom: Son, have you eaten? Don't eat shawarma, nobody knows what's in it. Eat plov, with plov you know.
+- Mom: Son, Aunt Gulya says she saw you on Chuy with a box. Are you a postman?
+- Mom: Call me when you can. And put a hat on. Summer or not, it's always windy in Bishkek.
+- Mom: Son, the neighbours' boy is in Moscow, they say he earns well. You earn well too? Good for you.
+- Mom: I sent you some kurut with Taalay. Taalay probably ate half. Don't be angry with him.
+
+== pool:say_car_locked
+- Nurik: Not my car. One debt is enough for me.
+- Nurik: No, I don't touch other people's cars. The Lexus was enough.
+- Nurik: Moped, Nurik. Moped. The car comes later.
+
+== pool:say_need_money
+- Nurik: I owe Beka {inst} and I've got {money}. A couple more orders.
+- Nurik: Not enough for the payment. Keep working, Nurik.
+
+== pool:mod_fragile
+- Zhanna: Careful: fragile order. Every bump costs you money. Double.
+== pool:mod_hot
+- Zhanna: Hot order: less time, better pay. Like life, only fairer.
+== pool:mod_lift
+- Zhanna: The lift in the customer's building is broken. We added time. A little. Very little.
+
+== pool:nav_start
+- TriGIS: Route ready. That doesn't mean it's right. It means it's ready.
+- TriGIS: Let's go. TriGIS knows the way. Roughly.
+- TriGIS: Route ready. Alternative route: pray.
+- TriGIS: Taking the shortest way. Shortest for TriGIS, not for you.
+- TriGIS: TriGIS: one more GIS than the competition. Let's go.
+
+== pool:nav_turn
+- TriGIS: In {dist} metres turn {side}. {street}. If there are roadworks, don't blame TriGIS.
+- TriGIS: In {dist} metres turn {side}. Or don't. Kidding. Turn {side}.
+- TriGIS: Turn {side} in {dist} metres. Use your indicator. Nobody does here, so surprise them.
+- TriGIS: In {dist} metres turn {side}, {street}. Let the minibus through. It won't let you.
+- TriGIS: Get ready: {side} in {dist}. TriGIS can see the pothole on the corner. City hall can't.
+- TriGIS: In {dist} metres turn {side}. The taxi behind isn't honking at you. Well, it is.
+- TriGIS: Turn {side} in {dist} metres. Miss it and TriGIS won't mind. The customer will.
+- TriGIS: In {dist} metres turn {side}. Pedestrians there. They're immortal, you're not.
+
+== pool:nav_reroute
+- TriGIS: Route changed. TriGIS knew you'd take the wrong turn. TriGIS always knows.
+- TriGIS: Where are you going, donkey? Fine. Rerouting.
+- TriGIS: New route. The old one was better, but who listens to TriGIS.
+- TriGIS: You have left the route. Also your mom's plan for your life.
+- TriGIS: Rerouting. Breathe. TriGIS is breathing too. Through a fan.
+- TriGIS: Went off the road? It's fine. Half of Bishkek drives like that.
+
+== pool:nav_arrive
+- TriGIS: You have arrived. Probably. Look around, TriGIS isn't sure either.
+- TriGIS: Finish. Look for the person who sees you as their last hope.
+- TriGIS: You're here. No parking. Park.
+- TriGIS: Arrived. Well done TriGIS. You too. But mostly TriGIS.
+
+== pool:nav_straight
+- TriGIS: Straight on for {dist} metres. Just straight. Even you can do it.
+- TriGIS: Going straight. Don't touch anything, all is well.
+
+== pool:push_dark
+- Zhanna: You delivered 3 more orders. Your reward: the chance to deliver 3 more.
+- Zhanna: Reminder: we have no bosses. We have an algorithm. The algorithm doesn't love you. It loves nobody.
+- Zhanna: Your burnout index: 94%. Excellent! The Bishkek average is 97%.
+- Zhanna: Special offer! Work 16 hours straight and get the "Almost Human" badge.
+- Zhanna: You were offline for 4 minutes. We were worried. About your rating.
+- Zhanna: Sleep slows delivery by 8 hours. Think about it. Preferably on the move.
+- Zhanna: Your rights as a partner: 1. To deliver. End of list.
+- Zhanna: Our fee is now 35%. It's for your own good. Well, ours.
+- Zhanna: If a car hits you, please finish the order first. It's not the customer's fault.
+- Zhanna: Customer's tip: 20 som. Tip fee: 20 som. Thank you for being with us.
+- Zhanna: You're not an employee. You're a partner. Partners don't get sick, don't get tired and don't whine, crybaby.
+- Zhanna: New feature: "Lunch". Currently available to management only.
+- Zhanna: Your personal manager is you. Your personal therapist is also you. Good luck.
+- Zhanna: Survey: "Are you happy with your job?" Possible answers: "Yes", "Very yes".
+- Zhanna: Weather: +38. We advise couriers to drink water. At their own expense.
+- Zhanna: We care about our couriers! Here's a smiley: :) No further care is planned.
+
+# Riding with no job: the navigator shows the city, Greedex won't leave you alone
+== pool:nav_go
+- TriGIS: Going to: {place}. Why? You're a slacker anyway.
+- TriGIS: {place}. Let's go before TriGIS changes its mind.
+- TriGIS: Taking you here: {place}. There's no road, but drive anyway.
+- TriGIS: Next stop: {place}. Don't miss the turn, you blind mole.
+- TriGIS: {place}. Locals never go there. Locals are smart.
+- TriGIS: Stop daydreaming. {place}, follow the line on the road.
+
+== pool:nav_here
+- TriGIS: {place}. Look, beautiful. OK, you looked, let's go.
+- TriGIS: You made it: {place}. You drove like a kitchen stool, but you made it.
+- TriGIS: {place}. Send your mom a photo, tell her you're at work.
+- TriGIS: Here it is: {place}. TriGIS found it. You just held the gas.
+- TriGIS: {place}. Five stars. Minus one because of you.
+
+== pool:nav_fun
+- TriGIS: Straight on. Straight, donkey. Well done.
+- TriGIS: Pothole ahead. Pothole behind. It's Bishkek, relax.
+- TriGIS: Speed camera in two hundred metres. Smile, ugly.
+- TriGIS: Minibus on the left. Minibus on the right. Pray.
+- TriGIS: You're so slow, a grandma selling sunflower seeds just overtook you.
+- TriGIS: No traffic jams. TriGIS is shocked too.
+- TriGIS: That light has been red since 2010. Kidding. Since 2009.
+- TriGIS: If you get lost, TriGIS will say it was the plan.
+- TriGIS: TriGIS could have been a doctor. Instead it's driving a clown like you around.
+- TriGIS: Today's air has notes of coal. Breathe deep, it's free.
+
+== pool:nav_stand
+- TriGIS: Why did you stop, you log?
+- TriGIS: Up is gas. That tip was free.
+- TriGIS: TriGIS can wait. TriGIS has no personal life.
+- TriGIS: Did you fall asleep, vegetable?
+
+== pool:nav_bump
+- TriGIS: Fuck! Open your eyes!
+- TriGIS: That wasn't a turn. That was a pole.
+- TriGIS: Insurance? What insurance, dummy, it's a moped.
+- TriGIS: Careful, butterfingers, TriGIS is on this moped too.
+- TriGIS: Bang. TriGIS saw nothing.
+
+== pool:push_free
+- Zhanna: Riding around? With our bag? With no order? The nerve of you!
+- Zhanna: We see you're resting. Rest costs 15 som a minute. Kidding. For now.
+- Zhanna: A customer is waiting for lagman and you're out here looking at Bishkek, you discount tourist.
+- Zhanna: Go to work, lazybones. Kind regards, the care team.
+- Zhanna: Your personal discount: zero, loser. Valid for life.
+- Zhanna: You earned 0 som today. That's a record. Congratulations, idiot.
+- Zhanna: We miss you. The algorithm doesn't, but we do. We don't either.
+- Zhanna: Rate us five stars, or we'll rate you.
+- Zhanna: We have a job! Low pay, high humiliation. Phone, "Work" tab.
+- Zhanna: This is a notification to remind you that we can send notifications.

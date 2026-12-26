@@ -76,3 +76,6 @@ Downloaded 2026-12-24 as glb, unchanged; clothes are recoloured at runtime.
 | landmarks/edges | расстановка готовых пропов по краям | `scripts/landmarks/build_edge_placements.py` по точкам и дорожкам OSM; модели — `godot/assets/ready` по ссылке | данные OSM © участники OpenStreetMap, ODbL |
 
 Фото, по которым сверялись формы (Wikimedia Commons, CC BY-SA 4.0, и `assets/refs*`), в ассеты не входят: ни одного пикселя.
+
+## Fonts
+- fonts/Oswald-SemiBold.ttf: Oswald, SIL Open Font License 1.1, The Oswald Project Authors (github.com/googlefonts/OswaldFont)

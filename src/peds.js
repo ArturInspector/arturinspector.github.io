@@ -1,3 +1,4 @@
+import { height } from './terrain.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -57,6 +58,7 @@ const WALL_R = 0.58;   // clearance from building footprints
 const NEAR_R = 28;
 const SHADOW_R = 22;
 const VIS_R = 220;
+const REGION = 520;     // half size of the walking graph kept round the camera on the big map
 const RING = 240;
 const RECYCLE_FAR = 275;
 // V-9: keep the street around the player busy: at least NEAR_TARGET people within NEAR_RING m;
@@ -276,7 +278,10 @@ export class Crowd {
 
   async setup(data, season = 'summer') {
     this.season = season;
-    this._indexPaths(data.ped_paths || [], data.lanes || []);
+    this.regional = Boolean(data.uptown_map);
+    this._paths = data.ped_paths || [];
+    this._lanes = data.lanes || [];
+    this._indexPaths(this._paths, this._lanes);
     this.busStops = (data.bus_stops || []).map((b) => ({ x: b.x, z: b.z, yaw: b.yaw || 0 }));
     this.benches = (data.benches || []).map((b) => ({ x: b[0], z: b[1], yaw: b[2] || 0, used: 0 }));
     const loader = new GLTFLoader();
@@ -287,7 +292,7 @@ export class Crowd {
       if (r.status !== 'fulfilled') { console.warn('ped model failed', MODELS[i].id, r.reason); return; }
       try { this.models.push(this._prepModel(r.value, MODELS[i])); } catch (e) { console.warn('ped prep failed', MODELS[i].id, e); }
     });
-    if (!this.models.length || !this.segs.length) return;
+    if (!this.models.length || (!this.segs.length && !this.regional)) return;
     this.sitModels = this.models.filter((m) => m.hasSit);
     // ?real=0 turns the Mint people off (A/B)
     this.realModels = REAL_SHARE > 0 ? this.models.filter((m) => m.def.tex) : [];
@@ -671,7 +676,19 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       if (Math.hypot(mx - MANAS_POS[0], mz - MANAS_POS[2]) < 90) w *= 3.0;
       return w;
     };
-    this.nav = new PedNav(paths, this.physics, lanes, weight);
+    if (this.regional) {
+      this._weight = weight;
+      const c = this.camera.getWorldPosition(new THREE.Vector3());
+      this._startRegion(c.x, c.z);
+      while (!this._region.nav.job.next().done);
+      this._takeRegion();
+      return;
+    }
+    this._useNav(new PedNav(paths, this.physics, lanes, weight));
+  }
+
+  _useNav(nav) {
+    this.nav = nav;
     this.stats.nav = this.nav.stats;
     this.segs = [];
     this.cells = new Map();
@@ -682,6 +699,46 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       this.cells.get(key).push(seg);
       this.segs.push(seg);
     }
+  }
+
+  // Big city: the walking graph covers REGION metres round the camera and is rebuilt ahead of the traveller.
+  _startRegion(x, z) {
+    const near = (p) => Math.abs(p[0] - x) < REGION && Math.abs(p[1] - z) < REGION;
+    const cut = (lines) => {
+      const out = [];
+      for (const pl of lines) {
+        let run = [];
+        for (let i = 0; i < pl.length; i++) {
+          if (near(pl[i]) || (i + 1 < pl.length && near(pl[i + 1])) || (i > 0 && near(pl[i - 1]))) run.push(pl[i]);
+          else { if (run.length > 1) out.push(run); run = []; }
+        }
+        if (run.length > 1) out.push(run);
+      }
+      return out;
+    };
+    const lanes = cut(this._lanes.map((l) => l.pts)).map((pts) => ({ pts }));
+    this._region = { x, z, nav: new PedNav(cut(this._paths), this.physics, lanes, this._weight, true) };
+  }
+
+  _takeRegion() {
+    this._useNav(this._region.nav);
+    this._at = this._region;
+    this._region = null;
+    this._center.set(1e9, 1e9);
+  }
+
+  _stepRegion(cx, cz, jump) {
+    const off = Math.max(Math.abs(cx - this._at.x), Math.abs(cz - this._at.z));
+    if (off > REGION - 60 && jump > 60) {          // teleport out of the region: build it now
+      this._startRegion(cx, cz);
+      while (!this._region.nav.job.next().done);
+      this._takeRegion();
+      return;
+    }
+    if (!this._region && off > 120) this._startRegion(cx, cz);
+    if (!this._region) return;
+    const t0 = performance.now();
+    do { if (this._region.nav.job.next().done) { this._takeRegion(); return; } } while (performance.now() - t0 < 1.5);
   }
 
   // put a walker on edge e at t, keeping to the right of its way
@@ -799,6 +856,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
   }
 
   _pickSeg() {
+    if (!this.cand.length && !this.segs.length) return null;
     if (!this.cand.length) return this.segs[this.rng.int(0, this.segs.length - 1)];
     const r = this.rng.next() * this.candTot;
     let lo = 0, hi = this.cand.length - 1;
@@ -938,7 +996,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
   _inView(x, z, cam) {
     const dx = x - cam.x, dz = z - cam.z;
     if (dx * dx + dz * dz > VIS_R * VIS_R) return false;
-    this._p.set(x, SIDEWALK_Y + 0.9, z);
+    this._p.set(x, SIDEWALK_Y + 0.9 + height(x, z) - height(cam.x, cam.z), z);
     return this._frustum.containsPoint(this._p) || dx * dx + dz * dz < 4;
   }
 
@@ -986,7 +1044,8 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       }
     }
     for (let k = 0; k < 24; k++) {
-      const e = this._pickSeg().e;
+      const e = this._pickSeg()?.e;
+      if (!e) continue;
       const t = this.rng.next();
       const x = e.a.x + (e.b.x - e.a.x) * t, z = e.a.z + (e.b.z - e.a.z) * t;
       if (!ok(x, z)) continue;
@@ -1036,6 +1095,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     const cx = cam.x, cz = cam.z;
     const jump = this._last ? Math.hypot(cx - this._last.x, cz - this._last.y) : 0;
     this._last = new THREE.Vector2(cx, cz);
+    if (this.regional) this._stepRegion(cx, cz, jump);
     if (Math.hypot(cx - this._center.x, cz - this._center.y) > 30) this._refreshCandidates(cx, cz);
     if (jump > 60) {
       // camera teleported (shot, story cut, respawn): fill the new place at once
@@ -1157,6 +1217,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
   _spawnNear(p, cx, cz, cam) {
     for (let k = 0; k < 30; k++) {
       const s = this._pickSeg();
+      if (!s) return;
       if (Math.hypot(s.mx - cx, s.mz - cz) > NEAR_RING + 10) continue;
       const e = s.e;
       const t = this.rng.next();

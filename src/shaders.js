@@ -1,4 +1,7 @@
+import { LIFT_FN, lifted } from './terrain.js';
 import * as THREE from 'three';
+import { FX_CFG } from './config.js';
+import { LAWN_GLSL, lawnUniforms, preciseNoise, WINTER_GLSL, winterUniforms } from './lawn.js';
 
 // Shared noise helpers (ported directly from godot/shaders/chuy/noise.gdshaderinc)
 export const NOISE_GLSL = /* glsl */ `
@@ -140,9 +143,10 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
     metalness: 0.0,
     side: THREE.FrontSide,
   });
+  const real = Boolean(tex.real), cut = real || (contextMode && FX_CFG.yard);   // reference-yard look / aryk cut-out
   const grassPbr = tex.grassPbr || null;
   if (grassPbr) mat.defines = { ...(mat.defines || {}), USE_PBR_GRASS: '' };
-  mat.customProgramCacheKey = () => (contextMode ? 'chuy-ground-ctx' : 'chuy-ground') + (grassPbr ? '-pbr' : '');
+  mat.customProgramCacheKey = () => (contextMode ? 'chuy-ground-ctx' : 'chuy-ground') + (grassPbr ? '-pbr' : '') + (real ? '-real' : cut ? '-cut' : '');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
     shader.uniforms.uWetness = shared.uWetness;
@@ -165,6 +169,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
     shader.uniforms.block_rect = { value: new THREE.Vector4(...blockRect) };
     shader.uniforms.pave_scale = { value: 2.4 };
     shader.uniforms.context_mode = { value: contextMode ? 1.0 : 0.0 };
+    if (cut) { lawnUniforms(shader.uniforms); winterUniforms(shader.uniforms); }
     if (grassPbr) {
       shader.uniforms.grass_albedo = { value: grassPbr.albedo };
       shader.uniforms.grass_mean = { value: grassPbr.mean };
@@ -182,7 +187,8 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
       .replace(
         '#include <common>',
         `#include <common>
-${NOISE_GLSL}
+${real ? preciseNoise(NOISE_GLSL) : NOISE_GLSL}
+${cut ? LAWN_GLSL + WINTER_GLSL : ''}
 ${HORIZ_NORMAL_FN}
 ${HEIGHT_SMOG_GLSL}
 uniform float uTime;
@@ -259,6 +265,7 @@ vec3 grass_color(vec2 p) {
         '#include <map_fragment>',
         `#include <map_fragment>
 vec2 _p = vWPos.xz;
+${cut ? 'if (arykCut(_p) > 0.0 || winterCut(_p)) discard;' : ''}
 vec2 _buv = (_p - block_rect.xy) / block_rect.zw;
 bool _inside = _buv.x > 0.0 && _buv.y > 0.0 && _buv.x < 1.0 && _buv.y < 1.0 && context_mode < 0.5;
 vec4 _sp4 = _inside ? texture2D(splat_tex, _buv) : vec4(0.0, 0.45, 0.15, 0.0);
@@ -275,6 +282,7 @@ float _w_pave = smoothstep(0.42, 0.58, _sp.r + (_n2 - 0.5) * 0.18);
 float _w_grass = smoothstep(0.30, 0.62, _sp.g + (_n1 - 0.5) * 0.55);
 float _bald = smoothstep(0.50, 0.66, fbm3(_p * 0.09 + 7.0)) + smoothstep(0.55, 0.0, _d_road) * 0.5;
 _w_grass *= 1.0 - clamp(_bald, 0.0, 1.0) * 0.85;
+${real ? 'vec4 _ls = lawnState(_p, _d_wall);\n_w_grass = smoothstep(0.30, 0.62, _sp.g + (_n1 - 0.5) * 0.55) * (1.0 - _ls.y * 0.92);' : ''}
 float _w_asph = smoothstep(0.35, 0.6, _sp.b + (_n2 - 0.5) * 0.2);
 
 vec2 _puv = vec2(_p.x, -_p.y) / 2.2;
@@ -315,7 +323,11 @@ float _asph_hole = smoothstep(0.66, 0.74, fbm(_p * 0.22 + 21.0));
 
 float _r_dirt;
 vec3 _dirt = dirt_color(_p, _r_dirt);
-vec3 _grass = grass_color(_p);
+${real ? `// soil and thatch between the blades near the camera, the lawn's own mean colour where blades are not drawn
+float _far = smoothstep(9.0, 23.0, distance(_p, cameraPosition.xz));
+vec3 _gt = texture2D(leaves_albedo, _p / 1.3).rgb;
+vec3 _grass = mix(mix(_dirt * 0.42, lawnTint(_p, _ls) * 0.75, 0.55 + 0.25 * vnoise(_p * 17.0)), lawnTint(_p, _ls) * (0.86 + 0.28 * vnoise(_p * 7.0)), _far);
+_grass = mix(_grass, _gt * vec3(0.55, 0.50, 0.42), 0.22 * _ls.z * (1.0 - _far));` : 'vec3 _grass = grass_color(_p);'}
 vec3 _col = _dirt;
 float _rough = _r_dirt;
 vec3 _nrm = vec3(0.5, 0.5, 1.0);
@@ -363,7 +375,7 @@ _nrm = mix(_nrm, vec3(0.5 + (vnoise(_p * 6.0 + uTime * 0.3) - 0.5) * 0.04, 0.5, 
 if (uSnow > 0.01) {
   float _sn = smoothstep(0.22, 0.78, fbm3(_p * 0.16 + 3.0) * 0.65 + (1.0 - _pave_w) * 0.25 + uSnow * 0.62) * uSnow;
   float _glint = step(0.96, vnoise(_p * 26.0)) * 0.12 * (1.0 - uNight);
-  vec3 _snowCol = vec3(0.76, 0.80, 0.86) + vec3(_glint);
+  vec3 _snowCol = vec3(0.46, 0.50, 0.56) * (0.86 + 0.22 * fbm3(_p * 0.45)) + vec3(_glint);
   _col = mix(_col, _snowCol, _sn);
   _rough = mix(_rough, 0.92, _sn);
   _nrm = mix(_nrm, vec3(0.5, 0.5, 1.0), _sn * 0.7);
@@ -386,11 +398,12 @@ export function createAsphaltMaterial(tex, blockRect, shared) {
     metalness: 0.0,
     side: THREE.FrontSide,
   });
-  const asphPbr = tex.asphPbr || null;
+  const asphPbr = tex.asphPbr || null, real = Boolean(tex.real);
   if (asphPbr) mat.defines = { ...(mat.defines || {}), USE_PBR_ASPH: '' };
-  mat.customProgramCacheKey = () => (asphPbr ? 'chuy-asphalt-pbr' : 'chuy-asphalt');
+  mat.customProgramCacheKey = () => (asphPbr ? 'chuy-asphalt-pbr' : 'chuy-asphalt') + (real ? '-real' : '');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
+    if (real) winterUniforms(shader.uniforms);
     shader.uniforms.uWetness = shared.uWetness;
     shader.uniforms.uAutumn = shared.uAutumn;
     shader.uniforms.uSnow = shared.uSnow;
@@ -424,7 +437,7 @@ export function createAsphaltMaterial(tex, blockRect, shared) {
       .replace(
         '#include <common>',
         `#include <common>
-${NOISE_GLSL}
+${real ? preciseNoise(NOISE_GLSL) + WINTER_GLSL : NOISE_GLSL}
 ${HORIZ_NORMAL_FN}
 ${HEIGHT_SMOG_GLSL}
 uniform float uTime;
@@ -459,6 +472,7 @@ float water_pre(vec2 p) {
         '#include <map_fragment>',
         `#include <map_fragment>
 vec2 _p = vWPos.xz;
+${real ? 'if (winterCut(_p)) discard;' : ''}
 vec2 _buv = (_p - block_rect.xy) / block_rect.zw;
 bool _inside = _buv.x > 0.0 && _buv.y > 0.0 && _buv.x < 1.0 && _buv.y < 1.0;
 float _d_in = _inside ? texture2D(aux_tex, _buv).a * 4.0 : 4.0;
@@ -558,14 +572,23 @@ if (uSnow > 0.01) {
   float _shoulder = smoothstep(2.6, 0.4, _d_in) * 0.48;
   float _sn = clamp(smoothstep(0.24, 0.80, fbm3(_p * 0.22 + 11.0) * 0.65 + _shoulder + uSnow * 0.54) * uSnow * (1.0 - _rut * 0.82), 0.0, 0.95);
   vec3 _slush = vec3(0.22, 0.21, 0.19) * (0.85 + 0.3 * _rn);
-  vec3 _snowCol = vec3(0.75, 0.79, 0.85);
+  vec3 _snowCol = vec3(0.45, 0.49, 0.55);
+  ${real ? '_snowCol = vec3(0.75, 0.79, 0.85); float _mz = fbm3(_p * 2.3); _sn *= mix(0.25, 0.95, smoothstep(0.42, 0.62, _mz + _shoulder * 0.35)); _slush *= 0.8; _snowCol = mix(vec3(0.42, 0.40, 0.375), _snowCol, smoothstep(0.35, 0.75, fbm3(_p * 5.1) + _shoulder * 0.4)); _col = mix(_col, _slush, 0.7);' : ''}
   _col = mix(_col, _slush, clamp(_rut * uSnow * 0.65, 0.0, 0.6));
   _col = mix(_col, _snowCol, _sn);
   _rough = mix(_rough, 0.90, _sn);
   _rough = mix(_rough, 0.26, _rut * uSnow * 0.55);
 }
 // Grounded weathered Bishkek dark bitumen (#2B2E33..#3E4248 sRGB under ACES, NOT light grey primer!)
-diffuseColor.rgb = mix(_col * 0.34, _col, clamp(uSnow * 1.15, 0.0, 1.0));
+${real ? `// microdistrict driveway: sun-bleached grey, dust drifts at the kerb, square patches, drips where cars stand
+vec3 _yc = mix(vec3(dot(_col, vec3(0.33))) * vec3(1.03, 1.0, 0.95), _col, 0.45) * 0.50;
+float _dust = clamp(smoothstep(1.7, 0.1, _d_in + (vnoise(_p * 1.6) - 0.5) * 1.1) * 0.8 + smoothstep(0.52, 0.78, fbm3(_p * 0.23 + 9.0)) * 0.38, 0.0, 0.88);
+_yc = mix(_yc, vec3(0.225, 0.190, 0.140) * (0.75 + 0.5 * vnoise(_p * 13.0)), _dust);
+_yc = mix(_yc, vec3(0.045), smoothstep(0.75, 0.85, fbm3(_p * 1.4 + 31.0)) * 0.7 * (1.0 - _dust));
+vec2 _lt = voronoiFast(_p * 9.0);
+_yc = mix(_yc, mix(vec3(0.20, 0.13, 0.05), vec3(0.24, 0.21, 0.08), fract(_lt.y * 9.1)), smoothstep(0.32, 0.2, _lt.x) * step(1.0 - _dust * 0.28, _lt.y));
+_rough = max(_rough, 0.8 * _dust);` : 'vec3 _yc = _col * 0.34;'}
+diffuseColor.rgb = mix(_yc, _col, clamp(uSnow * 1.15, 0.0, 1.0));
 `,
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(_rough, 0.02, 1.0);')
@@ -1176,7 +1199,7 @@ if (vRCol.a > 0.5) {
 }
 if (uSnow > 0.01) {
   float _rsn = smoothstep(0.18, 0.72, fbm3(_p * 0.14) * 0.6 + uSnow * 0.68) * uSnow;
-  _col = mix(_col, vec3(0.80, 0.84, 0.90), _rsn);
+  _col = mix(_col, vec3(0.50, 0.54, 0.60), _rsn);
   _rough = mix(_rough, 0.92, _rsn);
 }
 diffuseColor.rgb = _col;
@@ -1355,7 +1378,8 @@ export function createFoliageMaterial(leafTex, shared) {
     alphaToCoverage: false, // crisp solid alpha cut prevents missing/dithered holes in canopies!
     side: THREE.DoubleSide,
   });
-  mat.customProgramCacheKey = () => 'chuy-foliage-v3';
+  const real = FX_CFG.yard;
+  mat.customProgramCacheKey = () => (real ? 'chuy-foliage-real' : 'chuy-foliage-v3');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
     shader.uniforms.uAutumn = shared.uAutumn;
@@ -1364,7 +1388,7 @@ export function createFoliageMaterial(leafTex, shared) {
     shader.uniforms.uNight = shared.uNight;
     shader.uniforms.uSunDir = shared.uSunDir;
     shader.uniforms.leaf_tex = { value: leafTex };
-    shader.uniforms.dust = { value: 0.20 };
+    shader.uniforms.dust = { value: real ? 0.10 : 0.20 };
     shader.uniforms.alpha_cut = { value: 0.48 };
 
     shader.vertexShader = shader.vertexShader
@@ -1421,7 +1445,7 @@ vec3 _orange = vec3(0.56, 0.28, 0.07) * (0.6 + _lum * 2.0);
 _c = mix(_c, mix(_yellow, _orange, step(0.7, vTint)), _a);
 float _dz = dust * (0.5 + 0.5 * h21(floor(vLUv * 37.0) + vTint)) * (1.0 - clamp(vHgt / 16.0, 0.0, 1.0) * 0.6);
 _c = mix(_c, vec3(0.34, 0.33, 0.27) * (0.6 + _lum * 1.6), _dz * 0.5);
-float _occ = mix(0.56, 1.0, vAo);
+float _occ = mix(${real ? '0.74' : '0.56'}, 1.0, vAo);
 _c *= _occ * 0.88;
 if (uSnow > 0.01) {
   float _fsn = smoothstep(3.0, 10.5, vHgt) * uSnow * (0.45 + 0.45 * h21(floor(vLUv * 14.0) + vTint));
@@ -1431,14 +1455,43 @@ diffuseColor.rgb = _c;
 diffuseColor.a = 1.0;
 `,
       )
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(normal + (viewMatrix * vec4(0.0, 0.55, 0.0, 0.0)).xyz);')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = _c * 0.03;')
+      // the crown normals are spherical: a card seen from behind must not flip to the shade side (black shards)
+      .replace('#include <normal_fragment_begin>', real
+        ? '#include <normal_fragment_begin>\nnormal = normalize(normalize(vNormal) + (viewMatrix * vec4(0.0, 0.30, 0.0, 0.0)).xyz);\nnonPerturbedNormal = normal;'
+        : '#include <normal_fragment_begin>\nnormal = normalize(normal + (viewMatrix * vec4(0.0, 0.55, 0.0, 0.0)).xyz);')
+      // sun through the leaves when looking towards it
+      .replace('#include <emissivemap_fragment>', real
+        ? `float _thru = pow(max(dot(normalize(vViewPosition), -normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz)), 0.0), 2.0) * (1.0 - uNight) * (1.0 - uSmog);
+totalEmissiveRadiance = _c * (0.03 + 0.13 * (1.0 - uNight) + vec3(1.0, 1.05, 0.45) * _thru * 0.75 * vAo);`
+        : 'totalEmissiveRadiance = _c * 0.03;')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);');
   };
   return mat;
 }
 
 // 9b. Bishkek whitewashed street-tree bark (ported from godot/shaders/chuy/tree_bark.gdshader — lime band to ~1.1-1.35 m!)
+// Leaf shadows with sun flecks. Holes in single cards never line up across a crown, so the gaps are a function of the
+// point where the sun ray lands: every card on that ray is open at once.
+export function createLeafDepthMaterial(leafTex, shared) {
+  const mat = new THREE.MeshDepthMaterial({ map: leafTex, alphaTest: 0.5, side: THREE.DoubleSide });
+  mat.customProgramCacheKey = () => 'chuy-leaf-depth';
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uSunDir = shared.uSunDir;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uSunDir;\nvarying vec2 vHit;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+vec4 _hw = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+_hw = instanceMatrix * _hw;
+#endif
+_hw = modelMatrix * _hw;
+vHit = _hw.xz - uSunDir.xz * (_hw.y / max(uSunDir.y, 0.15));`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${preciseNoise(NOISE_GLSL)}\nvarying vec2 vHit;`)
+      .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+if (vnoise(vHit * 2.6) * 0.62 + vnoise(vHit * 0.75 + 7.0) * 0.38 > 0.585) discard;`);
+  };
+  return mat;
+}
+
 export function createBarkMaterial(barkTex, shared) {
   const mat = new THREE.MeshStandardMaterial({
     map: barkTex || null,
@@ -1447,7 +1500,7 @@ export function createBarkMaterial(barkTex, shared) {
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
-  mat.customProgramCacheKey = () => 'chuy-bark-lime-v2';
+  mat.customProgramCacheKey = () => (FX_CFG.yard ? 'chuy-bark-lime-real' : 'chuy-bark-lime-v2');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnow = shared.uSnow;
     shader.uniforms.uSmog = shared.uSmog;
@@ -1474,13 +1527,13 @@ vBUv = uv;`,
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-vec3 _b = diffuseColor.rgb * vec3(0.68, 0.64, 0.59);
+vec3 _b = diffuseColor.rgb * vec3(${FX_CFG.yard ? '1.45, 1.36, 1.22' : '0.68, 0.64, 0.59'});
 float _edge = 1.1 + vTid * 0.28 + (vnoise(vec2(vBUv.x * 9.0, vTid * 10.0)) - 0.5) * 0.14;
 float _lime = (1.0 - smoothstep(_edge - 0.04, _edge + 0.04, vWy)) * step(0.15, vTid) * (0.62 + 0.38 * vTid);
 float _worn = vnoise(vBUv * vec2(14.0, 26.0) + vTid * 5.0);
 vec3 _white = mix(vec3(0.66, 0.66, 0.62), vec3(0.46, 0.44, 0.40), _worn * 0.6 + smoothstep(0.35, 0.0, vWy) * 0.45);
 vec3 _bc = mix(_b, _white, _lime * smoothstep(0.18, 0.52, _worn + 0.25));
-_bc = mix(_bc, vec3(0.78, 0.82, 0.88), uSnow * smoothstep(2.5, 6.0, vWy) * 0.28);
+_bc = mix(_bc, vec3(0.78, 0.82, 0.88), uSnow * smoothstep(2.5, 6.0, vWy) * 0.28 * ${FX_CFG.yard ? '0.0' : '1.0'});${FX_CFG.yard ? ' _bc *= mix(1.0, mix(0.42, 0.95, _lime), uSnow);' : ''}
 diffuseColor.rgb = _bc;`,
       )
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);');
@@ -1592,6 +1645,7 @@ export function createMountainMaterial(satTex, shared) {
     side: THREE.DoubleSide,
     fog: false,
     vertexShader: /* glsl */ `
+      ${LIFT_FN}
       varying vec2 vUv;
       varying vec3 vWorld;
       varying vec3 vNrm;
@@ -1600,6 +1654,7 @@ export function createMountainMaterial(satTex, shared) {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorld = wp.xyz;
         vNrm = normalize(mat3(modelMatrix) * normal);
+        wp.y -= terrainH(cameraPosition.xz);   // seen from higher up the range sinks
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
@@ -1625,8 +1680,8 @@ export function createMountainMaterial(satTex, shared) {
         vec3 base = mix(sat * 0.75 * vec3(1.0, 0.95, 0.85), alpine_rock, 0.4 * smoothstep(1500.0, 2800.0, vWorld.y));
         base = mix(base, glacier_snow * 1.15, alt_snow * 0.92);
         float dist_km = clamp((vWorld.z - 1500.0) / 36000.0, 0.0, 1.0);
-        vec3 haze_col = mix(vec3(0.66, 0.68, 0.70), vec3(0.020, 0.028, 0.052), uNight);
-        float haze_amt = clamp(0.16 + pow(dist_km, 0.85) * mix(0.40, 0.60, uNight), 0.0, 0.75) * (1.0 - alt_snow * 0.4) * (1.0 - smoothstep(1500.0, 3500.0, vWorld.y) * 0.3);
+        vec3 haze_col = mix(vec3(0.52, 0.61, 0.74), vec3(0.020, 0.028, 0.052), uNight);
+        float haze_amt = clamp(0.14 + pow(dist_km, 0.85) * mix(0.34, 0.60, uNight), 0.0, 0.75) * (1.0 - alt_snow * 0.4) * (1.0 - smoothstep(1500.0, 3500.0, vWorld.y) * 0.3);
         vec3 moon_snow = vec3(0.11, 0.15, 0.23) * alt_snow * uNight;
         vec3 col = mix(base * mix(1.0, 0.15, uNight) + moon_snow, haze_col, haze_amt);
         if (uNight > 0.01) {
@@ -1838,7 +1893,7 @@ material.clearcoatRoughness = clamp(mix(0.06, 0.58, _pd), 0.05, 1.0);
 
 // 15. Soft contact shadow quad under vehicles
 export function createCarShadowMaterial(strength = 0.55) {
-  return new THREE.ShaderMaterial({
+  return lifted(new THREE.ShaderMaterial({
     uniforms: { uStrength: { value: strength } },
     transparent: true,
     depthWrite: false,
@@ -1866,12 +1921,12 @@ export function createCarShadowMaterial(strength = 0.55) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, uStrength * k);
       }
     `,
-  });
+  }));
 }
 
 // 16. Car head/tail/brake lamps
 export function createCarLightMaterial(color, isTail, shared) {
-  return new THREE.ShaderMaterial({
+  return lifted(new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(...color) },
       uIsTail: { value: isTail ? 1.0 : 0.0 },
@@ -1890,12 +1945,12 @@ export function createCarLightMaterial(color, isTail, shared) {
         gl_FragColor = vec4(uColor * e, 1.0);
       }
     `,
-  });
+  }));
 }
 
 // 17. Kyrgyz flag on the 45m Ala-Too flagpole
 export function createKyrgyzFlagMaterial(shared) {
-  return new THREE.ShaderMaterial({
+  return lifted(new THREE.ShaderMaterial({
     uniforms: { uTime: shared.uTime, uNight: shared.uNight },
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
@@ -1949,7 +2004,7 @@ export function createKyrgyzFlagMaterial(shared) {
         #include <colorspace_fragment>
       }
     `,
-  });
+  }));
 }
 
 // 18. Delivery target pulsing column

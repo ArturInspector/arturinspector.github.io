@@ -1,3 +1,4 @@
+import { height } from './terrain.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -189,6 +190,7 @@ export class PlayerController {
     this.skinId = 'rb_male_17';
     this._skinRig = 'rb';
     this._skinCache = new Map();
+    this.lookSens = 1;
     this._skinSeq = 0;
     this._loader = new GLTFLoader();
     this._loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
@@ -472,8 +474,8 @@ export class PlayerController {
   }
 
   onMouseDelta(dx, dy) {
-    this.camYaw -= dx * PLAYER_CFG.mouseSens;
-    this.camPitch = clamp(this.camPitch - dy * PLAYER_CFG.mouseSens, -0.95, 0.42);
+    this.camYaw -= dx * PLAYER_CFG.mouseSens * this.lookSens;
+    this.camPitch = clamp(this.camPitch - dy * PLAYER_CFG.mouseSens * this.lookSens, -0.95, 0.42);
     this._mouseMovedAt = performance.now();
   }
 
@@ -498,7 +500,7 @@ export class PlayerController {
     const sz = Math.sin(this.car.yaw);
     const ex = this.car.position.x + sx * 1.85;
     const ez = this.car.position.z + sz * 1.85;
-    const gy = this.physics.groundHeight(ex, ez);
+    const gy = this.physics.surface(ex, ez);
     this.root.position.set(ex, gy + 0.05, ez);
     if (this.avatarYaw) {
       this.avatarYaw.position.set(0, 0, 0);
@@ -533,7 +535,7 @@ export class PlayerController {
     const sz = Math.sin(this.bike.yaw);
     const ex = this.bike.position.x + sx * 1.05;
     const ez = this.bike.position.z + sz * 1.05;
-    const gy = this.physics.groundHeight(ex, ez);
+    const gy = this.physics.surface(ex, ez);
     this.root.position.set(ex, gy + 0.04, ez);
     if (this.avatarYaw) {
       this.avatarYaw.position.set(0, 0, 0);
@@ -567,7 +569,7 @@ export class PlayerController {
   lockCamera(pos, look) {
     this.shotLock = true;
     this.camera.position.set(pos[0], pos[1], pos[2]);
-    this.camera.lookAt(look[0], look[1], look[2]);
+    this.camera.lookAt(look[0], look[1] + height(look[0], look[2]) - height(pos[0], pos[2]), look[2]);
     this.camera.fov = PLAYER_CFG.camFov;
     this.camera.updateProjectionMatrix();
   }
@@ -589,7 +591,7 @@ export class PlayerController {
       if (this.footAO) this.footAO.visible = false;
       if (this.avatarYaw) {
         this.avatarYaw.rotation.order = 'YXZ';
-        this.avatarYaw.rotation.set(0.0, this.bike.yaw, this.bike._lean * 0.7);
+        this.avatarYaw.rotation.set(0.0, this.bike.yaw, this.bike._lean);
         this.avatarYaw.position.set(0, 0, 0);
       }
       // Keep 'idle' pose (never Rocketbox 'sit', which drops Bip01_Pelvis by -30.4cm inside the yellow box!)
@@ -631,7 +633,7 @@ export class PlayerController {
     const col = this.physics.resolveCircle(nx, nz, PLAYER_CFG.radius);
     nx = col.x; nz = col.z;
 
-    const targetGround = this.physics.groundHeight(nx, nz);
+    const targetGround = this.physics.surface(nx, nz);
     if (this.onFloor) {
       if (keys.has('Space')) {
         this.vy = PLAYER_CFG.jump;
@@ -756,7 +758,8 @@ export class PlayerController {
       Math.max(this.physics.groundHeight(this._pivPos.x + dirX * this._springCur, this._pivPos.z + dirZ * this._springCur) + 0.35, this._pivPos.y + dirY * this._springCur + shY),
       this._pivPos.z + dirZ * this._springCur,
     );
-    this.camera.lookAt(this._pivPos.x, this._pivPos.y, this._pivPos.z);
+    const cam = this.camera.position;   // the relief lifts what is drawn, not the pivot: aim at where it is drawn
+    this.camera.lookAt(this._pivPos.x, this._pivPos.y + height(this._pivPos.x, this._pivPos.z) - height(cam.x, cam.z), this._pivPos.z);
     const nextFov = lerp(this.camera.fov, targetFov, 1 - Math.exp(-3.6 * dt));
     if (Math.abs(nextFov - this.camera.fov) > 0.02) {
       this.camera.fov = nextFov;

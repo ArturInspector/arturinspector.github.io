@@ -113,6 +113,20 @@ export const LOOK_CFG = {
     bloomThreshold: 2.2,
     bloomRadius: 0.22,
   },
+  // clear frosty afternoon (reference photo of the 12th microdistrict): yards lie in blue shade, the upper floors glow
+  winter: {
+    exposure: 0.94,
+    sunAzDeg: 214.0,
+    sunElDeg: 12.5,
+    sunColor: [1.0, 0.70, 0.40],
+    sunEnergy: 5.6,
+    envIntensity: 0.66,
+    fogColor: [0.70, 0.74, 0.80],
+    fogDensity: 0.00042,
+    bloomStrength: 0.05,
+    bloomThreshold: 1.9,
+    bloomRadius: 0.30,
+  },
   evening: {
     exposure: 1.28,
     sunAzDeg: 250.0,
@@ -135,14 +149,15 @@ export const FX_CFG = {
   pbr: _flag('pbr', true),       // CC0 PBR sets on asphalt, lawn, kerbs, OSM facades
   hdri: _flag('hdri', false),    // urban street HDRI for lighting / reflections only (background stays)
   fx: _flag('fx', true),         // N8AO instead of GTAO (fixes the dark shards on foliage cards, half the draws), height fog, grain
+  yard: _flag('yard', true),     // reference yard: blade grass, aryk, leaf-shaped shadows, precise ground noise (src/realYard.js)
   wet: _flag('wet', false),      // wet streets after rain (no rain particles)
-  grain: 0.035,
+  grain: 0.015,
   heightFog: { density: 0.0005, falloff: 0.035 },   // extra fog per metre at y = 0, e-folding 1/falloff m
 };
 
 export const SIGN_UV = { crossing: 0, main: 1, giveway: 2, bus: 3 };
 
-export const STORY_BRAND = 'Рабдекс Еда';
+export const STORY_BRAND = 'Жаднекс Еда';
 export const DEBT_TOTAL = 120000;
 
 export function makeRng(seed) {

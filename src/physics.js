@@ -119,6 +119,12 @@ export class PhysicsWorld {
     }
   }
 
+  // what wheels and feet really touch: ruts, potholes and drifts where the yard relief is up (winterYard.js), else the flat ground
+  surface(x, z) {
+    const g = this.groundHeight(x, z), r = g < 0.2 && this.relief ? this.relief(x, z) : null;   // steps and porches stand above the mud
+    return r === null ? g : r;
+  }
+
   groundHeight(x, z) {
     // Check raised sidewalk blocks first
     const ids = this._queryGrid(this._swGrid, x, z, x, z);

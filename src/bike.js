@@ -1,3 +1,4 @@
+import { grade } from './terrain.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clamp, lerp } from './config.js';
@@ -102,7 +103,10 @@ export class CourierBike {
 
     const maxSpd = (sprint ? 16.5 : 12.2) * (1 - this.snow * 0.18);
     if (thr > 0) {
-      this.speed = lerp(this.speed, maxSpd, 1 - Math.exp(-(3.4 - this.snow * 1.1) * dt));
+      // 0-40 km/h in ~2.5 s: strong off the line, fading to the top speed
+      const f = clamp(this.speed / maxSpd, 0, 1);
+      if (this.speed < maxSpd) this.speed = Math.min(maxSpd, this.speed + (7.0 - this.snow * 2.6) * (1.04 - f * f) * dt);
+      else this.speed = lerp(this.speed, maxSpd, 1 - Math.exp(-1.5 * dt));
     } else if (brk > 0) {
       if (this.speed > 0.6) this.speed = Math.max(0, this.speed - (14.5 - this.snow * 7.5) * dt);
       else this.speed = lerp(this.speed, -3.5, 1 - Math.exp(-4.0 * dt));
@@ -111,11 +115,14 @@ export class CourierBike {
       if (Math.abs(this.speed) < 0.05) this.speed = 0;
     }
     if (hand) this.speed *= Math.exp(-7.5 * dt);
+    else if (this.active && Math.abs(this.speed) > 0.5) this.speed -= 9.81 * 0.6 * grade(this.root.position.x, this.root.position.z, Math.sin(this.yaw), Math.cos(this.yaw)) * dt;
 
     const steerLim = lerp(0.55, 0.22, clamp(Math.abs(this.speed) / 16, 0, 1));
     this.steer = lerp(this.steer, steerIn * steerLim, 1 - Math.exp(-10 * dt));
 
-    const yawRate = (this.speed / 1.24) * Math.tan(this.steer) * (hand ? 1.35 : 1.0);
+    // a two-wheeler leans at most ~50 degrees: the faster, the wider the turn
+    const wMax = Math.min(2.6, (13.0 - this.snow * 6.0) / Math.max(Math.abs(this.speed), 1.0));
+    const yawRate = clamp((this.speed / 1.24) * Math.tan(this.steer) * (hand ? 1.35 : 1.0), -wMax, wMax);
     this.yaw += yawRate * dt;
 
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
@@ -126,21 +133,29 @@ export class CourierBike {
       const dcol = this.life.resolveDynamic(col.x, col.z, 0.58, fx * this.speed, fz * this.speed, true);
       if (dcol.hit) {
         col.x = dcol.x; col.z = dcol.z;
-        col.hit = true;
+        col.hit = true; col.nx = dcol.nx; col.nz = dcol.nz;
       }
     }
-    if (col.hit && Math.abs(this.speed) > 3.0) {
-      this._onImpact.forEach((fn) => fn(Math.abs(this.speed) * 0.7));
-      this.speed *= 0.25;
+    if (col.hit) {
+      // head-on stops the scooter; a graze slides it along the wall and turns it that way
+      const sgn = Math.sign(this.speed) || 1;
+      const into = clamp(-(fx * col.nx + fz * col.nz) * sgn, 0, 1);
+      const vn = into * Math.abs(this.speed);
+      if (vn > 2.4) this._onImpact.forEach((fn) => fn(vn * 0.8));
+      this.speed *= into > 0.75 ? 0.2 : 1 - into * into * 0.5;
+      if (into > 0.02 && into < 0.9 && Math.abs(this.speed) > 0.5) {
+        const side = Math.sign(Math.cos(this.yaw) * col.nx - Math.sin(this.yaw) * col.nz) || 1;
+        this.yaw += side * sgn * into * 5.0 * dt;
+      }
     }
     this.root.position.x = col.x;
     this.root.position.z = col.z;
-    const gy = this.physics.groundHeight(col.x, col.z);
+    const gy = this.physics.surface(col.x, col.z);
     this.root.position.y = lerp(this.root.position.y, gy, 1 - Math.exp(-18 * dt));
     this.root.rotation.y = this.yaw;
 
     const targetLean = this.active
-      ? clamp(-yawRate * this.speed * 0.032, -0.32, 0.32)
+      ? clamp(-yawRate * this.speed * 0.045, -0.55, 0.55)
       : 0.06;
     this._lean = lerp(this._lean, targetLean, 1 - Math.exp(-9 * dt));
     this.tilt.rotation.z = this._lean;

@@ -1,3 +1,4 @@
+import { grade, lifted } from './terrain.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CAR_CFG, clamp, lerp } from './config.js';
@@ -170,7 +171,7 @@ export class PlayerCar {
     this._sprayIdx = 0;
     const spGeo = new THREE.BufferGeometry();
     spGeo.setAttribute('position', new THREE.BufferAttribute(this._sprayPos, 3));
-    const spMat = new THREE.ShaderMaterial({
+    const spMat = lifted(new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       vertexShader: /* glsl */ `
@@ -187,7 +188,7 @@ export class PlayerCar {
           gl_FragColor = vec4(0.88, 0.91, 0.96, smoothstep(0.5, 0.05, r) * 0.42);
         }
       `,
-    });
+    }));
     this._spray = new THREE.Points(spGeo, spMat);
     this._spray.frustumCulled = false;
     this._spray.visible = false;
@@ -201,6 +202,7 @@ export class PlayerCar {
     this.root.position.set(x, gy, z);
     this.yaw = yaw;
     this.root.rotation.y = yaw;
+    this._sus = null;
     this.vx = this.vz = this.angVel = this.speed = this.steer = 0;
   }
 
@@ -227,6 +229,60 @@ export class PlayerCar {
 
   getSpeedKmh() {
     return this.speed * 3.6;
+  }
+
+  // Four wheels on the real surface, the body on springs over them: y (m), p pitch, r roll (rad) and their rates.
+  // Returns the height of the car's origin.
+  _suspension(dt, x, z, fx, fz, rx, rz) {
+    const ph = this.physics, step = Math.min(dt, 0.05), n = Math.max(1, Math.ceil(step / 0.009)), h = step / n; let mean = 0;
+    for (const w of this.wheels) {
+      const { x: a, z: b } = w.basePos, X = x + rx * a + fx * b, Z = z + rz * a + fz * b;
+      // a tyre bridges what is shorter than its footprint
+      const t = (ph.surface(X - fx * 0.13, Z - fz * 0.13) + ph.surface(X, Z) * 2 + ph.surface(X + fx * 0.13, Z + fz * 0.13)) / 4;
+      w.gy = w.gy === undefined || !this._sus ? t : lerp(w.gy, t, 1 - Math.exp(-45 * dt));
+      mean += w.gy / this.wheels.length;
+    }
+    if (!this.wheels.length) mean = ph.groundHeight(x, z);
+    const s = this._sus ??= { y: mean, vy: 0, p: 0, vp: 0, r: 0, vr: 0 };
+    let P = 0, R = 0, L = 0, T = 0;
+    for (const w of this.wheels) { const { x: a, z: b } = w.basePos; P -= (w.gy - mean) * b; L += b * b; R += (w.gy - mean) * a; T += a * a; }
+    P = L ? P / L : 0; R = T ? R / T : 0;
+    P += clamp(P * 0.7, -0.012, 0.012); R += clamp(R * 0.7, -0.012, 0.012);   // a little more than life, but the body never leaves the wheels on a kerb
+    const was = s.vy;
+    for (let i = 0; i < n; i++) {          // 1.5 Hz ride, 1.8 Hz pitch and roll, a fifth of critical damping: an old Camry on tired shocks
+      s.vy += ((mean - s.y) * 89 - s.vy * 4.2) * h; s.y += s.vy * h;
+      s.vp += ((P - s.p) * 128 - s.vp * 4.8) * h; s.p += s.vp * h;
+      s.vr += ((R - s.r) * 128 - s.vr * 4.8) * h; s.r += s.vr * h;
+    }
+    const off = clamp(s.y - mean, -0.075, 0.09); if (off !== s.y - mean) { s.y = mean + off; s.vy *= 0.4; }   // bump stops
+    // how hard it knocks, for the camera and the tyres
+    this.jolt = Math.max((this.jolt || 0) * Math.exp(-9 * dt), Math.abs(s.vy - was) / Math.max(dt, 0.004) * 0.035 + (Math.abs(s.vp) + Math.abs(s.vr)) * 0.10);
+    if (this.active && this.jolt > 0.025 && this.speed > 1.5) this.onJolt?.(this.jolt);
+    return mean;
+  }
+
+  // Contact at `o` metres ahead of the centre, pushed out by (dx, dz). Returns the closing speed.
+  _contact(o, dx, dz, bounce) {
+    const l = Math.hypot(dx, dz);
+    if (l < 1e-5) return 0;
+    const K2 = 2.1;   // yaw inertia / mass
+    const nx = dx / l, nz = dz / l;
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    const rn = rx * nx + rz * nz, arm = rn * o;
+    const eff = 1 + (arm * arm) / K2;
+    this.root.position.x += dx;
+    this.root.position.z += dz;
+    this.yaw += clamp((l * arm) / (K2 + o * o), -0.03, 0.03);
+    const pvx = this.vx + this.angVel * o * rx, pvz = this.vz + this.angVel * o * rz;
+    const vn = pvx * nx + pvz * nz;
+    if (vn >= 0) return 0;
+    const J = (-(1.12 + bounce) * vn) / eff;
+    const vt = -pvx * nz + pvz * nx;
+    const Jt = clamp(-vt, -0.3 * J, 0.3 * J);
+    this.vx += J * nx - Jt * nz;
+    this.vz += J * nz + Jt * nx;
+    this.angVel = clamp(this.angVel + (J * arm) / K2, -3.5, 3.5);
+    return -vn;
   }
 
   update(dt, keys) {
@@ -264,20 +320,30 @@ export class PlayerCar {
       brake = CAR_CFG.fBrake * 0.4;
     }
     this.engineForce = drive;
-    if (hand) brake = Math.max(brake, CAR_CFG.fBrake * 0.65);
+    // handbrake with the throttle on: rear slides, the car keeps moving (a drift, not a dead stop)
+    if (hand) brake = Math.max(brake, CAR_CFG.fBrake * (thr > 0 ? 0.22 : 0.65));
 
     const muBase = lerp(CAR_CFG.muDry, CAR_CFG.muWet, this.wet);
     const mu = lerp(muBase, 0.34, this.snow); // real slippery snow grip!
     const maxF = mu * CAR_CFG.mass * 9.81;
 
     let fLong = drive - Math.sign(vFwd) * Math.min(Math.abs(vFwd) * 2600, brake);
-    fLong -= CAR_CFG.crr * CAR_CFG.mass * 9.81 * Math.sign(vFwd);
+    fLong -= (CAR_CFG.crr + Math.min(0.05, (this.jolt || 0) * 0.4)) * CAR_CFG.mass * 9.81 * Math.sign(vFwd);   // ruts and mud eat speed
     fLong -= vFwd * Math.abs(vFwd) * CAR_CFG.cda;
+    // uphill / downhill; at a standstill without the pedals the car is held
+    if (this.active && (drive || spd > 0.4)) fLong -= CAR_CFG.mass * 9.81 * grade(this.root.position.x, this.root.position.z, fx, fz);
+    // off the road (lawn, plaza, pavement): soft ground drags
+    if (this.offroad) fLong -= clamp(vFwd, -1, 1) * 900 + vFwd * 110;
     fLong = clamp(fLong, -maxF, maxF);
 
     // Bicycle model turning + lateral slip damping (handbrake loosens rear!)
     const wheelbase = CAR_CFG.wheelbase;
-    const targetAngVel = (vFwd / wheelbase) * Math.tan(this.steer) * (hand ? 1.45 : 1.0);
+    let targetAngVel = (vFwd / wheelbase) * Math.tan(this.steer) * (hand ? 1.45 : 1.0);
+    // the tyres hold about mu * g sideways: past that the car runs wide and scrubs speed off
+    const wMax = (mu * 9.81 * (hand ? 1.7 : 1.12)) / Math.max(Math.abs(vFwd), 2.0);
+    const over = clamp(Math.abs(targetAngVel) / wMax - 1, 0, 1.5);
+    targetAngVel = clamp(targetAngVel, -wMax, wMax);
+    if (over > 0) fLong -= Math.sign(vFwd) * over * CAR_CFG.mass * 2.4;
     this.angVel = lerp(this.angVel, targetAngVel, 1 - Math.exp(-(hand ? 6.5 : 9.0) * dt));
     this.yaw += this.angVel * dt;
 
@@ -291,42 +357,28 @@ export class PlayerCar {
     this.vx = nfx * newVFwd + nrx * newVLat;
     this.vz = nfz * newVFwd + nrz * newVLat;
 
-    // Step position + collision response with impact impulse reporting
-    const nx = this.root.position.x + this.vx * dt;
-    const nz = this.root.position.z + this.vz * dt;
-    let col = this.physics.resolveCircle(nx, nz, 1.08);
+    // Step + contacts. Three circles along the body (nose, middle, tail) instead of one in the centre;
+    // every contact is an impulse at that point, so a corner hit turns the car and a graze only rubs.
+    const pos = this.root.position;
+    pos.x += this.vx * dt;
+    pos.z += this.vz * dt;
     let impactAmt = 0;
-    if (col.hit) {
-      const vn = this.vx * col.nx + this.vz * col.nz;
-      if (vn < 0) {
-        impactAmt = -vn;
-        this.vx -= (1.18 * vn) * col.nx;
-        this.vz -= (1.18 * vn) * col.nz;
-        this.vx *= 0.78;
-        this.vz *= 0.78;
-      }
-    }
-    if (this.life) {
-      const dcol = this.life.resolveDynamic(col.x, col.z, 1.08, this.vx, this.vz, true);
-      if (dcol.hit) {
-        col.x = dcol.x; col.z = dcol.z;
-        const vn = this.vx * dcol.nx + this.vz * dcol.nz;
-        if (vn < 0) {
-          this.vx -= (1.22 * vn) * dcol.nx;
-          this.vz -= (1.22 * vn) * dcol.nz;
-        }
-        this.vx *= 0.72;
-        this.vz *= 0.72;
-        impactAmt = Math.max(impactAmt, dcol.impact);
+    for (const o of [1.5, -1.5, 0]) {
+      const px = pos.x + Math.sin(this.yaw) * o, pz = pos.z + Math.cos(this.yaw) * o;
+      const col = this.physics.resolveCircle(px, pz, 0.92);
+      if (col.hit) impactAmt = Math.max(impactAmt, this._contact(o, col.x - px, col.z - pz, 0));
+      if (this.life) {
+        const qx = pos.x + Math.sin(this.yaw) * o, qz = pos.z + Math.cos(this.yaw) * o;
+        const d = this.life.resolveDynamic(qx, qz, 0.92, this.vx, this.vz, true);
+        if (d.hit) { this._contact(o, d.x - qx, d.z - qz, 0.1); impactAmt = Math.max(impactAmt, d.impact); }
       }
     }
     if (impactAmt > 2.2) {
       this._onImpact.forEach((fn) => fn(impactAmt));
     }
-    this.root.position.x = col.x;
-    this.root.position.z = col.z;
-    const gy = this.physics.groundHeight(col.x, col.z);
-    this.root.position.y = lerp(this.root.position.y, gy, 1 - Math.exp(-16 * dt));
+    const gy = this._suspension(dt, pos.x, pos.z, nfx, nfz, nrx, nrz);
+    this.offroad = this.physics.groundHeight(pos.x, pos.z) > 0.05;   // the block itself, not a ridge of mud on the driveway
+    pos.y = lerp(pos.y, gy, 1 - Math.exp(-16 * dt));
     this.root.rotation.y = this.yaw;
 
     this.speed = Math.hypot(this.vx, this.vz);
@@ -345,8 +397,9 @@ export class PlayerCar {
     const aLat = newVFwd * this.angVel;
     this._pitch = lerp(this._pitch, clamp(-aLong * 0.008, -0.055, 0.055), 1 - Math.exp(-7 * dt));
     this._roll = lerp(this._roll, clamp(aLat * 0.008, -0.075, 0.075), 1 - Math.exp(-7 * dt));
-    this.bodyTilt.rotation.x = this._pitch;
-    this.bodyTilt.rotation.z = this._roll;
+    this.bodyTilt.rotation.x = this._pitch + this._sus.p;
+    this.bodyTilt.rotation.z = this._roll + this._sus.r;
+    this.bodyTilt.position.y = this._sus.y - this.root.position.y;
 
     // Wheel spin & steer
     for (let i = 0; i < this.wheels.length; i++) {
@@ -355,6 +408,7 @@ export class PlayerCar {
       w.pivot.rotation.order = 'YXZ';
       w.pivot.rotation.y = w.front ? this.steer : 0;
       w.pivot.rotation.x = this._spin[i];
+      w.pivot.position.y = w.basePos.y + clamp(w.gy - this.root.position.y, -0.16, 0.16);
     }
 
     // Rear-wheel snow/rain tire spray + cold tailpipe exhaust vapor
