@@ -229,12 +229,17 @@ export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
     return [];
   }
   const lib = [];
+  // every file is asked for at once: one after another they take a round trip each
+  const early = new Map(), first = (url) => { const p = loader.loadAsync(url); p.catch(() => {}); early.set(url, p); };
+  const take = (url) => { const p = early.get(url); early.delete(url); return p || loader.loadAsync(url); };
+  for (const m of metas) first(READY_CAR_OVERRIDES[m.name] || m.lods?.[2] || m.lods?.[1] || m.lods?.[0]);
+  for (const e of EXTRA_BISHKEK_FLEET) if (!e.isExotic) first(e.trafficUrl);
   for (const meta of metas) {
     try {
       const lodUrls = meta.lods || [];
       const isBus = meta.kind === 'bus' || meta.kind === 'van';
       const trafficUrl = READY_CAR_OVERRIDES[meta.name] || lodUrls[2] || lodUrls[1] || lodUrls[0];
-      const midGltf = await loader.loadAsync(trafficUrl);
+      const midGltf = await take(trafficUrl);
       const midScene = midGltf.scene;
       // Preserve single-atlas baked PBR textures on ready vehicles with realistic automotive clearcoat-like response
       midScene.traverse((obj) => {
@@ -265,7 +270,7 @@ export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
       continue;
     }
     try {
-      const gltf = await loader.loadAsync(extra.trafficUrl);
+      const gltf = await take(extra.trafficUrl);
       gltf.scene.traverse((obj) => {
         if (!obj.isMesh || !obj.material) return;
         obj.castShadow = true;

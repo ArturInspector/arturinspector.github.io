@@ -296,21 +296,28 @@ export class LookSystem {
 
   async loadSkies() {
     // Load lightweight 2K HDR skies first (4-5 MB vs 20 MB EXR); falls back to EXR if missing.
-    const [dayTex, eveTex] = await Promise.all([
-      loadEnvTex(
-        '/assets/hdri/kloppenheim_06_puresky_2k.exr',
-        '/assets/hdri/kloofendal_48d_partly_cloudy_puresky_2k.hdr',
-      ),
-      loadEnvTex(
+    const dayTex = await loadEnvTex(
+      '/assets/hdri/kloppenheim_06_puresky_2k.exr',
+      '/assets/hdri/kloofendal_48d_partly_cloudy_puresky_2k.hdr',
+    );
+    this.skyDay = dayTex;
+    this.envDay = this.pmrem.fromEquirectangular(dayTex).texture;
+    this.apply(this.evening);
+  }
+
+  // The evening sky is downloaded with the first evening, not at the start
+  loadEvening() {
+    this._eveningSky ??= (async () => {
+      const tex = await loadEnvTex(
         '/assets/hdri/evening_road_01_puresky_2k.exr',
         '/assets/hdri/qwantani_dusk_2_puresky_2k.hdr',
-      ),
-    ]);
-    this.skyDay = dayTex;
-    this.skyEvening = eveTex;
-    this.envDay = this.pmrem.fromEquirectangular(dayTex).texture;
-    this.envEvening = this.pmrem.fromEquirectangular(eveTex).texture;
-    this.apply(this.evening);
+      );
+      this.skyEvening = tex;
+      this.envEvening = this.pmrem.fromEquirectangular(tex).texture;
+      await this.eveningHdri?.();   // fx.js
+      if (this.evening) this.apply(true);
+    })().catch((e) => { console.warn('Evening sky not loaded', e); this._eveningSky = null; });
+    return this._eveningSky;
   }
 
   _buildParticles() {
@@ -588,9 +595,10 @@ export class LookSystem {
     this.bloomPass.threshold = cfg.bloomThreshold;
     this.bloomPass.radius = cfg.bloomRadius;
     this.lutPass.lut = evening ? this.lutEvening : this.lutDay;
-    this.scene.background = evening ? this.skyEvening : this.skyDay;
+    if (evening && !this.skyEvening) this.loadEvening();
+    this.scene.background = (evening && this.skyEvening) || this.skyDay;
     this.scene.backgroundIntensity = (evening ? 0.18 : (rainDim < 1 ? 0.80 : 1.0)) * (1.0 - this.smog * 0.28);
-    this.scene.environment = evening ? this.envEvening : this.envDay;
+    this.scene.environment = (evening && this.envEvening) || this.envDay;
     this.scene.environmentIntensity = cfg.envIntensity * (1.0 - this.smog * 0.18);
     if (frost && this.skyDay) {
       if (!this.skyFrost) { this.skyFrost = winterSky(this._sunVec); this.envFrost = this.pmrem.fromEquirectangular(winterSky(this._sunVec, 0.62)).texture; }

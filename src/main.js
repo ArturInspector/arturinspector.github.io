@@ -69,6 +69,9 @@ function progress(p, msg) {
 }
 
 async function boot() {
+  // the hosted build has smaller copies of the heavy textures and models for phones (tools/slim_build.py)
+  const small = LITE && window.__PHONE__ ? new Set(window.__PHONE__) : null;
+  if (small) THREE.DefaultLoadingManager.setURLModifier((u) => { const [p, q] = u.split('?'); return small.has(p) ? p.replace(/\.(\w+)$/, '.m.$1') + (q ? `?${q}` : '') : u; });
   patchHeightFog();   // ?fx=1: before any material compiles
   if (!LITE && params.get('uptown') !== '0') patchTerrain();   // hills (src/terrain.js)
   const canvas = document.getElementById('gl');
@@ -202,6 +205,7 @@ async function boot() {
   const applyEvening = async (on) => {
     eveningWanted = on;
     if (on && !eveningReady) {
+      await look.loadEvening();
       const lights = [...builder.lampPool, ...car.headSpots], was = lights.map((l) => l.visible);
       const bg = scene.environment;
       for (const l of lights) l.visible = true;
@@ -355,6 +359,8 @@ async function boot() {
   free = new FreeRide({ sights: SIGHTS, nav, physics, guide, story, dialogue, player, delivery, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
   const startGame = async (freeDrive, onBike = false) => {
     welcomeEl.classList.add('hidden');
+    loadEl.classList.add('gone');   // and melts into the city
+    setTimeout(() => loadEl.classList.add('hidden'), 1000);
     player.unlockCamera();
     hud.show();
     story.setup(nav, delivery, dialogue, player, FRESH_SAVE, freeDrive);
@@ -662,7 +668,8 @@ async function boot() {
     await compileAll();
   }
   progress(1.0, 'Готово!');
-  loadEl.classList.add('hidden');
+  if (CAM || AUTO_START) loadEl.classList.add('hidden');
+  else loadEl.classList.add('ready');   // the picture stays behind the start button
   if (CAM) {
     // Deterministic frame: seeded traffic/peds warmed up with fixed steps, frozen clock, camera locked, then ready=true.
     const spx = sp.x, spz = sp.z;
@@ -683,7 +690,7 @@ async function boot() {
     }
     const cp = (params.get('campos') || '').split(',').map(Number);
     const cs = cp.length === 6 && cp.every(Number.isFinite) ? [cp.slice(0, 3), cp.slice(3)] : (CAM_SHOTS[CAM] || CAM_SHOTS.a);
-    if (CAM === 'f') applyEvening(true);
+    if (CAM === 'f') await applyEvening(true);
     if (uptown?.inRect(cs[0][0], cs[0][2])) player.getFocusPosition = () => new THREE.Vector3(cs[0][0], 0, cs[0][2]);   // traffic rings the shot
     const noKeys = new Set();
     for (let i = 0; i < 600; i++) {

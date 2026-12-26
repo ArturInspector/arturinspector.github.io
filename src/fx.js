@@ -86,11 +86,9 @@ export async function installHdri(look) {
   const loader = new HDRLoader();
   const load = (url) => new Promise((res, rej) => loader.load(url, res, undefined, rej));
   try {
-    const [day, eve] = await Promise.all([load(HDRI.day), HDRI.evening ? load(HDRI.evening) : null]);
-    const pairs = [[day, look.skyDay, LOOK_CFG.day, 'Day']];
-    if (eve) pairs.push([eve, look.skyEvening, LOOK_CFG.evening, 'Evening']);
     const yaw = { Day: 0, Evening: 0 };
-    for (const [tex, ref, cfg, key] of pairs) {
+    const install = async (url, cfg, key) => {
+      const tex = await load(url), ref = look[`sky${key}`];
       tex.mapping = THREE.EquirectangularReflectionMapping;
       const st = luminanceStats(tex);
       // match the clamped mean radiance of the sky look.js was tuned with, so exposure / LUT stay valid
@@ -101,7 +99,9 @@ export async function installHdri(look) {
       look[`env${key}`]?.dispose?.();
       look[`env${key}`] = env;
       tex.dispose();
-    }
+    };
+    await install(HDRI.day, LOOK_CFG.day, 'Day');
+    if (HDRI.evening) look.eveningHdri = () => install(HDRI.evening, LOOK_CFG.evening, 'Evening').catch((e) => console.warn('Evening HDRI not loaded, keeping the sky env', e));
     const origApply = look.apply.bind(look);
     look.apply = (evening) => {
       origApply(evening);

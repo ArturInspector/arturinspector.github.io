@@ -99,9 +99,10 @@ export class StreetLife {
 
     // Load verified 1-primitive ready Bishkek vehicle prototypes (NO primitive grey marshrutka box!)
     const protos = new Map();
-    for (const entry of this.carLib) {
+    const files = this.carLib.map((e) => { const p = loader.loadAsync(e.trafficUrl); p.catch(() => {}); return p; });
+    for (const [i, entry] of this.carLib.entries()) {
       try {
-        const gltf = await loader.loadAsync(entry.trafficUrl);
+        const gltf = await files[i];
         protos.set(entry.name, { entry, scene: gltf.scene });
       } catch (e) {
         console.warn('Traffic proto load failed', entry.name, e);

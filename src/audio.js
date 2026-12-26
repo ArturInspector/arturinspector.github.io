@@ -85,7 +85,7 @@ export class AudioSystem {
       ];
       await Promise.all([
         ...preload.map((n) => this._load(n)),
-        ...['amb_rain_city', 'amb_city_euro', 'amb_wind_birds', 'amb_night_crickets', 'amb_fountain', 'flag_flap', 'eng_scooter', 'eng_sport_low', 'eng_sport_high', 'car_start', 'car_shift', 'car_trunk_close'].map((n) => this._loadExtra(`${n}.ogg`)),
+        ...['amb_city_euro', 'amb_wind_birds', 'amb_fountain', 'flag_flap', 'eng_scooter', 'eng_sport_low', 'eng_sport_high', 'car_start', 'car_shift', 'car_trunk_close'].map((n) => this._loadExtra(`${n}.ogg`)),
         this._loadExtra('horn_alt.mp3'),
       ]);
 
@@ -94,8 +94,6 @@ export class AudioSystem {
       this.ambTraffic = this._startLoop('amb_traffic', -30);
       this.ambPark = this._startLoop('amb_park', -40);
       this.ambBirds = this._startLoop('amb_wind_birds', -44);
-      this.ambRain = this._startLoop('amb_rain_city', -60);
-      this.ambNight = this._startLoop('amb_night_crickets', -60);
       this.engIdle = this._startLoop('eng_idle', -20);
       this.engDrive = this._startLoop('eng_drive', -60);
       this.engScooter = this._startLoop('eng_scooter', -60);
@@ -320,6 +318,12 @@ export class AudioSystem {
       this._glide(this.ambTraffic, lerp(-34, -14, nearRoad) - (this.evening ? 8 : 0));
       this._glide(this.ambPark, this.evening ? -60 : lerp(-40, -15, park));
       this._glide(this.ambBirds, this.evening || this.rain > 0.2 ? -60 : lerp(-44, -18, park));
+      // rain and crickets are downloaded when they are first heard
+      for (const [key, file, on] of [['ambRain', 'amb_rain_city', this.rain > 0.2], ['ambNight', 'amb_night_crickets', this.evening && this.rain < 0.2]]) {
+        if (!on || this[key] !== undefined) continue;
+        this[key] = null;
+        this._loadExtra(`${file}.ogg`).then(() => { this[key] = this._startLoop(file, -60); });
+      }
       this._glide(this.ambRain, this.rain > 0.2 ? -13 : -60);
       this._glide(this.ambNight, this.evening && this.rain < 0.2 ? -20 : -60);
       this._glide(this.ambCityEuro, -18 - park * 4 - (this.evening ? 4 : 0));
