@@ -43,7 +43,7 @@ function ringDist(x, z, ring) {
   return d;
 }
 
-export async function prepareShops(d) {
+export async function prepareShops(d, brands) {
   const P = await loadPlan(), skip = new Set(P.skip_buildings);
   d.buildings = d.buildings.filter((b) => !skip.has(Number(b.id)));
   const free = (x, z) => !P.shops.some((s) => Math.abs(s.clear[0][0] - x) < 60 && Math.abs(s.clear[0][1] - z) < 60 && inRing(x, z, s.clear));
@@ -60,8 +60,13 @@ export async function prepareShops(d) {
     }
   }
   const walls = P.shops.filter((s) => s.wall);
+  const bare = (x, z) => free(x, z) && !walls.some((s) => Math.abs(s.x - x) < 90 && Math.abs(s.z - z) < 90 && ringDist(x, z, s.wall) < 0.8);
   for (const t of Object.values(d.tiles)) {
-    t.signs = t.signs.filter(([x, z]) => free(x, z) && !walls.some((s) => Math.abs(s.x - x) < 90 && Math.abs(s.z - z) < 90 && ringDist(x, z, s.wall) < 0.8));
+    t.signs = t.signs.filter(([x, z]) => bare(x, z));
+  }
+  if (brands) {
+    for (const s of brands.signs) s.off = !bare(s[1], s[2]);          // stays in the list: projecting signs point at it by index
+    for (const k of ['boards', 'fuel', 'posters']) brands[k] = brands[k].filter((b) => free(b[1], b[2]));
   }
 }
 
@@ -103,16 +108,16 @@ function addWalks(physics, shops) {
     }
   }
   const flat = physics.groundHeight.bind(physics);
-  physics.groundHeight = (x, z) => {
-    let y = flat(x, z);
+  physics.groundHeight = (x, z, y) => {
+    let h = flat(x, z, y);
     const a = grid.get(key(x, z));
     if (a) {
       for (const w of a) {
         const dx = x - w.x, dz = z - w.z, lx = dx * w.c - dz * w.s, lz = dx * w.s + dz * w.c;
-        if (Math.abs(lx) <= w.hx && Math.abs(lz) <= w.hz) y = Math.max(y, SIDEWALK_Y + w.h0 + (w.h1 - w.h0) * (lz + w.hz) / (2 * w.hz));
+        if (Math.abs(lx) <= w.hx && Math.abs(lz) <= w.hz) h = Math.max(h, SIDEWALK_Y + w.h0 + (w.h1 - w.h0) * (lz + w.hz) / (2 * w.hz));
       }
     }
-    return y;
+    return h;
   };
 }
 

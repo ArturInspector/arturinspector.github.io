@@ -709,11 +709,12 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       const out = [];
       for (const pl of lines) {
         let run = [];
+        const push = () => { if (run.length > 1) { run.low = pl.low; out.push(run); } };
         for (let i = 0; i < pl.length; i++) {
           if (near(pl[i]) || (i + 1 < pl.length && near(pl[i + 1])) || (i > 0 && near(pl[i - 1]))) run.push(pl[i]);
-          else { if (run.length > 1) out.push(run); run = []; }
+          else { push(); run = []; }
         }
-        if (run.length > 1) out.push(run);
+        push();
       }
       return out;
     };
@@ -750,7 +751,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     p.r = (sg > 0 ? e.wPos : e.wNeg) * p.lane;
     p.bx = e.a.x + (e.b.x - e.a.x) * t + e.nx * sg * p.r;
     p.bz = e.a.z + (e.b.z - e.a.z) * t + e.nz * sg * p.r;
-    p.x = p.bx; p.z = p.bz;
+    p.x = p.bx; p.z = p.bz; p.y = e.low ? this.physics.under.bottom(p.x, p.z) : inApron(p.x, p.z) ? 0.006 : SIDEWALK_Y;
     p.yaw = Math.atan2(e.ux * sg, e.uz * sg);
   }
 
@@ -758,10 +759,11 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
   _place(p, bx, bz) {
     let x = bx + p.sepX + p.dodgeX, z = bz + p.sepZ + p.dodgeZ;
     if (p.d < 130) {
-      const w = this._resolveWall(x, z, 0.4); x = w.x; z = w.z;
-      const c = this._resolveCars(x, z, 0.42); x = c.x; z = c.z;
+      const w = this._resolveWall(x, z, 0.4, p.y); x = w.x; z = w.z;
+      const c = this._resolveCars(x, z, 0.42, p.y); x = c.x; z = c.z;
     }
     p.x = x; p.z = z;
+    p.y = p.e?.low ? this.physics.under.bottom(x, z) : inApron(x, z) ? 0.006 : SIDEWALK_Y;
   }
 
   // health check: walkers within 130 m standing in a wall or a car (should be 0)
@@ -770,8 +772,8 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     for (const p of this.peds) {
       if (p.d > 130 || p.mode === 'sit') continue;
       n++;
-      if (this._resolveWall(p.x, p.z, 0.15).hit) inWall++;
-      if (this._resolveCars(p.x, p.z, 0.05).hit) inCar++;
+      if (this._resolveWall(p.x, p.z, 0.15, p.y).hit) inWall++;
+      if (this._resolveCars(p.x, p.z, 0.05, p.y).hit) inCar++;
       if (p.waitT > 0) waiting++;
     }
     return { n, inWall, inCar, waiting };
@@ -779,12 +781,12 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
 
   _cars() { return this.life && this.life.cars ? this.life.cars : null; }
 
-  _resolveCars(x, z, r) {
+  _resolveCars(x, z, r, y = 0) {
     const cars = this._cars();
     if (!cars) return { x, z, hit: false };
     let hit = false;
     for (const c of cars) {
-      if (c.lane < 0 || !c.node || !c.node.visible) continue;
+      if (c.lane < 0 || !c.node || !c.node.visible || Math.abs(c.y - y) > 3.3) continue;
       const dx = x - c.node.position.x, dz = z - c.node.position.z;
       const hl = c.len * 0.5 + r, hw = c.width * 0.5 + r;
       if (dx * dx + dz * dz > (hl + 0.5) * (hl + 0.5)) continue;
@@ -805,7 +807,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     if (!cars) return true;
     const ax = e.a.x, az = e.a.z, dx = e.b.x - ax, dz = e.b.z - az, L2 = e.len * e.len;
     for (const c of cars) {
-      if (c.lane < 0 || !c.node || !c.node.visible) continue;
+      if (c.lane < 0 || !c.node || !c.node.visible || c.y < -3.3) continue;
       const cx = c.node.position.x, cz = c.node.position.z;
       let t = ((cx - ax) * dx + (cz - az) * dz) / L2;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -824,7 +826,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     if (!cars) return false;
     const e = p.e, sg = p.fwd ? 1 : -1;
     for (const c of cars) {
-      if (c.lane < 0 || !c.node || !c.node.visible) continue;
+      if (c.lane < 0 || !c.node || !c.node.visible || Math.abs(c.y - p.y) > 3.3) continue;
       const dx = c.node.position.x - p.x, dz = c.node.position.z - p.z;
       const reach = c.len * 0.5 + 1.8;
       if (dx * dx + dz * dz > reach * reach) continue;
@@ -871,7 +873,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     const pool = low.length ? low : this.models;
     const m = pool[this.rng.int(0, pool.length - 1)];
     const p = {
-      m, mode: 'walk', path: null, e: null, fwd: true, r: 0, lane: 0.5, bx: 0, bz: 0, waitT: 0, i: 0, t: 0, dir: 1, speed: 1.2, side: 0,
+      m, mode: 'walk', path: null, e: null, fwd: true, r: 0, lane: 0.5, bx: 0, bz: 0, y: SIDEWALK_Y, waitT: 0, i: 0, t: 0, dir: 1, speed: 1.2, side: 0,
       x: 0, z: 0, yaw: 0, phase: this.rng.next(), pauseT: 0, idleT: 0,
       top: new THREE.Color(), bot: new THREE.Color(), hat: new THREE.Vector4(), puff: 0,
       h: 1.7, near: null, dodgeX: 0, dodgeZ: 0, dodgeT: 0, sepX: 0, sepZ: 0, follow: null, bench: null, vis: false, d: 0, walkW: 1,
@@ -907,8 +909,8 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     this._height(p);
   }
 
-  _resolveWall(x, z, r = WALL_R) {
-    return this.physics ? this.physics.resolveCircle(x, z, r) : { x, z, hit: false };
+  _resolveWall(x, z, r = WALL_R, y = 0) {
+    return this.physics ? this.physics.resolveCircle(x, z, r, y) : { x, z, hit: false };
   }
 
   _tooClose(x, z, minD, skipPed = null) {
@@ -1151,7 +1153,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
         near++;
         const s = p.near;
         s.holder.visible = true;
-        s.holder.position.set(x, inApron(x, z) ? 0 : SIDEWALK_Y, z);
+        s.holder.position.set(x, p.y, z);
         s.holder.rotation.y = p.yaw;
         s.holder.scale.setScalar(sc);
         s.u.uTop.value.copy(p.top); s.u.uBot.value.copy(p.bot); s.u.uHat.value.copy(p.hat); s.u.uPuff.value = p.puff;
@@ -1168,7 +1170,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
         const m = p.m;
         const k = m._n++;
         this._q.setFromAxisAngle(this._up, p.yaw);
-        this._m.compose(this._p.set(x, inApron(x, z) ? 0 : SIDEWALK_Y, z), this._q, this._s.set(sc, sc, sc));
+        this._m.compose(this._p.set(x, p.y, z), this._q, this._s.set(sc, sc, sc));
         m.inst.setMatrixAt(k, this._m);
         let fa, fb, bl;
         if (p.mode === 'sit') { fa = fb = WALK_F + IDLE_F; bl = 0; }
@@ -1181,7 +1183,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       }
       const r = p.mode === 'sit' ? 0.9 : 0.75;
       this._q.identity();
-      this._m.compose(this._p.set(x, (inApron(x, z) ? 0.006 : SIDEWALK_Y) + 0.012, z), this._q, this._s.set(r, 1, r));
+      this._m.compose(this._p.set(x, p.y + 0.012, z), this._q, this._s.set(r, 1, r));
       this.blob.setMatrixAt(blobs++, this._m);
     }
     for (const m of this.models) {
@@ -1286,11 +1288,11 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
   }
 
   // vehicle near people: they jump aside; returns the result of life.resolveDynamic, updated with a hit
-  react(res, x, z, r, vx, vz) {
+  react(res, x, z, r, vx, vz, y = 0) {
     const spd = Math.hypot(vx, vz);
     if (spd < 2.2) return res;
     for (const p of this.peds) {
-      if (p.d > 60) continue;
+      if (p.d > 60 || Math.abs(p.y - y) > 2) continue;
       const dx = p.x - x, dz = p.z - z;
       const d2 = dx * dx + dz * dz;
       if (d2 > 3.4 * 3.4 || d2 < 0.01) continue;

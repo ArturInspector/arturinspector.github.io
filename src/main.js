@@ -121,7 +121,7 @@ async function boot() {
   const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy() || 8);
   const builder = new CityBuilder(scene, physics, shared, carLib, maxAniso, renderer);
   const uptown = await uptownReady;
-  if (uptown && FX_CFG.yard) await prepareShops(uptown.d);
+  if (uptown && FX_CFG.yard) await prepareShops(uptown.d, uptown.brands);
   data.uptown = Boolean(uptown);
   uptown?.mergeBuildings(data);
   if (uptown && params.get('at')) uptown.spawnAt(data, params.get('at'));
@@ -163,12 +163,14 @@ async function boot() {
   const OLD_PEDS = params.get('oldpeds') === '1';
   await life.setup(OLD_PEDS ? data : { ...data, ped_paths: [] }, player, car);
   const crowd = new Crowd(scene, camera, shared, physics);
+  life.crowd = crowd; life.physics = physics;
+  life.onHorn = (c, long) => audio?.play3d(long ? 'horn_long' : 'horn_short', c.node.position.x, c.node.position.z, -2, 0.88 + (c.vmax % 1) * 0.24);
   crowd.life = life;   // walkers wait for and step round the traffic
   if (!OLD_PEDS) await crowd.setup(data, 'summer');
   const lifeResolve = life.resolveDynamic.bind(life);
-  life.resolveDynamic = (x, z, r, vx = 0, vz = 0, isVehicle = false) => {
-    const res = lifeResolve(x, z, r, vx, vz, isVehicle);
-    return isVehicle ? crowd.react(res, x, z, r, vx, vz) : res;
+  life.resolveDynamic = (x, z, r, vx = 0, vz = 0, isVehicle = false, y = 0) => {
+    const res = lifeResolve(x, z, r, vx, vz, isVehicle, y);
+    return isVehicle ? crowd.react(res, x, z, r, vx, vz, y) : res;
   };
 
   const nav = new NavSystem();
@@ -382,9 +384,9 @@ async function boot() {
   // Перенестись к месту: на дорогу рядом, лицом к нему
   const goTo = ({ x, z, look: at }) => {
     const d = nav.closestDriveNode(x, z), rx = -Math.cos(d.yaw), rz = Math.sin(d.yaw);
-    const put = (v, px, pz) => { v.yaw = d.yaw; v.speed = 0; v.vx = v.vz = v.angVel = 0; v.steer = 0; v.position.set(px, physics.groundHeight(px, pz), pz); };
+    const put = (v, px, pz) => { v.yaw = d.yaw; v.speed = 0; v.vx = v.vz = v.angVel = 0; v.steer = 0; v.position.set(px, physics.groundHeight(px, pz, d.y), pz); };
     if (!player.driving && !player.biking) player.enterBike();
-    if (player.driving) { car.teleport(d.x, d.z, d.yaw); put(bike, d.x + rx * 3, d.z + rz * 3); }
+    if (player.driving) { car.teleport(d.x, d.z, d.yaw, d.y); put(bike, d.x + rx * 3, d.z + rz * 3); }
     else { put(bike, d.x + rx * 1.5, d.z + rz * 1.5); car.teleport(d.x - Math.sin(d.yaw) * 9, d.z - Math.cos(d.yaw) * 9, d.yaw); }
     player.camYaw = Math.atan2(at[0] - d.x, at[1] - d.z) + Math.PI; player._pivInit = false;
     stuckT = 0;
@@ -424,9 +426,9 @@ async function boot() {
   const recover = () => {
     const v = player.driving ? car : player.biking ? bike : null;
     if (!v) return;
-    const d = nav.closestDriveNode(v.position.x, v.position.z);
+    const d = nav.closestDriveNode(v.position.x, v.position.z, v.position.y);
     v.yaw = d.yaw; v.speed = 0; v.vx = v.vz = v.angVel = 0; v.steer = 0;
-    v.position.set(d.x, physics.groundHeight(d.x, d.z), d.z);
+    v.position.set(d.x, physics.groundHeight(d.x, d.z, d.y), d.z);
     player.camYaw = d.yaw + Math.PI; player._pivInit = false;
     stuckT = 0;
   };

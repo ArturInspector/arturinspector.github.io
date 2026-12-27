@@ -3,6 +3,7 @@ import { AGROPROM_ID, buildAgroprom } from './agroprom.js';
 import { buildSquare, isSquareLamp, lanternLamp } from './square.js';
 import { NightLamps } from './nightLamps.js';
 import * as THREE from 'three';
+import { buildMountains } from './mountains.js';
 import { uptownOwner } from './uptownOwner.js';
 import { FX_CFG } from './config.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -15,10 +16,11 @@ import { MeshBuf } from './meshBuf.js';
 import {
   createGroundMaterial, createAsphaltMaterial, matte, createFacadeMaterial, createRoofMaterial,
   createCurbMaterial, createMarkingMaterial, createArykMaterial, createWaterMaterial,
-  createFoliageMaterial, createLeafDepthMaterial, createBarkMaterial, createBalconyMaterial, createMountainMaterial,
+  createFoliageMaterial, createLeafDepthMaterial, createBarkMaterial, createBalconyMaterial,
   createLedScreenMaterial, createRoadIronMaterial, createKyrgyzFlagMaterial,
 } from './shaders.js';
-import { randomPaint, getCarShadowParts } from './cars.js';
+import { randomPaint, getCarShadowParts, byShare } from './cars.js';
+import { seat } from './chassis.js';
 import { InstanceLodSet, makeImpostor, makeCarProxy } from './instanceLod.js';
 import { buildTypicalHouses } from './typicalHouses.js';
 import { loadPbrPack } from './pbr.js';
@@ -336,7 +338,7 @@ export class CityBuilder {
       loadTex(L, '/assets/chuy/tex/acg/Concrete034_Color.jpg', { srgb: true, flipY: true, repeat: true, maxAniso: A }),
       loadTex(L, FX_CFG.yard ? '/web-assets/trees/tree_leaf_atlas_fine.webp' : '/web-assets/trees/tree_leaf_atlas.webp', { srgb: true, flipY: false, repeat: false, maxAniso: A }),
       loadTex(L, '/assets/blender/game_elm_tree_jacaranda_tree_trunk_diff_1k.jpg', { srgb: true, flipY: true, repeat: true, maxAniso: A }),
-      loadTex(L, '/assets/chuy/tex/shop_signs.png', { srgb: true, flipY: false, repeat: false, maxAniso: A }),
+      loadTex(L, '/web-assets/uptown/centre_signs.webp', { srgb: true, flipY: false, repeat: false, maxAniso: A }),
       loadTex(L, '/web-assets/textures/paving/plaza_slab_color.webp', { srgb: true, flipY: true, repeat: true, maxAniso: A }),
       loadTex(L, '/web-assets/textures/paving/plaza_slab_normal.webp', { srgb: false, flipY: true, repeat: true, maxAniso: A }),
       loadPbrPack(A),
@@ -436,13 +438,14 @@ export class CityBuilder {
     this._addMeshBuf(ww, this.mats.concrete, 'WaterRims', null, false);
 
     const croad = new MeshBuf();
-    for (const m of d.ctx_road_mesh || []) croad.flatPoly(m.v, m.i, -0.03);
+    for (const m of d.ctx_road_mesh || []) croad.flatPoly(m.v, m.i, -0.012);
     this._addMeshBuf(croad, this.mats.road, 'ContextRoads', null, false);
 
     const plane = new THREE.PlaneGeometry(9000, 9000, 4, 4);
     plane.rotateX(-Math.PI * 0.5);
     const pm = new THREE.Mesh(plane, this.mats.groundCtx);
-    pm.position.set(this.blockRect[0] + this.blockRect[2] * 0.5, -0.08, this.blockRect[1] + this.blockRect[3] * 0.5);
+    pm.position.set(this.blockRect[0] + this.blockRect[2] * 0.5, -0.03, this.blockRect[1] + this.blockRect[3] * 0.5);
+    pm.material.polygonOffset = true; pm.material.polygonOffsetFactor = 2; pm.material.polygonOffsetUnits = 60;   // level with the wheels, yet never in front of a road
     pm.receiveShadow = true;
     pm.name = 'ContextGround';
     this.root.add(pm);
@@ -1477,13 +1480,10 @@ if (uSnow > 0.01) {
     if (!parked.length || !this.carLib.length) return;
 
     const nonBus = this.carLib.filter((c) => !c.isBus && !c.isExotic && c.farParts?.length);
-    const pool = nonBus.length ? nonBus : this.carLib;
+    const pool = byShare(nonBus.length ? nonBus : this.carLib);
     // Spatial chunking (380m cells) cuts draw calls while culling distant parked cars cleanly
     const CELL = 380;
     const chunks = new Map();
-    const up = new THREE.Vector3(0, 1, 0);
-    const q = new THREE.Quaternion();
-    const one = new THREE.Vector3(1, 1, 1);
 
     for (const p of parked) {
       const car = pool[this.rng.int(0, pool.length - 1)];
@@ -1496,15 +1496,13 @@ if (uSnow > 0.01) {
       const ck = `${cx},${cz}`;
       let ch = chunks.get(ck);
       if (!ch) {
-        ch = { cx: (cx + 0.5) * CELL, cz: (cz + 0.5) * CELL, groups: new Map(), shadows: [] };
+        ch = { groups: new Map() };
         chunks.set(ck, ch);
       }
       if (!ch.groups.has(car.name)) ch.groups.set(car.name, { car, xfs: [], cols: [] });
       const grp = ch.groups.get(car.name);
-      q.setFromAxisAngle(up, yaw);
-      grp.xfs.push(new THREE.Matrix4().compose(new THREE.Vector3(p[0], 0, p[1]), q, one));
+      grp.xfs.push(seat(this.physics, car, p[0], p[1], yaw));
       grp.cols.push(new THREE.Color().setRGB(paint[0], paint[1], paint[2], THREE.SRGBColorSpace));
-      ch.shadows.push(new THREE.Matrix4().compose(new THREE.Vector3(p[0], 0.03, p[1]), q, one));
       this.physics.addBox(p[0], p[1], car.width || 1.85, car.length || 4.5, yaw, car.height || 1.5);
     }
 
@@ -1522,7 +1520,7 @@ if (uSnow > 0.01) {
     for (const { car, xfs, cols } of byCar.values()) {
       const proxy = makeCarProxy(car.length || 4.6, car.width || 1.82, car.height || 1.46);
       this.lodSets.push(new InstanceLodSet(holder, `Parked_${car.name}`, xfs, [
-        { parts: [...car.farParts.map((p) => ({ geometry: p.geometry, material: p.material })), shadowPart], maxDist: 70, cell: 120 },
+        ...(car.levels || [{ parts: car.farParts, maxDist: 70 }]).map((l) => ({ ...l, parts: [...l.parts, shadowPart], cell: 120 })),
         { parts: [proxy, shadowPart], maxDist: 300, cell: 400 },
       ], { colors: cols }));
     }
@@ -2221,22 +2219,10 @@ if (uSnow > 0.01) {
 
   // --------------------------------------------------------------- mountains
   async _buildMountains() {
-    const satTex = await loadTex(this.texLoader, '/assets/textures/alatoo_satellite_2k.jpg', { srgb: true, flipY: true, repeat: false });
-    const mat = createMountainMaterial(satTex, this.shared);
     try {
-      const gltf = await this.gltfLoader.loadAsync('/assets/alatoo_satellite_dem.glb');
-      gltf.scene.name = 'AlaTooRange';
-      gltf.scene.traverse((o) => {
-        if (o.isMesh) {
-          o.material = mat;
-          o.castShadow = false;
-          o.receiveShadow = false;
-          o.frustumCulled = false;
-        }
-      });
-      this.root.add(gltf.scene);
+      this.root.add(await buildMountains((u, o) => loadTex(this.texLoader, u, o), this.shared, this.scene));
     } catch (err) {
-      console.warn('Ala-Too DEM missing', err);
+      console.warn('Ala-Too range missing', err);
     }
   }
 

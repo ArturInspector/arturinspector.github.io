@@ -500,7 +500,7 @@ export class PlayerController {
     const sz = Math.sin(this.car.yaw);
     const ex = this.car.position.x + sx * 1.85;
     const ez = this.car.position.z + sz * 1.85;
-    const gy = this.physics.surface(ex, ez);
+    const gy = this.physics.surface(ex, ez, this.root.position.y);
     this.root.position.set(ex, gy + 0.05, ez);
     if (this.avatarYaw) {
       this.avatarYaw.position.set(0, 0, 0);
@@ -535,7 +535,7 @@ export class PlayerController {
     const sz = Math.sin(this.bike.yaw);
     const ex = this.bike.position.x + sx * 1.05;
     const ez = this.bike.position.z + sz * 1.05;
-    const gy = this.physics.surface(ex, ez);
+    const gy = this.physics.surface(ex, ez, this.root.position.y);
     this.root.position.set(ex, gy + 0.04, ez);
     if (this.avatarYaw) {
       this.avatarYaw.position.set(0, 0, 0);
@@ -630,10 +630,10 @@ export class PlayerController {
 
     let nx = this.root.position.x + this.vx * dt;
     let nz = this.root.position.z + this.vz * dt;
-    const col = this.physics.resolveCircle(nx, nz, PLAYER_CFG.radius);
+    const col = this.physics.resolveCircle(nx, nz, PLAYER_CFG.radius, this.root.position.y);
     nx = col.x; nz = col.z;
 
-    const targetGround = this.physics.surface(nx, nz);
+    const targetGround = this.physics.surface(nx, nz, this.root.position.y);
     if (this.onFloor) {
       if (keys.has('Space')) {
         this.vy = PLAYER_CFG.jump;
@@ -755,7 +755,7 @@ export class PlayerController {
     }
     this.camera.position.set(
       this._pivPos.x + dirX * this._springCur + shX,
-      Math.max(this.physics.groundHeight(this._pivPos.x + dirX * this._springCur, this._pivPos.z + dirZ * this._springCur) + 0.35, this._pivPos.y + dirY * this._springCur + shY),
+      Math.max(this.physics.groundHeight(this._pivPos.x + dirX * this._springCur, this._pivPos.z + dirZ * this._springCur, this._pivPos.y + dirY * this._springCur) + 0.35, this._pivPos.y + dirY * this._springCur + shY),
       this._pivPos.z + dirZ * this._springCur,
     );
     const cam = this.camera.position;   // the relief lifts what is drawn, not the pivot: aim at where it is drawn

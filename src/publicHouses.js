@@ -1136,6 +1136,19 @@ function roadFinder(lanes) {
 }
 
 // up: Uptown (up.b = CityBuilder, up.root = holder group), list: claimed records
+// what sticks out of the wall under a brand sign (brands.js): the sign box grows to stand in front of it
+function proud(h, e, s) {
+  const dx = s[1] - e.ox, dz = s[2] - e.oz;
+  if (Math.abs(dx) > 400 || s[3] * e.nx + s[4] * e.nz < 0.95 || Math.abs(dx * e.nx + dz * e.nz) > 0.5) return;
+  const x = dx * e.X[0] + dz * e.X[1], a = x - s[5] / 2, z = x + s[5] / 2;
+  if (x < 0 || x > e.L) return;
+  let d = 0;
+  if (e.c1 >= e.c0 && h.mode !== 'glass' && (h.mall || e.shop) && z > e.c0 * e.w && a < (e.c1 + 1) * e.w) d = h.mall ? 0.45 : 0.28;
+  if (h.pil && !e.shop && e.mode !== 1 && e.mode !== 2) d = Math.max(d, h.pilOut);
+  if (h.sun && !e.shop && e.mode === 0) d = Math.max(d, 0.66);
+  s.out = Math.max(s.out || 0, d);
+}
+
 export async function buildPublicHouses(up, list) {
   const b = up.b, sh = b.shared, road = roadFinder(up.d.lanes), chunks = new Map(), houses = [];
   for (const rec of list) {
@@ -1151,6 +1164,7 @@ export async function buildPublicHouses(up, list) {
       if (!mr || !mr.rects.length || Math.max(...mr.rects.map((r) => Math.min(r[1] - r[0], r[3] - r[2]))) > 26) { mr = null; h.pitched = false; h.parapet = 0.6; }
     }
     if (mr) { h.parapet = 0; pitchedRoof(h, R, mr); } else flatRoof(h, R);
+    for (const e of h.edges) if (e.outer) for (const s of up.brands?.signs || []) proud(h, e, s);
     houses.push(h);
   }
   const L = b.texLoader || new THREE.TextureLoader();

@@ -2,12 +2,14 @@ import { grade, lifted } from './terrain.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CAR_CFG, clamp, lerp } from './config.js';
-import { createCarpaintMaterial, createCarLightMaterial } from './shaders.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { heroCar } from './fleet.js';
+import { kerb } from './chassis.js';
+import { Drive } from './drive.js';
+import { Skids } from './skids.js';
 import { getCarShadowParts } from './cars.js';
 
-// Port of ChuyCar.gd: Toyota Camry XV70 split-wheel raycast-inspired vehicle physics
-// (Pacejka-like lateral grip, FWD power curve, ABS-like brakes, handbrake drift,
-// speed-sensitive steering, body pitch/roll, headlights, wheel travel/steer/spin).
+// The player's Camry XV70: keys -> pedals, body on its springs, contacts, lights, spray. How it moves is in drive.js.
 export class PlayerCar {
   constructor(scene, physics, sharedUniforms) {
     this.scene = scene;
@@ -37,10 +39,9 @@ export class PlayerCar {
 
     this.wheels = [];     // { pivot, basePos, spin }
     this.headSpots = [];
-    this.tailMat = null;
-    this.headMat = null;
-    this._pitch = 0;
-    this._roll = 0;
+    this.drive = new Drive();
+    this.skids = new Skids(scene);
+    this._rev = false;
     this._spin = [0, 0, 0, 0];
     this._onImpact = [];
   }
@@ -50,52 +51,9 @@ export class PlayerCar {
 
   async setup(spawn) {
     const loader = new GLTFLoader();
-    const gltf = await loader.loadAsync('/assets/chuy/cars/camry70/camry70_player.glb');
-    const vis = gltf.scene;
-    // Clean pearl-silver Camry paint (capped slightly below clipping so highlights read crisp under ACES)
-    const paintMat = createCarpaintMaterial(null, [0.70, 0.72, 0.74, 0.78], false, this.shared);
-    vis.traverse((o) => {
-      if (!o.isMesh) return;
-      // 176k-tri player GLB casts shadow via 12-tri proxy below so shadow pass runs 100x faster!
-      o.castShadow = false;
-      o.receiveShadow = true;
-      if (o.material && o.material.name === 'CarPaint') {
-        o.material = paintMat;
-      } else if (o.material && ((o.material.name || '').toLowerCase().includes('glass') || o.material.transparent)) {
-        // V-7: the Camry's windows are the BLEND materials Index_0_2 / Index_0_2_SS with a pale teal
-        // baked texture; tint them like real dark automotive glass
-        const g = o.material.clone();
-        g.map = null;
-        g.color.setHex(0x10181f);
-        g.transparent = true;
-        g.opacity = 0.74;
-        g.roughness = 0.04;
-        g.metalness = 0.16;
-        g.envMapIntensity = 1.6;
-        o.material = g;
-      }
-    });
-    this.bodyTilt.add(vis);
-
-    // Authentic Kyrgyz rear license plate (01 KG 777 ALA)
-    const pCanvas = document.createElement('canvas');
-    pCanvas.width = 256; pCanvas.height = 64;
-    const pCtx = pCanvas.getContext('2d');
-    pCtx.fillStyle = '#e8e8e4'; pCtx.fillRect(0, 0, 256, 64);
-    pCtx.strokeStyle = '#181a1e'; pCtx.lineWidth = 4; pCtx.strokeRect(2, 2, 252, 60);
-    pCtx.fillStyle = '#b91c1c'; pCtx.fillRect(8, 10, 44, 24);
-    pCtx.fillStyle = '#facc15'; pCtx.beginPath(); pCtx.arc(30, 22, 6, 0, Math.PI * 2); pCtx.fill();
-    pCtx.fillStyle = '#111317'; pCtx.font = 'bold 24px monospace'; pCtx.fillText('01', 15, 56);
-    pCtx.font = 'bold 34px monospace'; pCtx.fillText('777 ALA', 64, 46);
-    const pTex = new THREE.CanvasTexture(pCanvas);
-    pTex.colorSpace = THREE.SRGBColorSpace;
-    const plate = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.48, 0.115),
-      new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.42, metalness: 0.25 }),
-    );
-    plate.position.set(0, 0.80, -2.36);
-    plate.rotation.y = Math.PI;
-    this.bodyTilt.add(plate);
+    loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
+    const hero = this.hero = await heroCar(loader, this.shared, 'camry70', new THREE.Color().setRGB(0.70, 0.72, 0.74, THREE.SRGBColorSpace), [0.3, 0.45, 7, 0]);
+    this.bodyTilt.add(hero.body);
 
     // Low-poly 12-tri shadow caster proxy for player Camry
     const shProxy = new THREE.Mesh(
@@ -106,27 +64,10 @@ export class PlayerCar {
     shProxy.castShadow = true;
     this.bodyTilt.add(shProxy);
 
-    // Split out the 4 wheels for steering & spinning
-    vis.updateMatrixWorld(true);
-    const wheelNodes = [];
-    vis.traverse((o) => {
-      if (o.name && o.name.startsWith('Wheel_')) wheelNodes.push(o);
-    });
-    for (const wn of wheelNodes) {
-      const lp = new THREE.Vector3();
-      wn.getWorldPosition(lp);
-      const pivot = new THREE.Group();
-      pivot.position.copy(lp);
+    for (const pivot of hero.wheels) {
+      const lp = pivot.position.clone();
       this.root.add(pivot);
-      wn.parent.remove(wn);
-      wn.position.set(0, 0, 0);
-      pivot.add(wn);
-      this.wheels.push({
-        pivot,
-        basePos: lp.clone(),
-        front: lp.z > 0,
-        left: lp.x > 0,
-      });
+      this.wheels.push({ pivot, basePos: lp, front: lp.z > 0, left: lp.x > 0 });
     }
 
     // Tight dark contact shadow AO flush under rocker panels & tires
@@ -134,24 +75,10 @@ export class PlayerCar {
     const shadow = new THREE.Mesh(sh.geo, sh.mat);
     shadow.position.y = 0.025;
     shadow.scale.set(0.98, 1, 0.98);
+    this.shadow = shadow;
     this.root.add(shadow);
 
-    // Subtle recessed brake/headlight glow quads (hidden in daylight idle so GLB lamps stay showroom-clean!)
-    this.headMat = createCarLightMaterial([1.0, 0.95, 0.85], false, this.shared);
-    this.tailMat = createCarLightMaterial([1.0, 0.08, 0.03], true, this.shared);
-    const qGeo = new THREE.PlaneGeometry(0.18, 0.055);
-    this.lampQuads = [];
     for (const sx of [-1, 1]) {
-      const hm = new THREE.Mesh(qGeo, this.headMat);
-      hm.position.set(sx * 0.60, 0.72, 2.34);
-      const tm = new THREE.Mesh(qGeo, this.tailMat);
-      tm.position.set(sx * 0.57, 0.88, -2.32);
-      tm.rotation.y = Math.PI;
-      hm.visible = false;
-      tm.visible = false;
-      this.bodyTilt.add(hm, tm);
-      this.lampQuads.push({ hm, tm });
-
       const sp = new THREE.SpotLight(0xfff1d6, 0, 55, Math.PI / 5.5, 0.45, 1.2);
       sp.position.set(sx * 0.68, 0.74, 2.35);
       const tgt = new THREE.Object3D();
@@ -197,14 +124,20 @@ export class PlayerCar {
     this.teleport(spawn.car_x, spawn.car_z, spawn.yaw);
   }
 
-  teleport(x, z, yaw) {
-    const gy = this.physics.groundHeight(x, z);
+  teleport(x, z, yaw, y) {
+    const gy = this.physics.groundHeight(x, z, y);
     this.root.position.set(x, gy, z);
     this.yaw = yaw;
     this.root.rotation.y = yaw;
     this._sus = null;
     this.vx = this.vz = this.angVel = this.speed = this.steer = 0;
+    this.reset();
   }
+
+  // v m/s: with the wheels and the gearbox already at that speed
+  reset(v = 0) { this.drive.reset(v); this._rev = false; }
+  get gear() { return this.drive.gear; }
+  get rpm() { return this.drive.rpm; }
 
   setActive(on) {
     this.active = on;
@@ -249,31 +182,53 @@ export class PlayerCar {
   // Four wheels on the real surface, the body on springs over them: y (m), p pitch, r roll (rad) and their rates.
   // Returns the height of the car's origin.
   _suspension(dt, x, z, fx, fz, rx, rz) {
-    const ph = this.physics, step = Math.min(dt, 0.05), n = Math.max(1, Math.ceil(step / 0.009)), h = step / n; let mean = 0;
+    const ph = this.physics, py = this.root.position.y, step = Math.min(dt, 0.05), n = Math.max(1, Math.ceil(step / 0.009)), h = step / n; let mean = 0;
     for (const w of this.wheels) {
       const { x: a, z: b } = w.basePos, X = x + rx * a + fx * b, Z = z + rz * a + fz * b;
       // a tyre bridges what is shorter than its footprint
-      const t = (ph.surface(X - fx * 0.13, Z - fz * 0.13) + ph.surface(X, Z) * 2 + ph.surface(X + fx * 0.13, Z + fz * 0.13)) / 4;
+      const t = (ph.surface(X - fx * 0.13, Z - fz * 0.13, py) + ph.surface(X, Z, py) * 2 + ph.surface(X + fx * 0.13, Z + fz * 0.13, py)) / 4;
       w.gy = w.gy === undefined || !this._sus ? t : lerp(w.gy, t, 1 - Math.exp(-45 * dt));
       mean += w.gy / this.wheels.length;
     }
-    if (!this.wheels.length) mean = ph.groundHeight(x, z);
+    if (!this.wheels.length) mean = ph.groundHeight(x, z, py);
     const s = this._sus ??= { y: mean, vy: 0, p: 0, vp: 0, r: 0, vr: 0 };
     let P = 0, R = 0, L = 0, T = 0;
     for (const w of this.wheels) { const { x: a, z: b } = w.basePos; P -= (w.gy - mean) * b; L += b * b; R += (w.gy - mean) * a; T += a * a; }
     P = L ? P / L : 0; R = T ? R / T : 0;
+    this.shadow?.rotation.set(P, 0, R);
     P += clamp(P * 0.7, -0.012, 0.012); R += clamp(R * 0.7, -0.012, 0.012);   // a little more than life, but the body never leaves the wheels on a kerb
+    P -= clamp(this.drive.ax * 0.0046, -0.05, 0.05); R += clamp(this.drive.ay * 0.0075, -0.08, 0.08);   // squat, dive and roll of soft springs
     const was = s.vy;
-    for (let i = 0; i < n; i++) {          // 1.5 Hz ride, 1.8 Hz pitch and roll, a fifth of critical damping: an old Camry on tired shocks
+    for (let i = 0; i < n; i++) {          // 1.5 Hz ride, 1.8 Hz pitch and roll, a third of critical damping
       s.vy += ((mean - s.y) * 89 - s.vy * 4.2) * h; s.y += s.vy * h;
-      s.vp += ((P - s.p) * 128 - s.vp * 4.8) * h; s.p += s.vp * h;
-      s.vr += ((R - s.r) * 128 - s.vr * 4.8) * h; s.r += s.vr * h;
+      s.vp += ((P - s.p) * 128 - s.vp * 7) * h; s.p += s.vp * h;
+      s.vr += ((R - s.r) * 128 - s.vr * 7) * h; s.r += s.vr * h;
     }
     const off = clamp(s.y - mean, -0.075, 0.09); if (off !== s.y - mean) { s.y = mean + off; s.vy *= 0.4; }   // bump stops
     // how hard it knocks, for the camera and the tyres
     this.jolt = Math.max((this.jolt || 0) * Math.exp(-9 * dt), Math.abs(s.vy - was) / Math.max(dt, 0.004) * 0.035 + (Math.abs(s.vp) + Math.abs(s.vr)) * 0.10);
     if (this.active && this.jolt > 0.025 && this.speed > 1.5) this.onJolt?.(this.jolt);
     return mean;
+  }
+
+  // Wheels against kerbs. Climbing 15 cm takes about 0.7 of what the wheel carries for a quarter of a metre: from a standstill the
+  // engine needs full throttle, a rolling car loses speed, a fast one takes a blow. Sideways the rim hits it and the kerb holds.
+  // Returns the hardest blow of this step, m/s.
+  _kerbs(dt) {
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), W = CAR_CFG.mass * 9.81 / 4; let hard = 0;
+    for (const w of this.wheels) {
+      const { x: a, z: b } = w.basePos, ox = c * a + s * b, oz = -s * a + c * b;
+      const k = kerb(this.physics, this.root.position.x + ox, this.root.position.z + oz, this.vx + this.angVel * oz, this.vz - this.angVel * ox, this.root.position.y);
+      if (!k) { w.climb = 0; continue; }
+      const h = Math.min(1.3, k.step / 0.15), side = (c * k.nx - s * k.nz) ** 2;
+      let dv = (W * h * (0.68 + 3.2 * side) * dt) / CAR_CFG.mass;
+      if (!w.climb) { dv += k.vn * h * (0.035 + 0.3 * side); hard = Math.max(hard, k.vn * h * (0.22 + 0.6 * side)); }
+      w.climb = 0.12;
+      dv = Math.min(dv, k.vn);
+      this.vx += k.nx * dv; this.vz += k.nz * dv;
+      this.angVel = clamp(this.angVel + (dv * (oz * k.nx - ox * k.nz)) / 2.1, -3.5, 3.5);
+    }
+    return hard;
   }
 
   // Contact at `o` metres ahead of the centre, pushed out by (dx, dz). Returns the closing speed.
@@ -310,81 +265,34 @@ export class PlayerCar {
     }
     this.throttle = thr;
 
-    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
-    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
-    const vFwd = this.vx * fx + this.vz * fz;
-    const vLat = this.vx * rx + this.vz * rz;
-    const spd = Math.hypot(this.vx, this.vz);
-
-    // Speed-sensitive steering
-    const steerLim = lerp(CAR_CFG.steerLowRad, CAR_CFG.steerHighRad, clamp(spd / 30.0, 0, 1));
-    const targetSteer = steerIn * steerLim;
-    const steerRate = Math.abs(targetSteer) > Math.abs(this.steer) ? 2.6 : 3.6;
-    if (Math.abs(targetSteer - this.steer) <= steerRate * dt) this.steer = targetSteer;
-    else this.steer += Math.sign(targetSteer - this.steer) * steerRate * dt;
-
-    // Drive / brake longitudinal force
-    let drive = 0, brake = 0, lamp = 0;
-    if (thr > 0) {
-      if (vFwd < -0.8) { brake = CAR_CFG.fBrake; lamp = 1.0; }
-      else drive = Math.min(CAR_CFG.fDriveMax, CAR_CFG.pMax / Math.max(Math.abs(vFwd), 1.0)) * thr;
-    } else if (rev > 0) {
-      if (vFwd > 0.8) { brake = CAR_CFG.fBrake; lamp = 1.0; }
-      else if (vFwd > -CAR_CFG.vReverseMax) { drive = -CAR_CFG.fReverse * rev; lamp = 0.45; }
-    } else if (!this.active || spd < 0.4) {
-      brake = CAR_CFG.fBrake * 0.4;
-    }
-    this.engineForce = drive;
-    // handbrake with the throttle on: rear slides, the car keeps moving (a drift, not a dead stop)
-    if (hand) brake = Math.max(brake, CAR_CFG.fBrake * (thr > 0 ? 0.22 : 0.65));
-
-    const muBase = lerp(CAR_CFG.muDry, CAR_CFG.muWet, this.wet);
-    const mu = lerp(muBase, 0.34, this.snow); // real slippery snow grip!
-    const maxF = mu * CAR_CFG.mass * 9.81;
-
-    let fLong = drive - Math.sign(vFwd) * Math.min(Math.abs(vFwd) * 2600, brake);
-    fLong -= (CAR_CFG.crr + Math.min(0.05, (this.jolt || 0) * 0.4)) * CAR_CFG.mass * 9.81 * Math.sign(vFwd);   // ruts and mud eat speed
-    fLong -= vFwd * Math.abs(vFwd) * CAR_CFG.cda;
-    // uphill / downhill; at a standstill without the pedals the car is held
-    if (this.active && (drive || spd > 0.4)) fLong -= CAR_CFG.mass * 9.81 * grade(this.root.position.x, this.root.position.z, fx, fz);
-    // off the road (lawn, plaza, pavement): soft ground drags
-    if (this.offroad) fLong -= clamp(vFwd, -1, 1) * 900 + vFwd * 110;
-    fLong = clamp(fLong, -maxF, maxF);
-
-    // Bicycle model turning + lateral slip damping (handbrake loosens rear!)
-    const wheelbase = CAR_CFG.wheelbase;
-    let targetAngVel = (vFwd / wheelbase) * Math.tan(this.steer) * (hand ? 1.45 : 1.0);
-    // the tyres hold about mu * g sideways: past that the car runs wide and scrubs speed off
-    const wMax = (mu * 9.81 * (hand ? 1.7 : 1.12)) / Math.max(Math.abs(vFwd), 2.0);
-    const over = clamp(Math.abs(targetAngVel) / wMax - 1, 0, 1.5);
-    targetAngVel = clamp(targetAngVel, -wMax, wMax);
-    if (over > 0) fLong -= Math.sign(vFwd) * over * CAR_CFG.mass * 2.4;
-    this.angVel = lerp(this.angVel, targetAngVel, 1 - Math.exp(-(hand ? 6.5 : 9.0) * dt));
-    this.yaw += this.angVel * dt;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), here = this.root.position;
+    const vWas = this.vx * fx + this.vz * fz;
+    // one key brakes, then reverses; the other the other way round
+    if (thr && vWas > -0.8) this._rev = false; else if (rev && vWas < 0.8) this._rev = true;
+    const back = this._rev, gas = back ? rev : thr, stop = back ? thr : rev, idle = !this.active || (!gas && !stop && Math.abs(vWas) < 0.6);
+    const inp = this._inp ??= {};
+    inp.thr = gas && !(hand && !gas) ? 1 : 0; inp.brk = stop ? 1 : idle ? 0.4 : 0; inp.hand = hand; inp.dir = back ? -1 : 1; inp.steer = steerIn;
+    const lamp = stop ? 1 : 0;
+    const slope = this.active && (gas || this.speed > 0.4) ? grade(here.x, here.z, fx, fz) : 0;
+    const newVFwd = this.drive.step(this, dt, inp, slope + Math.min(0.05, (this.jolt || 0) * 0.4) * clamp(vWas, -1, 1), !this.physics.relief || this.physics.relief(here.x, here.z) === null);
+    this.engineForce = gas ? this.drive.torque * 12 : 0;
 
     const nfx = Math.sin(this.yaw), nfz = Math.cos(this.yaw);
-    const nrx = Math.cos(this.yaw), nrz = -Math.sin(this.yaw);
-
-    const newVFwd = vFwd + (fLong / CAR_CFG.mass) * dt;
-    const latDamp = hand ? (this.snow > 0.3 ? 1.15 : 2.4) : (this.snow > 0.3 ? 3.1 : 8.5 * mu);
-    const newVLat = vLat * Math.exp(-latDamp * dt);
-
-    this.vx = nfx * newVFwd + nrx * newVLat;
-    this.vz = nfz * newVFwd + nrz * newVLat;
+    const nrx = nfz, nrz = -nfx;
 
     // Step + contacts. Three circles along the body (nose, middle, tail) instead of one in the centre;
     // every contact is an impulse at that point, so a corner hit turns the car and a graze only rubs.
-    const pos = this.root.position;
+    const pos = this.root.position, blow = this._kerbs(dt);
     pos.x += this.vx * dt;
     pos.z += this.vz * dt;
-    let impactAmt = 0;
+    let impactAmt = blow;
     for (const o of [1.5, -1.5, 0]) {
       const px = pos.x + Math.sin(this.yaw) * o, pz = pos.z + Math.cos(this.yaw) * o;
-      const col = this.physics.resolveCircle(px, pz, 0.92);
+      const col = this.physics.resolveCircle(px, pz, 0.92, pos.y);
       if (col.hit) impactAmt = Math.max(impactAmt, this._contact(o, col.x - px, col.z - pz, 0));
       if (this.life) {
         const qx = pos.x + Math.sin(this.yaw) * o, qz = pos.z + Math.cos(this.yaw) * o;
-        const d = this.life.resolveDynamic(qx, qz, 0.92, this.vx, this.vz, true);
+        const d = this.life.resolveDynamic(qx, qz, 0.92, this.vx, this.vz, true, pos.y);
         if (d.hit) { this._contact(o, d.x - qx, d.z - qz, 0.1); impactAmt = Math.max(impactAmt, d.impact); }
       }
     }
@@ -392,39 +300,34 @@ export class PlayerCar {
       this._onImpact.forEach((fn) => fn(impactAmt));
     }
     const gy = this._suspension(dt, pos.x, pos.z, nfx, nfz, nrx, nrz);
-    this.offroad = this.physics.groundHeight(pos.x, pos.z) > 0.05;   // the block itself, not a ridge of mud on the driveway
+    this.offroad = this.physics.groundHeight(pos.x, pos.z, pos.y) > 0.05;   // the block itself, not a ridge of mud on the driveway
     pos.y = lerp(pos.y, gy, 1 - Math.exp(-16 * dt));
     this.root.rotation.y = this.yaw;
 
     this.speed = Math.hypot(this.vx, this.vz);
-    if (this.tailMat) this.tailMat.uniforms.uBrake.value = lamp;
-    if (this.lampQuads) {
-      const headVis = (this.lightsOn || this.shared.uNight.value > 0.35) && !this._parked;
-      const tailVis = headVis || lamp > 0.1;
-      for (const { hm, tm } of this.lampQuads) {
-        hm.visible = headVis;
-        tm.visible = tailVis;
-      }
-    }
+    const lights = (this.lightsOn || this.shared.uNight.value > 0.35) && !this._parked;
+    this.hero?.light(lights ? 1 : 0, lamp > 0.1 ? 1 : lights ? 0.28 : 0, 0, 0);
 
-    // Visual body pitch (accel/brake) and roll (cornering)
-    const aLong = fLong / CAR_CFG.mass;
-    const aLat = newVFwd * this.angVel;
-    this._pitch = lerp(this._pitch, clamp(-aLong * 0.008, -0.055, 0.055), 1 - Math.exp(-7 * dt));
-    this._roll = lerp(this._roll, clamp(aLat * 0.008, -0.075, 0.075), 1 - Math.exp(-7 * dt));
-    this.bodyTilt.rotation.x = this._pitch + this._sus.p;
-    this.bodyTilt.rotation.z = this._roll + this._sus.r;
+    this.bodyTilt.rotation.x = this._sus.p;
+    this.bodyTilt.rotation.z = this._sus.r;
     this.bodyTilt.position.y = this._sus.y - this.root.position.y;
 
     // Wheel spin & steer
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i];
-      this._spin[i] += (newVFwd / CAR_CFG.wheelRadius) * dt;
+      this._spin[i] += this.drive.w[i].om * dt;
       w.pivot.rotation.order = 'YXZ';
       w.pivot.rotation.y = w.front ? this.steer : 0;
       w.pivot.rotation.x = this._spin[i];
       w.pivot.position.y = w.basePos.y + clamp(w.gy - this.root.position.y, -0.16, 0.16);
     }
+
+    // rubber: dark on dry asphalt, faint in the wet, a scrape through snow
+    const rub = this.speed > 0.5 || this.drive.skid > 1 ? lerp(lerp(0.62, 0.2, clamp(this.wet * 1.4 - 0.3, 0, 1)), 0.3, clamp(this.snow * 1.5, 0, 1)) : 0;
+    this.wheels.forEach((w, i) => {
+      const a = w.gy > 0.05 ? 0 : clamp((this.drive.w[i].slide - 1.2) / 5, 0, 1) * rub, { x, z } = w.basePos;
+      this.skids.mark(i, pos.x + nrx * x + nfx * z, w.gy || 0, pos.z + nrz * x + nfz * z, this.vx, this.vz, a);
+    });
 
     // Rear-wheel snow/rain tire spray + cold tailpipe exhaust vapor
     if (this._spray) {

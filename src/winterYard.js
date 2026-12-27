@@ -239,6 +239,7 @@ export class WinterYard {
     [this.mH, this.mN, this.mC] = [HEIGHT, NORMAL, COLOR].map((fragmentShader) => new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false }));
     this.mP = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: PICK, depthTest: false, depthWrite: false, toneMapped: false });
     this.quad = new FullScreenQuad();
+    this.host = up;
     this.b.physics.relief = (x, z) => this.height(x, z);
     this.root = new THREE.Group(); this.root.name = 'WinterYard'; this.root.userData.y = this; up.root.add(this.root);
     this.local = new THREE.Group(); this.root.add(this.local);      // what stands only by the shop
@@ -272,6 +273,7 @@ export class WinterYard {
 
   update(x, z) {
     if (!this.b.renderer || this.dead) return;
+    if (this.cur?.ground && this.cur.ground !== this._seated) { this._seated = this.cur.ground; this.host.reseat?.(); }
     const now = performance.now(), dt = Math.max(0.001, (now - (this.t ?? now)) / 1000); this.t = now;
     // speed for looking ahead; a cut of the camera is not speed
     const jump = Math.hypot(x - (this.px ?? x), z - (this.pz ?? z)) > 12, f = Math.min(1, dt * 3);

@@ -128,6 +128,7 @@ export class RouteGuide {
       this._targetKey = key;
       this._mode = mode;
       this._t = 1.5;
+      this.nav.y = me.y;
       this.plan = this.nav.route(me.x, me.z, tp[0], tp[2], mode);
       this._seg = 0;
       this._offSaid = false;
@@ -191,7 +192,7 @@ export class RouteGuide {
         const px = a[0] + (b[0] - a[0]) * t;
         const pz = a[1] + (b[1] - a[1]) * t;
         if (Math.hypot(px - tp[0], pz - tp[2]) < 6.0 || nextAt > AHEAD) break;
-        const y = this.physics.groundHeight(px, pz) + 0.07;
+        const y = this.physics.groundHeight(px, pz, Math.abs(Math.cos(yaw)) > 0.7 ? -9 : 0) + 0.07;   // along the street: under the bridges
         this.im.setMatrixAt(n++, new THREE.Matrix4().compose(pos.set(px, y, pz), q, s));
         nextAt += step;
       }

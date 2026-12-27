@@ -168,6 +168,11 @@ function facades(h) {
 
 // ---------------------------------------------------------------- near modules of one house
 
+// a brand sign (brands.js) hangs over this stretch of the wall
+const HUNG = [];
+export function hangBrands(signs) { HUNG.length = 0; HUNG.push(...signs); }
+const branded = (e, x, w) => HUNG.some((s) => { const dx = s[1] - e[12], dz = s[2] - e[14]; return Math.abs(dx * e[8] + dz * e[10]) < 1.2 && Math.abs(dx * e[0] + dz * e[2] - x) < (w + s[5]) / 2; });
+
 // the module helpers of one house
 function kit(h) {
   const panels = new Acc(4), boxes = new Acc(2), glass = new Acc(3), dishes = new Acc(0), bars = new Acc(2);
@@ -342,7 +347,7 @@ function genModules(h, tier) {
           // shop windows down to the pavement, stone-faced piers, signboards, a sheet canopy
           panel(fw, x, -0.6, w, S.P + 0.6 + fh, 0.25, 5, [0.25, 0.6 + 0.05, w - 0.25, 0.6 + 3.5], lin([0.30, 0.30, 0.31]), 0);
           quad(fw, x + 0.25, 0.05, -0.23, w - 0.5, 3.45, 6, lin([0.70, 0.71, 0.72]), w, hashN(h.id, key), 1.0, 5.0, 0.05);
-          if (i % 2 === 0) {
+          if (i % 2 === 0 && !branded(fw.W.elements, x + w, 2 * w)) {
             const sc = lin(pick(rngOf(h.id + i * 7), [[0.80, 0.12, 0.10], [0.10, 0.30, 0.65], [0.12, 0.50, 0.25], [0.92, 0.75, 0.10], [0.92, 0.92, 0.90], [0.15, 0.15, 0.16], [0.85, 0.40, 0.10]]));
             box(fw, x + 0.2, Math.min(fw.len, x + 2 * w) - 0.2, 3.62, 4.3, 0, 0.12, 15, sc, hashN(h.id, i, 15), 0);
           }

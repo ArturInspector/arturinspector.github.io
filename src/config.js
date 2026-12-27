@@ -52,8 +52,8 @@ export const PLAYER_CFG = {
 };
 
 export const CAR_CFG = {
-  mass: 1520.0,
-  wheelRadius: 0.34,
+  mass: 1590.0,           // with the driver
+  wheelRadius: 0.331,
   rest: 0.20,
   droop: 0.10,
   kSpring: 42000.0,
@@ -76,7 +76,7 @@ export const CAR_CFG = {
   width: 1.84,
   height: 1.47,
   wheelbase: 2.82,
-  halfTrack: 0.79,
+  halfTrack: 0.8,
   hubsDefault: [
     [0.79, 0.34, 1.41],
     [-0.79, 0.34, 1.41],
@@ -107,8 +107,8 @@ export const LOOK_CFG = {
     sunColor: [1.0, 0.89, 0.74],
     sunEnergy: 3.10,
     envIntensity: 0.78,
-    fogColor: [0.64, 0.74, 0.86],
-    fogDensity: 0.00030,
+    fogColor: [0.47, 0.60, 0.77],
+    fogDensity: 0.00022,
     bloomStrength: 0.04,
     bloomThreshold: 2.2,
     bloomRadius: 0.22,

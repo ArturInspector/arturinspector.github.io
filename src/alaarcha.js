@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBuf } from './meshBuf.js';
 import { NOISE_GLSL } from './shaders.js';
+import { RANGE_AIR, HILL_GLSL, airUniforms } from './mountains.js';
 import { hash2, makeRng } from './config.js';
 import { Field, putXf } from './field.js';
 
@@ -129,10 +130,10 @@ export class AlaArcha {
 
   _physics() {
     const ph = this.up.b.physics, ground = ph.groundHeight.bind(ph), solve = ph.resolveCircle.bind(ph);
-    ph.groundHeight = (x, z) => (z < 8040 || !inGorge(x, z) ? ground(x, z) : Math.abs(x - roadX(z)) < half(z) + 1.5 || Math.hypot(x - roadX(Z_END), z - Z_END) < PARK_R ? 0 : this.height(x, z));
+    ph.groundHeight = (x, z, y) => (z < 8040 || !inGorge(x, z) ? ground(x, z, y) : Math.abs(x - roadX(z)) < half(z) + 1.5 || Math.hypot(x - roadX(Z_END), z - Z_END) < PARK_R ? 0 : this.height(x, z));
     // steep slopes stop everybody: the valley floor plus a few metres
-    ph.resolveCircle = (x, z, r) => {
-      const c = solve(x, z, r);
+    ph.resolveCircle = (x, z, r, y) => {
+      const c = solve(x, z, r, y);
       if (c.z < 8300 || !inGorge(c.x, c.z)) return c;
       const d = c.x - roadX(c.z), lim = floorW(c.z, d < 0 ? -1 : 1) + 14 + 300 * sstep(9300, 8300, c.z) - r;
       if (Math.abs(d) > lim) { c.x -= d - Math.sign(d) * lim; c.hit = true; c.nx = -Math.sign(d); c.nz = 0; }
@@ -314,13 +315,18 @@ float alt = smoothstep(210.0, 480.0, vWP.y + (n1 - 0.5) * 200.0);
 vec3 lc = mix(grass, scree, clamp(alt * 0.8 + smoothstep(0.62, 0.8, n2) * 0.5, 0.0, 1.0));
 lc = mix(lc, rock, smoothstep(0.20, 0.42, sl + (n2 - 0.5) * 0.22));
 lc = mix(lc, scree, smoothstep(-0.25, -0.9, vWP.y));
-float snowy = max(uSnow * smoothstep(0.62, 0.3, sl), smoothstep(520.0, 640.0, vWP.y + (n1 - 0.5) * 240.0 + (n2 - 0.5) * 80.0) * smoothstep(0.55, 0.25, sl));
+float snowy = max(uSnow * smoothstep(0.62, 0.3, sl), smoothstep(520.0, 640.0, vWP.y + (n1 - 0.5) * 240.0 + (n2 - 0.5) * 80.0) * smoothstep(0.55, 0.25, sl) * smoothstep(5000.0, 2500.0, length(vViewPosition)));   // the skyline keeps its snow on the crest
 lc = mix(lc, vec3(0.30, 0.255, 0.17) * (0.8 + 0.4 * n2), smoothstep(-1300.0, -1900.0, vWP.z + (n1 - 0.5) * 500.0));   // dry plain at the mouth
 diffuseColor.rgb = mix(lc, vec3(0.62, 0.66, 0.72), snowy);`);
-    // the haze of the big range behind it (createMountainMaterial), not the city fog: they stand side by side on the skyline
-    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
-float hz = 0.62 * (1.0 - exp(-length(vViewPosition) / 5200.0));
-gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(vec3(0.52, 0.61, 0.74), vec3(0.020, 0.028, 0.052), uNight), hz);`);
+    // the air of the big range behind it, not the city fog: they stand side by side on the skyline
+    Object.assign(sh.uniforms, airUniforms, { uAutumn: shared.uAutumn, uSunDir: shared.uSunDir });
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${RANGE_AIR}\n${HILL_GLSL}\nuniform float uAutumn;\nuniform vec3 uSunDir;`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+// from the city the block is one more hill of the range
+vec3 fn = inverseTransformDirection(normalize(vNormal), viewMatrix);
+vec3 far = mix(hillCol(smoothstep(0.42, 0.66, n2 * 0.5 + n1 * 0.3 + sl * 0.5), n1, 0.95, uAutumn), vec3(0.62, 0.68, 0.78), smoothstep(0.2, 0.8, uSnow)) * hillLight(fn, uSunDir, uNight);
+gl_FragColor.rgb = mix(gl_FragColor.rgb, far, smoothstep(1500.0, 4200.0, length(vViewPosition)));
+gl_FragColor.rgb = rangeAir(gl_FragColor.rgb, length(vViewPosition), vWP.y + 400.0, uNight);`);
   };
   return m;
 }

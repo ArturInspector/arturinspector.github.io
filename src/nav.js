@@ -43,6 +43,7 @@ class Graph {
     this.pts = [];      // [x, z]
     this.adj = [];      // Array<Array<[to, dist]>>
     this.grid = new Map();
+    this.low = new Set();   // points under the bridges (underpass.js)
   }
   _k(ix, iz) { return `${ix},${iz}`; }
   addPoint(x, z) {
@@ -89,7 +90,7 @@ class Graph {
       let best = -1, bd = Infinity;
       for (const id of this.near(x, z, r)) {
         const p = this.pts[id];
-        if (free && !free(p)) continue;
+        if (free && !free(p, id)) continue;
         const d2 = (p[0] - x) ** 2 + (p[1] - z) ** 2;
         if (d2 < bd) { bd = d2; best = id; }
       }
@@ -162,7 +163,7 @@ export class NavSystem {
       }
       return out;
     };
-    data = { lanes: (data.lanes || []).map((l) => ({ ...l, pts: fine(l.pts || []) })), ped_paths: (data.ped_paths || []).map(fine) };
+    data = { lanes: (data.lanes || []).map((l) => ({ ...l, pts: fine(l.pts || []) })), ped_paths: (data.ped_paths || []).map((p) => Object.assign(fine(p), { low: p.low })) };
     this._buildDrive(data.lanes || []);
     this._buildWalk(data.ped_paths || [], data.lanes || []);
   }
@@ -175,6 +176,7 @@ export class NavSystem {
       first.push(this.drive.pts.length);
       for (const q of pts) {
         const id = this.drive.addPoint(q[0], q[1]);
+        if (ln.low) this.drive.low.add(id);
         if (prev >= 0) this.drive.connect(prev, id, false);
         prev = id;
       }
@@ -217,11 +219,12 @@ export class NavSystem {
     const polys = [...paths];
     for (const ln of lanes) polys.push(ln.pts || []);
     for (let pi = 0; pi < polys.length; pi++) {
-      const pl = polys[pi], lane = pi >= paths.length;
+      const pl = polys[pi], lane = pi >= paths.length, low = lane ? lanes[pi - paths.length].low : pl.low;
       let prev = -1;
       for (const q of pl) {
-        const near = this.walk.near(q[0], q[1], 1.0);
+        const near = this.walk.near(q[0], q[1], 1.0).filter((o) => this.walk.low.has(o) === Boolean(low));
         const cur = near.length > 0 ? near[0] : this.walk.addPoint(q[0], q[1]);
+        if (low) this.walk.low.add(cur);
         if (lane) this._laneNode.set(cur, pi);
         if (prev >= 0 && prev !== cur) {
           const pp = this.walk.pts[prev], pc = this.walk.pts[cur];
@@ -234,10 +237,13 @@ export class NavSystem {
     }
     // Lanes and pavements only met where their points coincided. Join each pavement point to the lane beside it,
     // and lanes to the ones next to them, so a scooter can leave the kerb, cross the street and turn round.
+    // down in the cutting only its two ends meet the rest
+    const under = this.physics?.under, deep = (id) => this.walk.low.has(id) && under && under.depth(this.walk.pts[id][1]) > 0.3;
     const G = this.walk, isLane = this._laneNode, count = G.pts.length;
     for (let id = 0; id < count; id++) {
       const p = G.pts[id];
-      const cand = G.near(p[0], p[1], 7.5).filter((o) => o !== id && isLane.has(o)
+      if (deep(id)) continue;
+      const cand = G.near(p[0], p[1], 7.5).filter((o) => o !== id && isLane.has(o) && !deep(o)
         && !(isLane.get(o) === isLane.get(id))).map((o) => [Math.hypot(G.pts[o][0] - p[0], G.pts[o][1] - p[1]), o]).sort((a, b) => a[0] - b[0]);
       if (cand.length) G.connect(id, cand[0][1], true, 1.0, 1.7);
     }
@@ -246,7 +252,7 @@ export class NavSystem {
       if (this.walk.adj[id].length > 1) continue;
       const p = this.walk.pts[id];
       for (const other of this.walk.near(p[0], p[1], GLUE_WALK)) {
-        if (other !== id) this.walk.connect(id, other, true, 1.0, 1.6);
+        if (other !== id && !deep(id) && !deep(other)) this.walk.connect(id, other, true, 1.0, 1.6);
       }
     }
     // Bridge remaining disconnected courtyard stubs (e.g. Imperia Pizza) via nearest clear LOS path!
@@ -317,9 +323,9 @@ export class NavSystem {
     return Math.hypot(p[0] - x, p[1] - z);
   }
 
-  closestDriveNode(x, z) {
+  closestDriveNode(x, z, y = null) {
     if (!this.drive.pts.length) return { x, z, yaw: 0 };
-    const id = this.drive.closest(x, z);
+    const id = this.drive.closest(x, z, y === null ? null : this._level(this.drive, y));
     const p = this.drive.pts[id];
     const adj = this.drive.adj[id];
     let yaw = 0;
@@ -327,8 +333,11 @@ export class NavSystem {
       const q = this.drive.pts[adj[0][0]];
       yaw = Math.atan2(q[0] - p[0], q[1] - p[1]);
     }
-    return { x: p[0], z: p[1], yaw };
+    return { x: p[0], z: p[1], yaw, y: this.drive.low.has(id) ? -9 : 0 };
   }
+
+  // points on the level of height y
+  _level(g, y) { return (p, id) => g.low.has(id) === (y < -1.2) || !this.physics?.under?.onDeck(p[0], p[1]); }
 
   // ---- obstacles: the OSM graph knows nothing about parked cars, planters, trees and fences.
   // Free cells of a fine grid, tested against the real colliders on demand and remembered.
@@ -473,7 +482,8 @@ export class NavSystem {
     this._lastGraph = g;
     if (!g.pts.length) return [[fx, fz], [tx, tz]];
     const free = R > 0 && this.physics?.resolveCircle ? (p) => this._free(Math.round(p[0] / GRID), Math.round(p[1] / GRID), R) : null;
-    const s = g.closest(fx, fz, free);
+    const lv = this.y === undefined ? null : this._level(g, this.y);
+    const s = g.closest(fx, fz, lv && free ? (p, id) => free(p) && lv(p, id) : free);
     const e = g.closest(tx, tz, free);
     const mid = g.astar(s, e, bike, R);
     if (!mid.length && driving) return this._graphRoute(fx, fz, tx, tz, false, false, R);

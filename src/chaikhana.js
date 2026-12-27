@@ -114,5 +114,5 @@ export function buildChaikhana(up, b) {
   physics.addBuildingPoly(b.outer, 0, SIDEWALK_Y + H);
   // the deck is a step above the ground
   const flat = physics.groundHeight.bind(physics);
-  physics.groundHeight = (x, z) => { const dx = x - ax, dz = z - az, lx = dx * c - dz * s, lz = dx * s + dz * c; return lx > 0 && lx < W && lz > -V && lz < 0 ? Math.max(flat(x, z), SIDEWALK_Y + FLOOR) : flat(x, z); };
+  physics.groundHeight = (x, z, y) => { const dx = x - ax, dz = z - az, lx = dx * c - dz * s, lz = dx * s + dz * c; return lx > 0 && lx < W && lz > -V && lz < 0 ? Math.max(flat(x, z), SIDEWALK_Y + FLOOR) : flat(x, z, y); };
 }

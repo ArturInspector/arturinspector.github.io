@@ -29,21 +29,21 @@ export class PedNav {
     this.edges = [];
     const grid = new Map();
     const key = (x, z) => `${Math.floor(x / WELD)},${Math.floor(z / WELD)}`;
-    const node = (x, z) => {
+    const node = (x, z, low = false) => {
       const gx = Math.floor(x / WELD), gz = Math.floor(z / WELD);
       for (let ix = gx - 1; ix <= gx + 1; ix++) {
         for (let iz = gz - 1; iz <= gz + 1; iz++) {
-          for (const n of grid.get(`${ix},${iz}`) || []) if (Math.hypot(n.x - x, n.z - z) < WELD) return n;
+          for (const n of grid.get(`${ix},${iz}`) || []) if (n.low === low && Math.hypot(n.x - x, n.z - z) < WELD) return n;
         }
       }
-      const n = { x, z, edges: [] };
+      const n = { x, z, low, edges: [] };
       this.nodes.push(n);
       const k = key(x, z);
       if (!grid.has(k)) grid.set(k, []);
       grid.get(k).push(n);
       return n;
     };
-    const free = (x, z, r) => !physics || !physics.resolveCircle(x, z, r).hit;
+    const free = (x, z, r, low) => !physics || !physics.resolveCircle(x, z, r, low ? physics.under.bottom(x, z) : 0).hit;
 
     // lane segments in a 40 m grid, for the road-crossing flag
     const laneGrid = new Map();
@@ -73,10 +73,10 @@ export class PedNav {
         const len = Math.hypot(bx - ax, bz - az);
         if (len < 0.3) continue;
         const n = Math.max(1, Math.ceil(len / PIECE));
-        let prev = node(ax, az);
+        let prev = node(ax, az, path.low);
         for (let k = 1; k <= n; k++) {
           const t = k / n;
-          const cur = node(ax + (bx - ax) * t, az + (bz - az) * t);
+          const cur = node(ax + (bx - ax) * t, az + (bz - az) * t, path.low);
           if (cur !== prev && !prev.edges.some((e) => e.a === cur || e.b === cur)) {
             if (this._addEdge(prev, cur, free, crossesLane, weightFn)) { /* ok */ } else dropped++;
           }
@@ -97,7 +97,7 @@ export class PedNav {
     const steps = Math.max(2, Math.ceil(len / 0.8));
     for (let s = 0; s <= steps; s++) {
       const t = s / steps;
-      if (!free(a.x + dx * t, a.z + dz * t, BODY_R)) return false;   // runs into a wall / car / prop
+      if (!free(a.x + dx * t, a.z + dz * t, BODY_R, a.low)) return false;   // runs into a wall / car / prop
     }
     // free width on each side, the narrowest of three cross-sections
     const side = (sg) => {
@@ -105,7 +105,7 @@ export class PedNav {
       for (const o of WIDTHS) {
         let ok = true;
         for (const t of [0.2, 0.5, 0.8]) {
-          if (!free(a.x + dx * t + nx * o * sg, a.z + dz * t + nz * o * sg, BODY_R)) { ok = false; break; }
+          if (!free(a.x + dx * t + nx * o * sg, a.z + dz * t + nz * o * sg, BODY_R, a.low)) { ok = false; break; }
         }
         if (!ok) break;
         w = o;
@@ -114,9 +114,9 @@ export class PedNav {
     };
     const mx = (a.x + b.x) * 0.5, mz = (a.z + b.z) * 0.5;
     const e = {
-      a, b, len, ux, uz, nx, nz, mx, mz,
+      a, b, len, ux, uz, nx, nz, mx, mz, low: a.low,
       wPos: side(1), wNeg: side(-1),
-      road: crossesLane(a.x, a.z, b.x, b.z),
+      road: !a.low && crossesLane(a.x, a.z, b.x, b.z),
       w: weightFn ? weightFn(mx, mz, len) : len,
     };
     a.edges.push(e);

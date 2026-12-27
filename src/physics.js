@@ -155,8 +155,8 @@ export class PhysicsWorld {
   }
 
   // what wheels and feet really touch: ruts, potholes and drifts where the yard relief is up (winterYard.js), else the flat ground
-  surface(x, z) {
-    const g = this.groundHeight(x, z), r = g < 0.2 && this.relief ? this.relief(x, z) : null;   // steps and porches stand above the mud
+  surface(x, z, y) {
+    const g = this.groundHeight(x, z, y), r = g < 0.2 && g > -0.3 && this.relief ? this.relief(x, z) : null;   // steps and porches stand above the mud
     return r === null ? g : r;
   }
 
@@ -195,8 +195,10 @@ export class PhysicsWorld {
   }
 
   // Push circle (x, z, radius) out of buildings, boxes, and tree/pole circles.
+  // y: height of the feet, for the places with two levels (underpass.js)
   // Returns { x, z, hit, nx, nz }
-  resolveCircle(x, z, radius) {
+  resolveCircle(x, z, radius, y) {
+    const low = y < -1.6;
     let hit = false;
     let hnx = 0, hnz = 0;
 
@@ -204,6 +206,7 @@ export class PhysicsWorld {
     const pIds = this._queryGrid(this._polyGrid, x - radius, z - radius, x + radius, z + radius);
     for (const idx of pIds) {
       const poly = this.polys[idx];
+      if (low) break;
       if (x + radius < poly.minX || x - radius > poly.maxX || z + radius < poly.minZ || z - radius > poly.maxZ) continue;
       const ring = poly.ring;
       let bestDistSq = Infinity;
@@ -249,6 +252,7 @@ export class PhysicsWorld {
     const bIds = this._queryGrid(this._boxGrid, x - radius, z - radius, x + radius, z + radius);
     for (const idx of bIds) {
       const b = this.boxes[idx];
+      if (b.lv ? y === undefined || y > b.top - 0.25 || y + 1.5 < b.bottom : low) continue;
       const rx = x - b.cx, rz = z - b.cz;
       // transform into box local frame (rotate by -yaw)
       const lx = rx * b.cos - rz * b.sin;
@@ -282,6 +286,7 @@ export class PhysicsWorld {
     const cIds = this._queryGrid(this._cirGrid, x - radius, z - radius, x + radius, z + radius);
     for (const idx of cIds) {
       const c = this.circles[idx];
+      if (c.lv ? !(y >= c.lv[0] && y < c.lv[1]) : low) continue;
       const dx = x - c.x, dz = z - c.z;
       const minD = radius + c.r;
       const dSq = dx * dx + dz * dz;
@@ -333,12 +338,12 @@ export class PhysicsWorld {
       const x = ox + dx * t;
       const y = oy + dy * t;
       const z = oz + dz * t;
-      const gy = this.groundHeight(x, z);
+      const gy = this.groundHeight(x, z, y);
       if (y < gy + 0.3) return Math.max(0.8, t - 0.35);
       const pIds = this._queryGrid(this._polyGrid, x, z, x, z);
       for (const idx of pIds) {
         const p = this.polys[idx];
-        if (y > p.top + 0.3 || x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
+        if (y > p.top + 0.3 || y < -1.2 || x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
         if (pointInPolygon(x, z, p.ring)) return Math.max(0.9, t - 0.35);
       }
     }

@@ -4,6 +4,11 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { CAR_PALETTE, FX_CFG } from './config.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createCarpaintMaterial, createCarShadowMaterial } from './shaders.js';
+import { loadFleet } from './fleet.js';
+
+// how often a model turns up on the street, the rest count as 1
+const SHARE = { camry70: 5, fit2009: 4, lc200: 2 };
+export const byShare = (list) => list.flatMap((c) => Array(c.share || 1).fill(c));
 
 export function randomPaint(rng) {
   let r = rng.next();
@@ -88,14 +93,10 @@ function extractParts(root) {
 
 // Verified 1-primitive ready GLBs (lod1 smoother bumpers for active traffic, lod2 lightweight for parked rows!)
 const READY_CAR_OVERRIDES = {
-  camry70: '/assets/ready/bishkek_hero_camry_01kg/bishkek_hero_camry_01kg_lod2.glb',
-  fit2009: '/assets/ready/bishkek_honda_fit_sedan/bishkek_honda_fit_sedan_lod2.glb',
   bus_zhongtong: '/assets/ready/bishkek_hero_zhongtong_bus/bishkek_hero_zhongtong_bus_lod2.glb',
 };
 // full models for the few cars next to the camera
 const HERO_MODELS = {
-  camry70: '/assets/ready/bishkek_hero_camry_01kg/bishkek_hero_camry_01kg_lod0.glb',
-  fit2009: '/assets/ready/bishkek_honda_fit_sedan/bishkek_honda_fit_sedan_lod0.glb',
   lc200: '/assets/ready/bishkek_hero_land_cruiser_200/bishkek_hero_land_cruiser_200_lod0.glb',
 };
 // the ready models are stored face by face with flat normals: their glass and paint reflect like a cut stone
@@ -128,8 +129,6 @@ function plates(parts, seed) {
   return { geometry: g, material: _plate };
 }
 const READY_TRAFFIC_OVERRIDES = {
-  camry70: '/assets/ready/bishkek_hero_camry_01kg/bishkek_hero_camry_01kg_lod1.glb',
-  fit2009: '/assets/ready/bishkek_honda_fit_sedan/bishkek_honda_fit_sedan_lod1.glb',
   bus_zhongtong: '/assets/ready/bishkek_hero_zhongtong_bus/bishkek_hero_zhongtong_bus_lod2.glb',
 };
 
@@ -167,11 +166,6 @@ const EXTRA_BISHKEK_FLEET = [
   { name: 'beige_hatch', kind: 'hatch', length: 4.08, width: 1.81, height: 1.46, isBus: false, trafficUrl: '/web-assets/cars_extra/beige-hatchback-car.glb?v=2' },
   { name: 'cargo_van', kind: 'van', length: 4.50, width: 2.04, height: 1.96, isBus: true, trafficUrl: '/web-assets/cars_extra/compact-cargo-van.glb?v=2' },
   { name: 'shuttle_bus', kind: 'bus', length: 6.35, width: 2.25, height: 2.59, isBus: true, trafficUrl: '/web-assets/cars_extra/airport-shuttle-bus.glb?v=2' },
-  // Rare exotic showcase vehicles with native separated spinning wheels & clearcoat PBR!
-  { name: 'ferrari_458', kind: 'exotic', length: 4.54, width: 2.26, height: 1.24, isBus: false, isExotic: true, wheelMode: 'ferrari', trafficUrl: '/web-assets/cars_exotic/ferrari_458.glb?v=1' },
-  { name: 'hypercar', kind: 'exotic', length: 4.65, width: 2.02, height: 1.24, isBus: false, isExotic: true, wheelMode: 'prefix', wheelPrefix: 'Hypercar_Wheel_', trafficUrl: '/web-assets/cars_exotic/hypercar.glb?v=1' },
-  { name: 'endurance', kind: 'exotic', length: 4.78, width: 1.92, height: 1.28, isBus: false, isExotic: true, wheelMode: 'prefix', wheelPrefix: 'Endurance_Wheel_', trafficUrl: '/web-assets/cars_exotic/endurance.glb?v=1' },
-  { name: 'rally_raid', kind: 'exotic', length: 4.58, width: 2.07, height: 1.77, isBus: false, isExotic: true, wheelMode: 'prefix', wheelPrefix: 'Rally_Wheel_', trafficUrl: '/web-assets/cars_exotic/rally_raid.glb?v=1' },
 ];
 
 // smoked glass fix for the ready atlases + winter: road film on the sides, snow on the roof
@@ -228,7 +222,9 @@ export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
   } catch {
     return [];
   }
-  const lib = [];
+  const fleet = await loadFleet(loader, shared);
+  metas = metas.filter((m) => !fleet.has(m.name));
+  const lib = [...fleet.values()].map((f) => ({ name: f.name, ...f.info, isBus: false, fleet: f, levels: f.levels, farParts: f.levels[2].parts }));
   // every file is asked for at once: one after another they take a round trip each
   const early = new Map(), first = (url) => { const p = loader.loadAsync(url); p.catch(() => {}); early.set(url, p); };
   const take = (url) => { const p = early.get(url); early.delete(url); return p || loader.loadAsync(url); };
@@ -256,9 +252,7 @@ export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
       });
       const parts = extractParts(midScene);
       const tUrl = READY_TRAFFIC_OVERRIDES[meta.name] || trafficUrl;
-      const realLen = meta.name === 'camry70' ? 4.61 : (meta.name === 'fit2009' ? 3.39 : meta.length);
-      const realW = meta.name === 'camry70' ? 1.92 : (meta.name === 'fit2009' ? 1.72 : meta.width);
-      lib.push({ ...meta, length: realLen, width: realW, isBus, trafficUrl: tUrl, midParts: parts, farParts: parts });
+      lib.push({ ...meta, isBus, trafficUrl: tUrl, midParts: parts, farParts: parts });
     } catch (err) {
       console.warn('Skipping car', meta.name, err);
     }
@@ -288,12 +282,13 @@ export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
   }
   if (FX_CFG.yard) {
     await Promise.all(lib.map(async (c, i) => {
-      if (!c.farParts?.length) return;
+      if (c.fleet || !c.farParts?.length) return;
       let parts = c.farParts;
       try { if (HERO_MODELS[c.name]) { const g = await loader.loadAsync(HERO_MODELS[c.name]); parts = extractParts(g.scene).map((p) => ({ geometry: smooth(p.geometry), material: c.farParts[0].material.map && p.material.map ? Object.assign(p.material, { roughness: 0.24, metalness: 0.24, envMapIntensity: 1.4 }) : p.material })); for (const p of parts) winterCoat(p.material, shared, c.name !== 'lc200'); } } catch (e) { console.warn('No full model for', c.name, e); parts = c.farParts; }
       c.heroParts = c.isBus ? parts : [...parts, plates(parts, i)];
     }));
   }
+  for (const c of lib) c.share = SHARE[c.name] || 1;
   console.log(`Cars library loaded: ${lib.map((c) => c.name).join(', ')}`);
   return lib;
 }

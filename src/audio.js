@@ -3,10 +3,9 @@ import { clamp, lerp } from './config.js';
 // Port of ChuyAudio.gd using Web Audio API:
 // - Hard limiter (DynamicsCompressorNode)
 // - Ambient beds (city / traffic / park) crossfaded by road distance & day/evening
-// - 5-gear player engine idle + drive crossfade
+// - Player engine by its real revs and load, tyres: squeal on asphalt, hiss on snow and in the wet
 // - 4 nearest AI traffic/bus spatial PannerNode loops
 // - Crosswalk beeper, random Bishkek horns (single/double), footsteps, crashes, doors, phone/order UI
-const GEARS = [0, 18, 36, 58, 85, 130];
 const N_TRAFFIC = 4;
 
 function dbToLin(db) {
@@ -295,6 +294,21 @@ export class AudioSystem {
     node.gain.gain.setTargetAtTime(dbToLin(node.curDb), this.ctx.currentTime, 0.08);
   }
 
+  // Sliding tyres, made on the spot from noise: two narrow bands howl on asphalt, a wide low one hisses on snow, grass and water
+  _tyres(slide, car) {
+    if (!this.tyre) {
+      const c = this.ctx, buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+      const band = (f, q) => { const b = c.createBiquadFilter(), g = c.createGain(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; g.gain.value = 0; src.connect(b); b.connect(g); g.connect(this.out); return { b, g }; };
+      this.tyre = { a: band(880, 22), b: band(1330, 26), h: band(520, 0.7) }; src.start();
+    }
+    const T = this.tyre, t = this.ctx.currentTime, k = clamp((slide - 0.8) / 6, 0, 1), hard = clamp(1 - car.snow * 2, 0, 1) * clamp(1.5 - car.wet * 1.3, 0, 1) * (car.offroad ? 0 : 1);
+    const set = (p, v) => p.setTargetAtTime(v, t, 0.05);
+    set(T.a.g.gain, k * hard * 0.9); set(T.b.g.gain, k * k * hard * 0.6); set(T.h.g.gain, k * (0.10 + 0.22 * (1 - hard)));
+    set(T.a.b.frequency, 800 + k * 170 + Math.random() * 40); set(T.b.b.frequency, 1220 + k * 260 + Math.random() * 60);
+  }
+
   update(dt) {
     if (!this.ctx || this.ctx.state !== 'running' || !this.deps) return;
     const { camera, player, car, life, nav, signals, hud } = this.deps;
@@ -341,20 +355,16 @@ export class AudioSystem {
 
     // Player engine (5 gears crossfade)
     if (this.engIdle && this.engDrive) {
-      const kmh = Math.abs(car.getSpeedKmh());
-      const thr = clamp(Math.abs(car.engineForce) / 3000, 0, 1);
-      let g = 0;
-      for (let i = 1; i < GEARS.length; i++) if (kmh >= GEARS[i]) g = i;
-      const lo = GEARS[g], hi = GEARS[Math.min(g + 1, GEARS.length - 1)];
-      const k = clamp((kmh - lo) / Math.max(1, hi - lo), 0, 1);
-      const rpm = kmh > 2 ? lerp(0.35, 1.0, k) : 0.25 + thr * 0.2;
-      const mix = player.driving ? clamp(kmh / 12 + thr * 0.6, 0, 1) : 0;
-      this.engIdle.src.playbackRate.value = lerp(0.9, 1.25, rpm);
-      this.engDrive.src.playbackRate.value = lerp(0.75, 1.7, rpm) * (1 + 0.05 * g);
+      // the revs and the load come from the engine itself (drive.js)
+      const D = car.drive, thr = clamp(D.pedal, 0, 1), g = D.gear, rpm = clamp((D.rpm - 700) / 5900, 0, 1);
+      const mix = player.driving ? clamp(rpm * 3 + thr * 0.5, 0, 1) : 0;
+      this.engIdle.src.playbackRate.value = lerp(0.9, 1.5, rpm);
+      this.engDrive.src.playbackRate.value = lerp(0.62, 1.95, rpm);
       const base = player.driving ? -4 : -22;
       this._glide(this.engIdle, base + 20 * Math.log10(Math.max(0.01, 1 - mix * 0.85)));
-      this._glide(this.engDrive, base + 20 * Math.log10(Math.max(0.01, mix)) + lerp(-8, 0, thr));
-      if (player.driving && g > this._lastGear && kmh > 10) this.play('car_shift', -12, 0.95 + Math.random() * 0.12);
+      this._glide(this.engDrive, base + 20 * Math.log10(Math.max(0.01, mix)) + lerp(-11, 0, thr) + lerp(-3, 1, rpm));
+      if (player.driving && g > this._lastGear && g > 1 && thr > 0.5) this.play('car_shift', -18, 0.95 + Math.random() * 0.12);
+      this._tyres(player.driving ? D.skid : 0, car);
       this._lastGear = g;
     }
     // Electric/moped scooter motor loop when riding!

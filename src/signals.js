@@ -272,6 +272,18 @@ export class SignalsSystem {
     return null;
   }
 
+  // A street with two carriageways has two crossings, but the map gives a light to one of them only. Cars that come to the
+  // other one from outside obey the same light; those between the two just leave.
+  twinRed(b, px, pz, fx, fz) {
+    const j = this.junctions[b.twin], [cx, cz] = j.c;
+    if ((px - cx) * (b.x - cx) + (pz - cz) * (b.z - cz) < (b.x - cx) ** 2 + (b.z - cz) ** 2 - 4 && Math.abs((px - cx) * (b.z - cz) - (pz - cz) * (b.x - cx)) / Math.hypot(b.x - cx, b.z - cz) < 8) return false;
+    let g = null, best = 0.75;
+    for (const lg of j.legs || []) { const d = Math.abs(fx * lg.u[0] + fz * lg.u[1]); if (d > best) { best = d; g = lg; } }
+    if (!g) return false;
+    const st = this.state(b.twin, g.grp);
+    return st === 0 || (st === 1 && b.ahead > 9);
+  }
+
   stopDistance(px, pz, fx, fz) {
     let best = Infinity;
     const fl = Math.hypot(fx, fz) || 1;
@@ -283,7 +295,7 @@ export class SignalsSystem {
       const ddx = px - cx, ddz = pz - cz;
       if (ddx * ddx + ddz * ddz > 4900) continue;
       for (const lg of j.legs || []) {
-        if (!lg.in) continue;
+        if (!lg.in || lg.inner) continue;
         const [ux, uz] = lg.u;
         const incx = -ux, incz = -uz;
         if (fnx * incx + fnz * incz < 0.75) continue;

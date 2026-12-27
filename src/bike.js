@@ -134,9 +134,9 @@ export class CourierBike {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const nx = this.root.position.x + fx * this.speed * dt;
     const nz = this.root.position.z + fz * this.speed * dt;
-    let col = this.physics.resolveCircle(nx, nz, 0.56);
+    let col = this.physics.resolveCircle(nx, nz, 0.56, this.root.position.y);
     if (this.life) {
-      const dcol = this.life.resolveDynamic(col.x, col.z, 0.58, fx * this.speed, fz * this.speed, true);
+      const dcol = this.life.resolveDynamic(col.x, col.z, 0.58, fx * this.speed, fz * this.speed, true, this.root.position.y);
       if (dcol.hit) {
         col.x = dcol.x; col.z = dcol.z;
         col.hit = true; col.nx = dcol.nx; col.nz = dcol.nz;
@@ -161,7 +161,7 @@ export class CourierBike {
     }
     this.root.position.x = col.x;
     this.root.position.z = col.z;
-    const gy = this.physics.surface(col.x, col.z);
+    const gy = this.physics.surface(col.x, col.z, this.root.position.y);
     this.root.position.y = lerp(this.root.position.y, gy, 1 - Math.exp(-18 * dt));
     this.root.rotation.y = this.yaw;
 

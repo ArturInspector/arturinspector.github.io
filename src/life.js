@@ -5,7 +5,10 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { SIDEWALK_Y, CAR_PALETTE, makeRng, lerpAngle, clamp, lerp } from './config.js';
 import { createCarpaintMaterial, createCarLightMaterial, createBeamMaterial } from './shaders.js';
 import { makeCarProxy } from './instanceLod.js';
-import { randomPaint, getCarShadowParts, isBodyPaintMat, getSharedGlass } from './cars.js';
+import { Drivers } from './drivers.js';
+import { randomPaint, getCarShadowParts, isBodyPaintMat, getSharedGlass, byShare } from './cars.js';
+import { Chassis, hubsOf } from './chassis.js';
+import { FleetDraw, PLATES } from './fleet.js';
 
 // Port of ChuyLife.gd (incl. commit 48678f8 ring recycler + 1fa1009 lamp inset):
 // - 60 AI cars (incl. green Zhongtong CNG buses) recycled into 80–260m ring around player
@@ -102,6 +105,7 @@ export class StreetLife {
     this.cars = [];
     this.claims = new Map();
     this._now = 0;
+    this._turnV = new Map();
     this.peds = [];
     this.mixers = [];
     this._recycleI = 0;
@@ -146,7 +150,7 @@ export class StreetLife {
 
     // Load verified 1-primitive ready Bishkek vehicle prototypes (NO primitive grey marshrutka box!)
     const protos = new Map();
-    const files = this.carLib.map((e) => { const p = loader.loadAsync(e.trafficUrl); p.catch(() => {}); return p; });
+    const files = this.carLib.map((e) => { if (e.fleet) return { scene: new THREE.Group() }; const p = loader.loadAsync(e.trafficUrl); p.catch(() => {}); return p; });
     for (const [i, entry] of this.carLib.entries()) {
       try {
         const gltf = await files[i];
@@ -156,7 +160,8 @@ export class StreetLife {
       }
     }
 
-    const sedans = this.carLib.filter((c) => !c.isBus && !c.isExotic && protos.has(c.name));
+    const sedans = byShare(this.carLib.filter((c) => !c.isBus && !c.isExotic && protos.has(c.name))), mix = makeRng(4242);
+    for (let i = sedans.length - 1; i > 0; i--) { const j = mix.int(0, i); [sedans[i], sedans[j]] = [sedans[j], sedans[i]]; }
     const buses = this.carLib.filter((c) => c.isBus && protos.has(c.name));
     const exotics = this.carLib.filter((c) => c.isExotic && protos.has(c.name));
 
@@ -393,6 +398,8 @@ export class StreetLife {
         steerPivots.push(...ew.steerPivots);
         spinPivots.push(...ew.spinPivots);
         wheelR = ew.wheelR;
+      } else if (entry.fleet) {
+        wheelR = entry.r;
       } else {
         const wi = wheelsDb[entry.name];
         const wRef = entry.width || 1.85;
@@ -433,7 +440,8 @@ export class StreetLife {
       this.group.add(node);
       const aggr = this.rng.next();
       const c = {
-        node, vis, far: false, paint: isExotic ? new THREE.Color(exColor) : new THREE.Color().setRGB(paint[0], paint[1], paint[2], THREE.SRGBColorSpace),
+        node, vis, model: entry.name, fleet: entry.fleet, look: [mix.next(), mix.next(), mix.int(0, PLATES - 1), 0], lit: [0, 0, 0, 0], side: 0, id: i, shadow: shadowMesh, gy: [0, 0, 0, 0], ground: 0,
+        hubs: wheelSpecs.length ? wheelSpecs.map(([, x, r, z]) => [x, r, z]) : hubsOf(entry), far: false, paint: isExotic ? new THREE.Color(exColor) : new THREE.Color().setRGB(paint[0], paint[1], paint[2], THREE.SRGBColorSpace),
         yaw: 0,
         prevYaw: 0,
         lane: -1,
@@ -468,10 +476,16 @@ export class StreetLife {
         lat: 0,
         lcCd: this.rng.range(0, 2),
         braking: false,
+        style: this.rng.next(),                       // some never use the indicator
+        nerve: lerp(5, 1.5, aggr), react: lerp(1.1, 0.3, aggr), latT: 0, sig: 0, aSm: 0, hazard: 0,
       };
       this.cars.push(c);
       this._respawnCar(c, true);
     }
+
+    this.fleetDraw = new FleetDraw(this.group, this.cars);
+    this._lampSetup();
+    for (const c of this.cars) if (!this._lampOf.has(c.model)) this._lampOf.set(c.model, c.fleet ? c.fleet.glows : this._lampSpots(c));
 
     // Load lightweight clothed Bishkek pedestrians (~5k tris vs Xbot's 49k tris = 9.5x lighter!!)
     try {
@@ -663,28 +677,16 @@ export class StreetLife {
       c.s = s;
       c.v = c.vmax * 0.6;
       c.stuck = 0; c.bez = null; c.res = null; c.nextOf = -1;
+      c.lat = c.latT = c.sig = c.anger = c.wait = c.aSm = c.hazard = 0; c.pass = c.kick = null;
       c.yaw = Math.atan2(dx, dz);
-      c.node.position.set(px, 0, pz);
-      c.node.rotation.y = c.yaw;
+      this._pose(c, px, pz, dx, dz, true);
       return;
     }
   }
 
   _place(c) {
-    let [px, pz, dx, dz] = this._lanePoint(c.lane, c.s);
-    if (Math.abs(c.lat) > 0.001) {
-      px += dz * c.lat;
-      pz += -dx * c.lat;
-      const k = 0.12 * clamp(Math.abs(c.lat), 0, 1) * Math.sign(c.lat);
-      dx -= dz * k;
-      dz += dx * k;
-      const dl = Math.hypot(dx, dz) || 1;
-      dx /= dl; dz /= dl;
-    }
-    const targetYaw = Math.atan2(dx, dz);
-    c.yaw = lerpAngle(c.yaw, targetYaw, 0.35);
-    c.node.position.set(px, 0, pz);
-    c.node.rotation.y = c.yaw;
+    const [px, pz, dx, dz] = this._lanePoint(c.lane, c.s);
+    this._pose(c, px + dz * c.lat, pz - dx * c.lat, dx, dz);
   }
 
   _idm(c, v, gap, dv, v0) {
@@ -709,7 +711,7 @@ export class StreetLife {
   // Would car c, moved to (x, z), run into o? Real outlines: a circle of a car's length also caught the oncoming lane
   // 3.5 m away, and two cars that merely passed each other stopped for good, with the street behind them
   _hits(c, o, x, z, fx, fz) {
-    if (o === c || o.lane < 0) return false;
+    if (o === c || o.lane < 0 || Math.abs(o.y - c.y) > 3.3) return false;
     const dx = o.node.position.x - x, dz = o.node.position.z - z;
     if (dx * dx + dz * dz > 170) return false;   // two buses nose to nose
     const co = Math.abs(Math.cos(o.yaw - c.yaw)), si = Math.abs(Math.sin(o.yaw - c.yaw));
@@ -722,12 +724,13 @@ export class StreetLife {
   // Junctions without traffic lights: where lanes cross, or end and turn. { x, z, r } in 60 m cells
   _findBoxes(junctions) {
     const C = 30, cells = new Map(), pts = [], sig = junctions.filter((j) => j.sig);
-    const add = (x, z) => { if (!sig.some((j) => (j.c[0] - x) ** 2 + (j.c[1] - z) ** 2 < 900)) pts.push([x, z]); };
+    // next to a light only a true crossing counts: the second carriageway of a divided street
+    const add = (x, z, cross) => { if (!sig.some((j) => { const d = (j.c[0] - x) ** 2 + (j.c[1] - z) ** 2; return d < (cross ? 144 : 900); })) pts.push([x, z]); };
     this.lanes.forEach((ln, li) => {
       if (ln.gorge) return;
       const p = ln.pts;
       for (let i = 1; i < p.length; i++) {
-        const [ax, az] = p[i - 1], [bx, bz] = p[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / C)), sg = [ax, az, bx, bz, li];
+        const [ax, az] = p[i - 1], [bx, bz] = p[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / C)), sg = [ax, az, bx, bz, li, Boolean(ln.low)];
         for (let k = 0; k <= n; k++) {
           const key = `${Math.floor((ax + (bx - ax) * k / n) / C)},${Math.floor((az + (bz - az) * k / n) / C)}`, l = cells.get(key);
           if (!l) cells.set(key, [sg]); else if (l[l.length - 1] !== sg) l.push(sg);
@@ -737,12 +740,12 @@ export class StreetLife {
       if (ln.next?.some((j) => { const q = this._lanePoint(j, this.joinS.get(`${li}>${j}`) || 0); return dx * q[2] + dz * q[3] < 0.7; })) add(x, z);
     });
     for (const l of cells.values()) for (let i = 0; i < l.length; i++) for (let k = 0; k < i; k++) {
-      const [ax, az, bx, bz, a] = l[i], [cx, cz, dx, dz, b] = l[k];
-      if (a === b) continue;
+      const [ax, az, bx, bz, a, la] = l[i], [cx, cz, dx, dz, b, lb] = l[k];
+      if (a === b || la !== lb) continue;   // one passes under the other
       const rx = bx - ax, rz = bz - az, qx = dx - cx, qz = dz - cz, den = rx * qz - rz * qx;
       if (Math.abs(den) < 0.6 * Math.hypot(rx, rz) * Math.hypot(qx, qz)) continue;
       const t = ((cx - ax) * qz - (cz - az) * qx) / den, u = ((cx - ax) * rz - (cz - az) * rx) / den;
-      if (t > 0 && t < 1 && u > 0 && u < 1) add(ax + rx * t, az + rz * t);
+      if (t > 0 && t < 1 && u > 0 && u < 1) add(ax + rx * t, az + rz * t, true);
     }
     const boxes = [];
     for (const [x, z] of pts) {
@@ -751,7 +754,9 @@ export class StreetLife {
     }
     this.boxes = new Map();
     for (const { x, z, p } of boxes) {
-      const b = { x, z, r: Math.min(20, 6.5 + Math.max(...p.map((q) => Math.hypot(q[0] - x, q[1] - z)))) }, key = `${Math.floor(x / 60)},${Math.floor(z / 60)}`;
+      const twin = junctions.findIndex((j) => j.sig && Math.hypot(j.c[0] - x, j.c[1] - z) < 27 && (j.legs || []).some((g) => (x - j.c[0]) * g.u[0] + (z - j.c[1]) * g.u[1] > 11 && Math.abs((x - j.c[0]) * g.u[1] - (z - j.c[1]) * g.u[0]) < 7));
+      if (twin >= 0) for (const g of junctions[twin].legs) if ((x - junctions[twin].c[0]) * g.u[0] + (z - junctions[twin].c[1]) * g.u[1] > 11) g.inner = true;
+      const b = { x, z, twin, r: Math.min(20, 6.5 + Math.max(...p.map((q) => Math.hypot(q[0] - x, q[1] - z)))) }, key = `${Math.floor(x / 60)},${Math.floor(z / 60)}`;
       if (!this.boxes.has(key)) this.boxes.set(key, []);
       this.boxes.get(key).push(b);
     }
@@ -761,7 +766,7 @@ export class StreetLife {
     const i = Math.floor(px / 60), k = Math.floor(pz / 60);
     for (let a = i - 1; a <= i + 1; a++) for (let c = k - 1; c <= k + 1; c++) for (const b of this.boxes.get(`${a},${c}`) || []) {
       const dx = b.x - px, dz = b.z - pz, ahead = dx * fx + dz * fz - b.r;
-      if (ahead > -0.5 && ahead < max && Math.abs(dx * fz - dz * fx) < b.r - 1) return { x: b.x, z: b.z, r: b.r, ahead: Math.max(0, ahead) };
+      if (ahead > -0.5 && ahead < max && Math.abs(dx * fz - dz * fx) < b.r - 1) return { x: b.x, z: b.z, r: b.r, twin: b.twin, ahead: Math.max(0, ahead) };
     }
     return null;
   }
@@ -813,11 +818,11 @@ export class StreetLife {
       return false;
     };
     const claim = this.claims.get(id);
-    if (claim && claim.c !== c && claim.c.lane >= 0 && !claim.c.res && claim.until > this._now && cross(claim, 0)) return false;
+    if (claim && claim.c !== c && claim.c.lane >= 0 && !claim.c.res && claim.c.why !== 'light' && claim.until > this._now && cross(claim, 0)) return false;
     let ok = true;
     const end = pts[pts.length - 1];
     for (const o of this.cars) {
-      if (o === c || o.lane < 0) continue;
+      if (o === c || o.lane < 0 || Math.abs(o.y - c.y) > 3.3) continue;
       const p = o.node.position, d = Math.hypot(p.x - b.x, p.z - b.z);
       if (d > b.r + 20) continue;
       if (o.res?.id === id) { if (cross(o.res, o.res.i - Math.ceil(o.len / 5), c.bus || o.bus ? 3.7 : 2.7)) { ok = false; break; } }
@@ -851,7 +856,7 @@ export class StreetLife {
     let best = Infinity, bv = 0;
     const sx = -fz, sz = fx;
     for (const o of this.cars) {
-      if (o === me || o.lane < 0) continue;
+      if (o === me || o.lane < 0 || Math.abs(o.y - me.y) > 3.3) continue;
       const rx = o.node.position.x - px;
       const rz = o.node.position.z - pz;
       if (rx * rx + rz * rz > aheadMax * aheadMax) continue;
@@ -877,7 +882,7 @@ export class StreetLife {
     let best = Infinity, who = null;
     const sx = -fz, sz = fx;
     for (const o of this.cars) {
-      if (o === me || o.lane < 0) continue;
+      if (o === me || o.lane < 0 || Math.abs(o.y - me.y) > 3.3) continue;
       const rx = o.node.position.x - px;
       const rz = o.node.position.z - pz;
       if (rx * rx + rz * rz > 1600) continue;
@@ -972,6 +977,7 @@ export class StreetLife {
     const pc = this.playerCarRef?.position || { x: 1e6, z: 1e6 };
     let wCount = 0;
     this._now += dt;
+    const users = this._roadUsers(dt, fp, pc);
 
     for (const c of this.cars) {
       if (c.lane < 0) {
@@ -983,12 +989,16 @@ export class StreetLife {
       const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
       const sx = -fz, sz = fx;
       let v0 = Math.min(c.vmax * c.v0k, (this.lanes[c.lane].speed || 13) * c.v0k);
-      v0 = c.bez ? Math.min(v0, 6.5) : Math.min(v0, this._curveLimit(c.lane, c.s));
+      v0 = c.bez ? Math.min(v0, c.turnV || 6.5) : Math.min(v0, this._aheadLimit(c));
+      if (c.pass) v0 = Math.min(v0, 4.5);
+      const was = c.why;
+      this._kickStep(c, dt);
 
       let [gap, lv] = this._leader(c, px, pz, fx, fz, 1.8, 75);
+      c.why = gap < 20 ? 'car' : '';
       if (this.signals) {
         const nose = c.len * 0.5, sd = this.signals.stopDistance(px + fx * nose, pz + fz * nose, fx, fz);
-        if (sd < Infinity && sd - 0.5 < gap) { gap = Math.max(0.05, sd - 0.5); lv = 0; }
+        if (sd < Infinity && sd - 0.5 < gap) { gap = Math.max(0.05, sd - 0.5); lv = 0; c.why = 'light'; }
         if (c.res) {
           const r = c.res;
           while (r.i < r.pts.length - 1 && (r.pts[r.i + 1][0] - px) ** 2 + (r.pts[r.i + 1][1] - pz) ** 2 < (r.pts[r.i][0] - px) ** 2 + (r.pts[r.i][1] - pz) ** 2) r.i++;
@@ -996,7 +1006,9 @@ export class StreetLife {
         } else if (!c.bez && sd === Infinity) {
           const nx = px + fx * nose, nz = pz + fz * nose, m = Math.max(7, c.v * 1.8);
           const b = this.signals.boxAhead(nx, nz, fx, fz, m) || this._boxAhead(nx, nz, fx, fz, m);
-          if (b && b.ahead - 0.5 < gap && !this._enter(c, b, dt)) { gap = Math.max(0.05, b.ahead - 0.5); lv = 0; }
+          const red = b?.twin >= 0 && this.signals.twinRed(b, nx, nz, fx, fz);
+          if (red && b.ahead - 0.5 < gap) { gap = Math.max(0.05, b.ahead - 0.5); lv = 0; c.why = 'light'; }
+          else if (b && b.ahead - 0.5 < gap && !this._enter(c, b, dt)) { gap = Math.max(0.05, b.ahead - 0.5); lv = 0; c.why = 'enter'; }
         }
       }
       if (!c.bez && !c.res) {   // keep the junction clear: wait at the line while the way out is full
@@ -1005,20 +1017,17 @@ export class StreetLife {
           if (c.nextOf !== c.lane) { c.nextOf = c.lane; c.next = this._pickNext(c.lane); }
           if (c.next >= 0 && left < gap && c.stuck < 20) {
             const js = this.joinS.get(`${c.lane}>${c.next}`) || 0, [ex, ez] = this._lanePoint(c.next, js + 3);
-            for (const o of this.cars) if (o !== c && o.v < 1 && o.lane === c.next && !o.bez && (o.node.position.x - ex) ** 2 + (o.node.position.z - ez) ** 2 < 36) { gap = Math.max(0.05, left); lv = 0; break; }
+            for (const o of this.cars) if (o !== c && o.v < 1 && o.lane === c.next && !o.bez && (o.node.position.x - ex) ** 2 + (o.node.position.z - ez) ** 2 < 36) { gap = Math.max(0.05, left); lv = 0; c.why = 'exit'; break; }
             // into the middle of a street: give way to whoever drives along it
             if (js > 0 && left < 8) for (const o of this.cars) if (o !== c && !o.bez && o.lane >= 0 && o.v > 1 && (o.lane === c.next || this.lanes[c.next].nbr?.includes(o.lane)) && o.s < js + 4 && js - o.s < 8 + o.v * 2.5) { gap = Math.max(0.05, Math.min(gap, left - 1)); lv = 0; break; }
           }
         }
       }
-      for (const q of [fp, pc]) {
-        const rx = q.x - px, rz = q.z - pz;
-        const ah = rx * fx + rz * fz;
-        if (ah > 0 && ah < 30 && Math.abs(rx * sx + rz * sz) < 2.2) {
-          const g = ah - c.len * 0.5 - 1.0;
-          if (g < gap) { gap = Math.max(0.05, g); lv = 0; }
-        }
-      }
+      const [ug, uv, who] = this._userAhead(c, px, pz, fx, fz, users);
+      if (ug < gap) { gap = ug; lv = uv; c.why = 'user'; }
+      this._temper(c, c.why === 'user' || c.pass ? who : null, ug, dt);
+      // nobody starts in the same instant the light changes
+      if (was === 'light' && c.why !== 'light' && c.v < 0.3) c.wait = Math.max(c.wait, c.react * (0.6 + 0.8 * this.rng.next()));
 
       let a = this._idm(c, c.v, gap, c.v - lv, v0);
       let side = 0;   // a pocket at the stop: the bus leaves its lane to the right
@@ -1043,7 +1052,9 @@ export class StreetLife {
       }
       if (c.wait > 0) { c.wait -= dt; a = -c.dec * 2.0; }
       a = clamp(a, -9.0, c.acc);
+      a = c.aSm = clamp(a, c.aSm - 45 * dt, c.aSm + 9 * dt);   // the foot needs time too
       c.v = Math.max(0, c.v + a * dt);
+      if (!c.v && a < 0) c.aSm = 0;
       c.stuck = c.v > 1 ? Math.max(0, (c.stuck || 0) - dt * 3) : (c.stuck || 0) + dt;   // fades: the turn lasts until the junction is behind
       if (c.stuck > 45 && this._unseen(px, pz, fp)) { c.lane = -1; c.stuck = 0; continue; }   // a jam out of sight dissolves
 
@@ -1053,8 +1064,8 @@ export class StreetLife {
         c.braking = bk;
         c.tailMesh.material = bk ? c.tailMatBrake : c.tailMatIdle;
       }
-      c.headMesh.visible = nightOn;
-      c.tailMesh.visible = nightOn; // NO floating orange rectangles in daylight over baked real taillights!
+      c.headMesh.visible = nightOn && !c.fleet;
+      c.tailMesh.visible = nightOn && !c.fleet; // NO floating orange rectangles in daylight over baked real taillights!
       // Distance culling & shadow LOD for AI cars
       const cd2 = (px - fp.x) ** 2 + (pz - fp.z) ** 2;
       c.node.visible = cd2 < 210 * 210;
@@ -1071,13 +1082,15 @@ export class StreetLife {
       }
 
       c.lcCd -= dt;
-      if (c.lcCd <= 0 && !c.bez && !c.res && c.v > 2.0 && Math.abs(c.lat) < 0.1) {
+      if (c.lcCd <= 0 && !c.pass && !c.kick && !c.bez && !c.res && c.v > 2.0 && Math.abs(c.lat) < 0.1) {
         c.lcCd = 1.2;
         if (!c.bus) this._tryLaneChange(c, px, pz, fx, fz, a, c.v, v0);
       }
-      const latStep = dt * clamp(c.v * 0.12, 0.4, 1.6);
-      if (Math.abs(c.lat - side) <= latStep) c.lat = side;
-      else if (!side || c.v > 0.5) c.lat -= Math.sign(c.lat - side) * latStep;
+      const latT = side || c.latT;
+      const latStep = dt * (c.pass || Math.abs(latT) > 0 ? Math.min(c.v * 0.6, 2.2) : Math.min(c.v * 0.28, 1.6));   // no sideways sliding on the spot
+      if (Math.abs(c.lat - latT) <= latStep) c.lat = latT;
+      else c.lat -= Math.sign(c.lat - latT) * latStep;
+      if (!c.bus && !c.exotic && !c.far) { c.dive = lerp(c.dive || 0, clamp(-a * 0.007, -0.016, 0.034), Math.min(1, dt * 6)); }
 
       if (c.bez) {
         const [p0, p1, p2, p3, bLen] = c.bez;
@@ -1098,15 +1111,14 @@ export class StreetLife {
           let bezBlocked = false;
           for (const o of this.cars) if (this._hits(c, o, q[0], q[1], fx, fz)) { bezBlocked = true; break; }
           if (bezBlocked) {
+            c.byAt = this._now;
             c.v = 0;
             c.wait = Math.max(c.wait, 0.5);
           } else {
             c.bt = nextBt;
             const q2 = ev(Math.min(1, c.bt + 0.02));
             const dd = Math.hypot(q2[0] - q[0], q2[1] - q[1]);
-            if (dd > 1e-4) c.yaw = lerpAngle(c.yaw, Math.atan2(q2[0] - q[0], q2[1] - q[1]), 0.5);
-            c.node.position.set(q[0], 0, q[1]);
-            c.node.rotation.y = c.yaw;
+            if (dd > 1e-4) this._pose(c, q[0], q[1], (q2[0] - q[0]) / dd, (q2[1] - q[1]) / dd);
           }
         }
         if (c.node.visible && !c.far) {
@@ -1120,10 +1132,10 @@ export class StreetLife {
           if (c.wheelSpecs?.length && this.wTireIm) {
             this._wQ.setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.yaw);
             this._wCarM.compose(c.node.position, this._wQ, this._wScl.set(1, 1, 1));
-            for (const [isFront, lx, r, lz, sx] of c.wheelSpecs) {
-              this._wEul.set(c.wheelSpin, (isFront ? c.steer : 0) + (sx < 0 ? Math.PI : 0), 0, 'YXZ');
+            for (const [k, [isFront, lx, r, lz, sx]] of c.wheelSpecs.entries()) {
+              this._wEul.set(c.wheelSpin * sx, (isFront ? c.steer : 0) + (sx < 0 ? Math.PI : 0), 0, 'YXZ');
               this._wQ.setFromEuler(this._wEul);
-              this._wSteerM.compose(this._wPos.set(lx, r, lz), this._wQ, this._wScl.set(r, r, r));
+              this._wSteerM.compose(this._wPos.set(lx, r + c.gy[k] - c.ground, lz), this._wQ, this._wScl.set(r, r, r));
               this._wOutM.multiplyMatrices(this._wCarM, this._wSteerM);
               this.wTireIm.setMatrixAt(wCount, this._wOutM);
               this.wBarrelIm.setMatrixAt(wCount, this._wOutM);
@@ -1136,16 +1148,17 @@ export class StreetLife {
         continue;
       }
 
+      if (this._backOff(c, fx, fz, dt)) { c.prevYaw = c.yaw; continue; }
       const prevS = c.s;
       const nextS = c.s + c.v * dt;
       // Hard anti-overlap guard: NEVER allow two AI cars to merge nose-to-nose or side-by-side!
-      let blocked = false;
+      let blocked = false, by = null;
       const npt = this._lanePoint(c.lane, Math.min(nextS, this.laneLen[c.lane][this.laneLen[c.lane].length - 1]));
       npt[0] += npt[3] * c.lat; npt[1] -= npt[2] * c.lat;   // half-way through a lane change the car is not on its lane yet
-      for (const o of this.cars) if (this._hits(c, o, npt[0], npt[1], fx, fz)) { blocked = true; break; }
+      for (const o of this.cars) if (this._hits(c, o, npt[0], npt[1], fx, fz)) { blocked = true; by = o; break; }
       if (blocked) {
         c.v = 0;
-        c.wait = Math.max(c.wait, 0.7);
+        c.wait = Math.max(c.wait, 0.7); c.by = by; c.byAt = this._now;
         c.s = prevS;
       } else {
         c.s = nextS;
@@ -1155,13 +1168,17 @@ export class StreetLife {
         const nl = c.nextOf === c.lane ? c.next : this._pickNext(c.lane);
         c.nextOf = -1;
         if (nl < 0) { c.lane = -1; continue; }
-        const turn = this._turn(c.lane, nl);
+        const turn = this._turn(c.lane, nl), info = this._turnV.get(`${c.lane}>${nl}`) ?? this._turnInfo(c.lane, nl, `${c.lane}>${nl}`);
+        const [ex, ez, edx, edz] = this._lanePoint(c.lane, 1e9), sx0 = ex + edz * c.lat, sz0 = ez - edx * c.lat;
+        c.turnV = info.v;
         c.joinAt = turn.at;
         c.lane = nl;
         c.s = c.joinAt;
-        c.lat = 0;
+        c.latT = 0; c.pass = null;
         if (turn.g > 1.5) {
+          c.lat = 0;
           c.bez = turn.bez;
+          c.bez[0] = [sx0, sz0];          // from where the car really is
           c.bt = 0;
           continue;
         }
@@ -1180,10 +1197,10 @@ export class StreetLife {
         if (c.wheelSpecs?.length && this.wTireIm) {
           this._wQ.setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.yaw);
           this._wCarM.compose(c.node.position, this._wQ, this._wScl.set(1, 1, 1));
-          for (const [isFront, lx, r, lz, sx] of c.wheelSpecs) {
-            this._wEul.set(c.wheelSpin, (isFront ? c.steer : 0) + (sx < 0 ? Math.PI : 0), 0, 'YXZ');
+          for (const [k, [isFront, lx, r, lz, sx]] of c.wheelSpecs.entries()) {
+            this._wEul.set(c.wheelSpin * sx, (isFront ? c.steer : 0) + (sx < 0 ? Math.PI : 0), 0, 'YXZ');
             this._wQ.setFromEuler(this._wEul);
-            this._wSteerM.compose(this._wPos.set(lx, r, lz), this._wQ, this._wScl.set(r, r, r));
+            this._wSteerM.compose(this._wPos.set(lx, r + c.gy[k] - c.ground, lz), this._wQ, this._wScl.set(r, r, r));
             this._wOutM.multiplyMatrices(this._wCarM, this._wSteerM);
             this.wTireIm.setMatrixAt(wCount, this._wOutM);
             this.wBarrelIm.setMatrixAt(wCount, this._wOutM);
@@ -1194,6 +1211,9 @@ export class StreetLife {
       }
       c.prevYaw = c.yaw;
     }
+    this._tick = (this._tick || 0) + 1;
+    for (const c of this.cars) if (c.lane >= 0 && c.node.visible) this._ride(c, dt, (c.node.position.x - fp.x) ** 2 + (c.node.position.z - fp.z) ** 2);
+    this.fleetDraw?.step(fp, (this.shared?.uNight?.value || 0) > 0.22, this._now);
     if (this.farIm) {
       let n = 0;
       for (const c of this.cars) {
@@ -1264,23 +1284,23 @@ export class StreetLife {
         for (const m of p.meshes) m.castShadow = cast;
       }
     }
+    this._lampStep();
     this._recycle(fp);
   }
 
   // Lightweight vehicle/ped dynamic collisions (dual-circle capsule per AI car/bus + ped sidestep reaction)
-  resolveDynamic(x, z, r, vx = 0, vz = 0, isVehicle = false) {
+  resolveDynamic(x, z, r, vx = 0, vz = 0, isVehicle = false, y = 0) {
     let hit = false, nx = 0, nz = 0, impact = 0;
     const spd = Math.hypot(vx, vz);
     for (const c of this.cars) {
-      if (c.lane < 0 || !c.node.visible) continue;
+      if (c.lane < 0 || !c.node.visible || Math.abs(c.y - y) > 3.3) continue;
       const cx = c.node.position.x, cz = c.node.position.z;
       const maxD = c.len * 0.5 + c.width * 0.5 + r + 1.0;
       if ((x - cx) ** 2 + (z - cz) ** 2 > maxD * maxD) continue;
       const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
       const cr = c.width * 0.5;
       const halfSpan = Math.max(0.2, c.len * 0.5 - cr);
-      const pts = c.bus ? [-halfSpan, 0, halfSpan] : [-halfSpan * 0.72, halfSpan * 0.72];
-      for (const off of pts) {
+      for (const off of [-halfSpan, 0, halfSpan]) {
         const ax = cx + fx * off, az = cz + fz * off;
         const dx = x - ax, dz = z - az;
         const d2 = dx * dx + dz * dz;
@@ -1296,8 +1316,9 @@ export class StreetLife {
           if (relVn > impact) impact = relVn;
           nx = unx; nz = unz; hit = true;
           // one pause per touch: renewed every frame it kept the car, and the scooter wedged behind it, standing for ever
-          if (!(c.touchT > this._now)) { c.wait = Math.max(c.wait, 1.5); c.v *= 0.2; }
+          if (!(c.touchT > this._now)) { c.wait = Math.max(c.wait, 0.8); c.v *= 0.2; }
           c.touchT = this._now + 6;
+          if (isVehicle && relVn > 0.6) this._shove(c, -unx, -unz, relVn, ax + unx * cr, az + unz * cr);
         }
       }
     }
@@ -1355,3 +1376,5 @@ export class StreetLife {
     }
   }
 }
+
+Object.assign(StreetLife.prototype, Chassis, Drivers);

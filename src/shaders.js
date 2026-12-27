@@ -2,6 +2,7 @@ import { SQUARE_GLSL, PAVE_GLSL } from './square.js';
 import { LIFT_FN, lifted } from './terrain.js';
 import * as THREE from 'three';
 import { FX_CFG } from './config.js';
+import { ICE_GLSL } from './drive.js';
 import { LAWN_GLSL, lawnUniforms, preciseNoise, WINTER_GLSL, winterUniforms } from './lawn.js';
 
 // Shared noise helpers (ported directly from godot/shaders/chuy/noise.gdshaderinc)
@@ -105,7 +106,7 @@ export function createShaderUniforms() {
 }
 
 // Real Bishkek winter height-inversion smog (dense warm-ashy brown-grey blanket hugging the basin up to ~80-120m!)
-const HEIGHT_SMOG_GLSL = /* glsl */ `
+export const HEIGHT_SMOG_GLSL = /* glsl */ `
 vec3 applyHeightSmog(vec3 col, vec3 wpos, float uSmog, float uNight, vec3 uSunDir) {
   if (uSmog <= 0.001) return col;
   vec3 dvec = wpos - cameraPosition;
@@ -498,6 +499,7 @@ uniform float asph3_size;
 #endif
 uniform vec4 block_rect;
 varying vec3 vWPos;
+${ICE_GLSL}
 float water_pre(vec2 p) {
   return smoothstep(0.66, 0.72, fbm3(p * 0.06 + 3.0) + uWetness * 0.1) * uWetness;
 }
@@ -613,6 +615,12 @@ if (uSnow > 0.01) {
   _col = mix(_col, _snowCol, _sn);
   _rough = mix(_rough, 0.90, _sn);
   _rough = mix(_rough, 0.26, _rut * uSnow * 0.55);
+  ${real ? '' : `// rolled ice: grey-blue glass over the asphalt, the same patches that take the grip away (drive.js)
+  float _ice = iceAt(_p) * smoothstep(0.3, 0.6, uSnow);
+  _col = mix(_col, vec3(0.15, 0.195, 0.24) * (0.8 + 0.35 * _rn), _ice * 0.85);
+  _col = mix(_col, vec3(0.40, 0.45, 0.50), _ice * smoothstep(0.45, 0.8, fbm3(_p * vec2(0.5, 1.6) + 5.0)) * 0.7);
+  _rough = mix(_rough, 0.13, _ice);
+  _nrm = mix(_nrm, vec3(0.5, 0.5, 1.0), _ice * 0.85);`}
 }
 // Grounded weathered Bishkek dark bitumen (#2B2E33..#3E4248 sRGB under ACES, NOT light grey primer!)
 ${real ? `// microdistrict driveway: sun-bleached grey, dust drifts at the kerb, square patches, drips where cars stand
@@ -1666,82 +1674,6 @@ diffuseColor.rgb = _col;
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = _bemit;');
   };
   return mat;
-}
-
-// 11. Ala-Too mountains (fog disabled, custom distance dust haze + snowline + night southern valley glow)
-export function createMountainMaterial(satTex, shared) {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      sat_albedo: { value: satTex },
-      uNight: shared.uNight,
-      uSmog: shared.uSmog,
-      uSnow: shared.uSnow,
-      uSunDir: shared.uSunDir,
-    },
-    side: THREE.DoubleSide,
-    fog: false,
-    vertexShader: /* glsl */ `
-      ${LIFT_FN}
-      varying vec2 vUv;
-      varying vec3 vWorld;
-      varying vec3 vNrm;
-      void main() {
-        vUv = uv;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorld = wp.xyz;
-        vNrm = normalize(mat3(modelMatrix) * normal);
-        wp.y -= terrainH(cameraPosition.xz);   // seen from higher up the range sinks
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      ${NOISE_GLSL}
-      ${HEIGHT_SMOG_GLSL}
-      uniform sampler2D sat_albedo;
-      uniform float uNight;
-      uniform float uSmog;
-      uniform float uSnow;
-      uniform vec3 uSunDir;
-      varying vec2 vUv;
-      varying vec3 vWorld;
-      varying vec3 vNrm;
-      void main() {
-        vec3 sat = texture2D(sat_albedo, vUv).rgb;
-        float rock_det = vnoise(vWorld.xz * 0.0045) * 0.6 + vnoise(vWorld.xz * 0.018) * 0.4;
-        float slope_up = clamp(vNrm.y, 0.0, 1.0);
-        float gully = vnoise(vWorld.xz * vec2(0.004, 0.0012) + 7.0);
-        float alt_snow = smoothstep(3000.0, 3500.0, vWorld.y + (rock_det - 0.5) * 520.0 + (gully - 0.5) * 380.0) * smoothstep(0.30, 0.62, slope_up);
-        vec3 alpine_rock = mix(vec3(0.075, 0.078, 0.086), vec3(0.16, 0.155, 0.148), rock_det);
-        vec3 glacier_snow = vec3(0.76, 0.81, 0.88) * (0.88 + 0.16 * rock_det);
-        vec3 base = mix(sat * 0.75 * vec3(1.0, 0.95, 0.85), alpine_rock, 0.4 * smoothstep(1500.0, 2800.0, vWorld.y));
-        base = mix(base, glacier_snow * 1.15, alt_snow * 0.92);
-        float dist_km = clamp((vWorld.z - 1500.0) / 36000.0, 0.0, 1.0);
-        vec3 haze_col = mix(vec3(0.52, 0.61, 0.74), vec3(0.020, 0.028, 0.052), uNight);
-        float haze_amt = clamp(0.14 + pow(dist_km, 0.85) * mix(0.34, 0.60, uNight), 0.0, 0.75) * (1.0 - alt_snow * 0.4) * (1.0 - smoothstep(1500.0, 3500.0, vWorld.y) * 0.3);
-        vec3 moon_snow = vec3(0.11, 0.15, 0.23) * alt_snow * uNight;
-        vec3 col = mix(base * mix(1.0, 0.15, uNight) + moon_snow, haze_col, haze_amt);
-        if (uNight > 0.01) {
-          float in_valley = (1.0 - smoothstep(180.0, 520.0, vWorld.y)) * (1.0 - smoothstep(1400.0, 6800.0, vWorld.z));
-          if (in_valley > 0.005) {
-            float r_archa = smoothstep(65.0, 210.0, abs(vWorld.x - (-950.0 + vWorld.z * 0.11)));
-            float r_alam = smoothstep(75.0, 230.0, abs(vWorld.x - (1450.0 - vWorld.z * 0.08)));
-            float aitmatov = 1.0 - smoothstep(14.0, 52.0, abs(vWorld.x - (-1280.0 - vWorld.z * 0.05)));
-            float sovetskaya = 1.0 - smoothstep(14.0, 52.0, abs(vWorld.x - (560.0 - vWorld.z * 0.04)));
-            float akhunbaev = 1.0 - smoothstep(12.0, 46.0, abs(vWorld.z - 2350.0));
-            float yuzh = 1.0 - smoothstep(16.0, 58.0, abs(vWorld.z - 3850.0));
-            float main_art = clamp(aitmatov + sovetskaya + akhunbaev * 0.8 + yuzh * 0.9, 0.0, 1.0);
-            float cluster = smoothstep(0.36, 0.78, vnoise(vWorld.xz * 0.0022) * 0.65 + vnoise(vWorld.xz * 0.009) * 0.35);
-            vec3 art_col = mix(vec3(1.0, 0.62, 0.24), vec3(0.92, 0.86, 0.74), yuzh * 0.6);
-            col += (art_col * main_art * 0.24 + vec3(0.95, 0.56, 0.20) * cluster * 0.055) * in_valley * r_archa * r_alam * uNight;
-          }
-        }
-        gl_FragColor = vec4(col, 1.0);
-        gl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWorld, uSmog, uNight, uSunDir);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
-  });
 }
 
 // 12. TSUM LED billboard

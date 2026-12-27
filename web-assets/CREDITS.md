@@ -3,6 +3,8 @@
 - **Microsoft Rocketbox** (`characters/rocketbox/`) — MIT License (`github.com/microsoft/Microsoft-Rocketbox`).
 - **Three.js Ferrari 458** (`cars_exotic/ferrari_458.glb`) — MIT License (`github.com/mrdoob/three.js`).
 - **Collect Cars** (`cars_exotic/hypercar.glb`, `endurance.glb`, `rally_raid.glb`) — open repository (`github.com/drcollect/collect-cars`).
+- **Toyota Camry 2020** by ItsDiyor (`fleet/camry70*.glb`) — CC BY 4.0 (`sketchfab.com/3d-models/toyota-camry-2020-236a5a6e2fa6420fbdf641f4800cd544`); changed: badges and show plate removed, textures baked to vertex colours, levels of detail (`scripts/blender/build_fleet.py`).
+- **Honda Fit** (`fleet/fit2009.glb`) — origin and licence of the source `FITFINAL.glb` UNKNOWN, placeholder until a licensed model replaces it.
 - **Mint.gg Vehicles** (`cars_extra/`) — CC0 1.0 Public Domain (`mint.gg`).
 - **Poly Haven Street Props** (`props_ph/`) — CC0 1.0 Public Domain (`polyhaven.com`).
 - **AmbientCG Paving Textures** (`textures/paving/`) — CC0 1.0 Public Domain (`ambientcg.com`).
