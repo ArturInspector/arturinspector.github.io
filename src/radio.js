@@ -7,7 +7,7 @@ export class RadioPlayer {
     this.stations = [];            // [{ name, tracks }]
     this.st = 0; this.index = 0;
     this.audio = new Audio();
-    this.audio.preload = 'metadata';
+    this.audio.preload = 'none';   // a song would take the line from the city while it loads; play() fetches it
     this.baseVol = 0.28;
     this.ducked = false; this.held = false;
     this.playing = false;

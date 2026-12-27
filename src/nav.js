@@ -45,7 +45,7 @@ class Graph {
     this.grid = new Map();
     this.low = new Set();   // points under the bridges (underpass.js)
   }
-  _k(ix, iz) { return `${ix},${iz}`; }
+  _k(ix, iz) { return (ix + 32768) * 65536 + iz + 32768; }
   addPoint(x, z) {
     const id = this.pts.length;
     this.pts.push([x, z]);

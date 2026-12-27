@@ -1,3 +1,4 @@
+import { uploadPictures } from './pictures.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SIDEWALK_Y, hash2, makeRng, FX_CFG } from './config.js';
@@ -73,6 +74,10 @@ async function fetchData() {
   if (h[0] !== 0x1f || h[1] !== 0x8b) return JSON.parse(new TextDecoder().decode(buf));
   return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
 }
+
+const CAM_SHOT = new URLSearchParams(globalThis.location?.search).has('cam');
+const NEAR_ZONE = 700;   // m from the start: ground maps of the zones nearer than this are there before the start button
+const BLANK = { splat: 'rgb(0,127,0)', aux: 'rgb(255,255,5)' };   // the commonest pixel of the maps
 
 function flatGeo(v0, idx0, y) {
   const [v, idx] = subdivide(v0, idx0);
@@ -177,6 +182,19 @@ export class Uptown {
   }
 
   // seasons change while the camera stands still
+  // after the start button: ground maps of the far zones, one by one
+  async loadLate(renderer) {
+    const L = new THREE.TextureLoader();
+    for (const [t, name] of this.late.splice(0)) {
+      try {
+        const img = (await L.loadAsync(URL_ROOT + name)).image;
+        t.dispose();   // the blank one had another size
+        t.source = new THREE.Source(img); t.needsUpdate = true;
+        await uploadPictures(renderer, [t]);
+      } catch (e) { console.warn('ground map', name, e); }
+    }
+  }
+
   seasonChanged(p) {
     if (!this.treeField) return;
     this._season();
@@ -191,6 +209,7 @@ export class Uptown {
 
   async build(builder, data) {
     this.b = builder;
+    this.start = CAM_SHOT ? null : data.start; this.late = [];
     if (FX_CFG.yard) this.d.parked = this.d.parked.filter((p) => Math.hypot(p[0] - WINTER.drain[0], p[1] - WINTER.drain[1]) > 6 && !WINTER.cars.some((c) => Math.hypot(p[0] - c[0], p[1] - c[1]) < 4.5)).concat(WINTER.cars);
     this.root = new THREE.Group();
     this.root.name = 'Uptown';
@@ -282,7 +301,18 @@ export class Uptown {
     const zone = {};
     await Promise.all(Array.from({ length: nx * nz }, async (_, k) => {
       const i = k % nx, j = Math.floor(k / nx), key = `${i}${j}`;
-      const [splat, aux] = await Promise.all([load(`splat_${key}.png`), load(`aux_${key}.png`)]);
+      const s = this.start, away = s ? Math.hypot(Math.max(x0 + i * zw - s.x, 0, s.x - x0 - (i + 1) * zw), Math.max(z0 + j * zh - s.z, 0, s.z - z0 - (j + 1) * zh)) : 0;
+      let splat, aux;
+      if (away < NEAR_ZONE) [splat, aux] = await Promise.all([load(`splat_${key}.png`), load(`aux_${key}.png`)]);
+      else {   // kilometres from the start: plain until late() brings the pictures, right after the start button
+        [splat, aux] = [BLANK.splat, BLANK.aux].map((px) => {
+          const t = new THREE.Texture(Object.assign(document.createElement('canvas'), { width: 1, height: 1 })), c = t.image.getContext('2d');
+          c.fillStyle = px; c.fillRect(0, 0, 1, 1);
+          t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; t.needsUpdate = true;
+          return t;
+        });
+        this.late.push([splat, `splat_${key}.png`], [aux, `aux_${key}.png`]);
+      }
       const pack = { ...b.groundTex, splat, aux, lane, real: FX_CFG.yard }, rect = [x0 + i * zw, z0 + j * zh, zw, zh];
       zone[key] = { splat, aux, rect, ground: createGroundMaterial(pack, rect, b.shared, false), road: createAsphaltMaterial(pack, rect, b.shared) };
     }));

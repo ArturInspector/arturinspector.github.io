@@ -1,3 +1,4 @@
+import { installEarlyPictures, uploadPictures } from './pictures.js';
 import { startCover } from './cover.js';
 import { prepareShops } from './shops.js';
 import * as THREE from 'three';
@@ -84,6 +85,7 @@ async function boot() {
   // the hosted build has smaller copies of the heavy textures and models for phones (tools/slim_build.py)
   const small = LITE && window.__PHONE__ ? new Set(window.__PHONE__) : null;
   if (small) THREE.DefaultLoadingManager.setURLModifier((u) => { const [p, q] = u.split('?'); return small.has(p) ? p.replace(/\.(\w+)$/, '.m.$1') + (q ? `?${q}` : '') : u; });
+  installEarlyPictures();
   patchHeightFog();   // ?fx=1: before any material compiles
   if (!LITE && params.get('uptown') !== '0') patchTerrain();   // hills (src/terrain.js)
   const canvas = document.getElementById('gl');
@@ -134,7 +136,7 @@ async function boot() {
   data.uptown = Boolean(uptown);
   uptown?.mergeBuildings(data);
   if (uptown && params.get('at')) uptown.spawnAt(data, params.get('at'));
-  const at0 = (CAM && (params.get('cpos') || params.get('campos'))?.split(',').map(Number)) || [data.spawn.x, 0, data.spawn.z];
+  const at0 = (CAM && (params.get('cpos') || params.get('campos'))?.split(',').map(Number)) || BACK?.pos || [data.spawn.x, 0, data.spawn.z];
   data.start = { x: at0[0], z: at0[2] };   // what is near it is loaded first, the rest on approach
   await builder.build(data, progress);
   if (uptown) {
@@ -236,12 +238,7 @@ async function boot() {
       }
     });
     progress(0.97, 'Загружаем текстуры…');
-    let i = 0, t0 = performance.now();
-    for (const t of seen) {
-      renderer.initTexture(t);
-      i++;
-      if (performance.now() - t0 > 30) { progress(0.97 + 0.02 * (i / seen.size)); await pause(); t0 = performance.now(); }
-    }
+    await uploadPictures(renderer, seen, (k) => progress(0.97 + 0.02 * k));
     const turn = player.camYaw;
     for (let k = 0; k < 4; k++) {
       player.camYaw = turn + k * Math.PI / 2;
@@ -806,6 +803,8 @@ async function boot() {
     if (params.get('warm') !== '1') await warmUp();
   }
   progress(1.0, 'Готово!');
+  window.__EARLY__?.left.clear();
+  setTimeout(() => uptown?.loadLate(renderer), 1500);
   if (CAM || AUTO_START) loadEl.classList.add('hidden');
   else loadEl.classList.add('ready');
   if (CAM) {

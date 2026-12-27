@@ -1,17 +1,18 @@
 // CC0 PBR surface sets from web-three/assets/materials (ambientCG, Poly Haven; see assets/CREDITS.md).
 // Each set: albedo.webp (sRGB), normal.webp (OpenGL), orm.webp (AO, roughness, metal). ?pbr=0 turns them off.
+import { earlyPicture } from './pictures.js';
 import * as THREE from 'three';
 import { FX_CFG } from './config.js';
 
 const BASE = '/web-assets/materials/';
 
 function loadImage(url) {
-  return new Promise((resolve) => {
+  return earlyPicture(url).then((early) => early || new Promise((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
     img.src = url;
-  });
+  }));
 }
 
 function setupRepeat(tex, srgb, aniso) {

@@ -168,6 +168,8 @@ function mergeGeos(list) {
 
 const TREE_MID = 140;        // m: leaf-card trees inside, impostors outside (a card is smaller than a pixel there)
 const LANDMARK_R = 1300;     // m
+const CAM_SHOT = new URLSearchParams(globalThis.location?.search).has('cam');
+const START_R = 450;         // m: models without a light far version: the near ones are there before the start button, the others come one by one right after
 
 export class CityBuilder {
   constructor(scene, physics, sharedUniforms, carLib, maxAniso = 16, renderer = null) {
@@ -1585,15 +1587,21 @@ if (uSnow > 0.01) {
 
   // --------------------------------------------------------------- landmarks
   // landmark.json "lods" + "lod_dist_m" -> THREE.LOD (files next to the model), else the model alone
-  async _loadLandmarkNode(lm) {
+  // away: distance to the start. Levels that only show nearer than that are left for later: node.userData.later()
+  async _loadLandmarkNode(lm, away = 0) {
     const lods = Array.isArray(lm.lods) ? lm.lods : [];
     if (lods.length < 2) return (await this.gltfLoader.loadAsync(lm.url)).scene;
     const dir = lm.url.slice(0, lm.url.lastIndexOf('/') + 1);
     const dist = Array.isArray(lm.lod_dist_m) ? lm.lod_dist_m : [0, 220, 600];
-    const scenes = await Promise.all(lods.map((f) => this.gltfLoader.loadAsync(dir + f).then((g) => g.scene)));
+    const from = (i) => Number(dist[i] ?? i * 300), one = (i) => this.gltfLoader.loadAsync(dir + lods[i]).then((g) => g.scene);
+    const all = lods.map((_, i) => i), later = all.filter((i) => i + 1 < lods.length && from(i + 1) < away - 150), now = all.filter((i) => !later.includes(i));
+    const scenes = await Promise.all(now.map(one));
     const lod = new THREE.LOD();
-    scenes.forEach((sc, i) => lod.addLevel(sc, Number(dist[i] ?? i * 300)));
+    scenes.forEach((sc, i) => lod.addLevel(sc, from(now[i])));
     lod.name = `LM_${lm.name}`;
+    if (later.length) lod.userData.later = async (dress) => {
+      for (const i of later.reverse()) { const sc = await one(i); dress(sc); lod.addLevel(sc, from(i)); }
+    };
     return lod;
   }
 
@@ -1617,6 +1625,7 @@ if (uSnow > 0.01) {
         if (['history_museum', 'manas_monument', 'state_flagpole'].includes(lm.name)) lmById.delete(id);
       }
     }
+    const now = [];
     // 1. Drop-in hand-built landmarks (Ala-Too cinema, Artists' House, ..., the city group); context ring included
     for (const b of [...this.data.buildings, ...(this.data.ctx_buildings || [])]) {
       const id = Number(b.id);
@@ -1633,9 +1642,10 @@ if (uSnow > 0.01) {
         continue;
       }
       if (lm.name === 'tsum_aichurek') this._hasTsumHero = true;
+      const [lx, lz] = b.outer[0], st = this.data.uptown && this.data.start, away = st ? Math.hypot(lx - st.x, lz - st.z) : 0;
       const put = async () => {
       try {
-        const node = await this._loadLandmarkNode(lm);
+        const node = await this._loadLandmarkNode(lm, away);
         let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
         for (const p of b.outer) {
           minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]);
@@ -1651,20 +1661,24 @@ if (uSnow > 0.01) {
         node.scale.setScalar(sc);
         node.rotation.y = ((lm.yaw_deg || 0) * Math.PI) / 180;
         node.position.set((minX + maxX) * 0.5, Number(b.base) + SIDEWALK_Y, (minZ + maxZ) * 0.5);
-        boostTexAniso(node, this.maxAniso);
-        node.traverse((o) => {
-          if (!o.isMesh) return;
-          o.castShadow = true;
-          o.receiveShadow = true;
-          if (lm.name === 'tsum_aichurek') {
-            this._hasTsumHero = true;
-            this._scrMat ||= createLedScreenMaterial(this.shared);
-            const mats = Array.isArray(o.material) ? o.material : [o.material];
-            if (mats.some((m) => /led_screen/i.test(m?.name || ''))) {
-              o.material = this._scrMat;
+        const dress = (root) => {
+          boostTexAniso(root, this.maxAniso);
+          root.traverse((o) => {
+            if (!o.isMesh) return;
+            o.castShadow = true;
+            o.receiveShadow = true;
+            if (lm.name === 'tsum_aichurek') {
+              this._hasTsumHero = true;
+              this._scrMat ||= createLedScreenMaterial(this.shared);
+              const mats = Array.isArray(o.material) ? o.material : [o.material];
+              if (mats.some((m) => /led_screen/i.test(m?.name || ''))) {
+                o.material = this._scrMat;
+              }
             }
-          }
-        });
+          });
+        };
+        dress(node);
+        if (node.userData.later) this.pendingLandmarks.push({ x: lx, z: lz, put: () => node.userData.later(dress).catch((e) => console.warn('Landmark detail failed', lm.name, e)) });
         if (lm.name === 'tsum_aichurek' && this._screenMeshes) {
           for (const sm of this._screenMeshes) sm.visible = false;
         }
@@ -1677,10 +1691,10 @@ if (uSnow > 0.01) {
       };
       this.physics.addBuildingPoly(b.outer, Number(b.base), Number(b.top));
       // big city: models near the start now, the others when the player comes within LANDMARK_R
-      const [lx, lz] = b.outer[0], st = this.data.uptown && this.data.start;
-      if (!st || Math.hypot(lx - st.x, lz - st.z) < LANDMARK_R) await put();
+      if (away < (CAM_SHOT || lm.lods?.length > 1 ? LANDMARK_R : START_R)) now.push(put());
       else this.pendingLandmarks.push({ x: lx, z: lz, put });
     }
+    await Promise.all(now);
 
     const granite = new THREE.MeshStandardMaterial({ color: 0x4d1c17, roughness: 0.35, metalness: 0.1 });
     const greyGranite = new THREE.MeshStandardMaterial({ color: 0x6b6663, roughness: 0.45 });
