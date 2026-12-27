@@ -1,3 +1,4 @@
+import { ERK_GLSL, ERK_PAVE_GLSL, ERK_ON } from './erkindik.js';
 import { SQUARE_GLSL, PAVE_GLSL } from './square.js';
 import { LIFT_FN, lifted } from './terrain.js';
 import * as THREE from 'three';
@@ -214,7 +215,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
 ${real ? preciseNoise(NOISE_GLSL) : NOISE_GLSL}
 ${cut ? LAWN_GLSL + WINTER_GLSL : ''}
 ${HORIZ_NORMAL_FN}
-${contextMode ? '' : SQUARE_GLSL + PAVE_GLSL}
+${contextMode ? '' : SQUARE_GLSL + PAVE_GLSL + ERK_GLSL + ERK_PAVE_GLSL}
 ${HEIGHT_SMOG_GLSL}
 uniform float uTime;
 uniform float uWetness;
@@ -339,12 +340,14 @@ _pnrm = mix(_pnrm, _slNrm, _w_gran);
 _missing *= 1.0 - _w_gran;
 float _sq = 0.0;
 ${contextMode ? '' : `_sq = squareKind(_p);
+if (_sq < 0.5) _sq = erkKind(_p);
 if (_sq > 1.5 && _sq < 2.5 && _w_gran < 0.5) _sq = 0.0;
 if (_sq > 0.5) {
   vec2 _sqn;
-  if (_sq > 1.5) { _pave = slabPave(_p, _sqn); if (_sq > 2.5) { _w_pave = 1.0; _w_gran = 1.0; _pave *= 0.9; } }
+  if (_sq > 3.5) { _pave = erkPave(_p); _sqn = vec2(0.0); _w_pave = 1.0; _w_gran = 1.0; }
+  else if (_sq > 1.5) { _pave = slabPave(_p, _sqn); if (_sq > 2.5) { _w_pave = 1.0; _w_gran = 1.0; _pave *= 0.9; } }
   else { _pave = cloverPave(_p, _sqn); _w_pave = 1.0; _w_gran = 1.0; }
-  _parm = vec3(0.95, _sq > 1.5 ? 0.66 : 0.86, 0.0);
+  _parm = vec3(0.95, _sq > 1.5 && _sq < 3.5 ? 0.66 : 0.86, 0.0);
   _pnrm = vec3(0.5 + _sqn, 1.0);
   _missing = 0.0;
 }`}
@@ -1601,7 +1604,7 @@ export function createBarkMaterial(barkTex, shared) {
     shader.uniforms.uNight = shared.uNight;
     shader.uniforms.uSunDir = shared.uSunDir;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nvarying float vWy;\nvarying float vTid;\nvarying vec2 vBUv;\nvarying vec3 vWPos;`)
+      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nvarying float vWy;\nvarying float vTid;\nvarying float vLime;\nvarying vec2 vBUv;\nvarying vec3 vWPos;`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -1614,16 +1617,19 @@ _org = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 vWPos = (modelMatrix * _bwp).xyz;
 vWy = transformed.y;
 vTid = h21(_org.xz * 0.53);
+// Erkindik boulevard no longer limes its trunks (photos of 2025-2026)
+float _ez = _org.z, _ex = 253.0 - 0.0625 * _ez;
+vLime = ${ERK_ON} && _ez > 70.0 && _ez < 1330.0 && abs(_org.x - _ex) < 24.0 ? 0.0 : 1.0;
 vBUv = uv;`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\n${HEIGHT_SMOG_GLSL}\nuniform float uSnow;\nuniform float uSmog;\nuniform float uNight;\nuniform vec3 uSunDir;\nvarying float vWy;\nvarying float vTid;\nvarying vec2 vBUv;\nvarying vec3 vWPos;`)
+      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\n${HEIGHT_SMOG_GLSL}\nuniform float uSnow;\nuniform float uSmog;\nuniform float uNight;\nuniform vec3 uSunDir;\nvarying float vWy;\nvarying float vLime;\nvarying float vTid;\nvarying vec2 vBUv;\nvarying vec3 vWPos;`)
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
 vec3 _b = diffuseColor.rgb * vec3(${FX_CFG.yard ? '1.45, 1.36, 1.22' : '0.68, 0.64, 0.59'});
 float _edge = 1.1 + vTid * 0.28 + (vnoise(vec2(vBUv.x * 9.0, vTid * 10.0)) - 0.5) * 0.14;
-float _lime = (1.0 - smoothstep(_edge - 0.04, _edge + 0.04, vWy)) * step(0.15, vTid) * (0.62 + 0.38 * vTid);
+float _lime = (1.0 - smoothstep(_edge - 0.04, _edge + 0.04, vWy)) * step(0.15, vTid) * (0.62 + 0.38 * vTid) * vLime;
 float _worn = vnoise(vBUv * vec2(14.0, 26.0) + vTid * 5.0);
 vec3 _white = mix(vec3(0.66, 0.66, 0.62), vec3(0.46, 0.44, 0.40), _worn * 0.6 + smoothstep(0.35, 0.0, vWy) * 0.45);
 vec3 _bc = mix(_b, _white, _lime * smoothstep(0.18, 0.52, _worn + 0.25));

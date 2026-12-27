@@ -28,6 +28,7 @@ import { ASIA_TOWER, buildAsiaTower } from './asiaTower.js';
 import { VEFA, prepareVefa, buildVefa } from './vefa.js';
 import { loadBrands, prepareBrands, buildBrands } from './brands.js';
 import { Underpass } from './underpass.js';
+import { ERK_ON, STATION_ID, prepareErkindik, buildErkindik } from './erkindik.js';
 import { installRealYard, treeShade } from './realYard.js';
 
 // The city "above" the Chuy strip, up to the microdistricts (data: scripts/build_uptown.py).
@@ -137,8 +138,9 @@ export class Uptown {
   mergeBuildings(data) {
     // a 14-storey block that OSM knows only as an outline (the generator guessed two floors)
     // and the teahouse across the street from the shop
-    if (FX_CFG.yard) { const find = (id) => this.d.buildings.find((b) => Number(b.id) === id); this.tower = find(ASIA_TOWER); this.teahouse = find(CHAIKHANA); this.vefa = find(VEFA); if (this.vefa) prepareVefa(this.d); this.d.handmade = [this.tower, this.teahouse, this.vefa].filter(Boolean); this.d.buildings = this.d.buildings.filter((b) => !this.d.handmade.includes(b)); data.ctx_buildings = (data.ctx_buildings || []).filter((b) => Number(b.id) !== ASIA_TOWER && Number(b.id) !== CHAIKHANA && Number(b.id) !== VEFA); }
+    if (FX_CFG.yard) { const find = (id) => this.d.buildings.find((b) => Number(b.id) === id); this.tower = find(ASIA_TOWER); this.teahouse = find(CHAIKHANA); this.vefa = find(VEFA); if (this.vefa) prepareVefa(this.d); this.d.handmade = [this.tower, this.teahouse, this.vefa, ERK_ON && find(STATION_ID)].filter(Boolean); this.d.buildings = this.d.buildings.filter((b) => !this.d.handmade.includes(b)); data.ctx_buildings = (data.ctx_buildings || []).filter((b) => Number(b.id) !== ASIA_TOWER && Number(b.id) !== CHAIKHANA && Number(b.id) !== VEFA && !(ERK_ON && Number(b.id) === STATION_ID)); }
     prepareBrands(this.d, this.brands);
+    prepareErkindik(data, this.d);
     for (const b of this.d.buildings) b.up = 1;
     const ids = new Set(this.d.buildings.map((b) => Number(b.id)));
     data.ctx_buildings = (data.ctx_buildings || []).filter((b) => !ids.has(Number(b.id)) && !this.inRect(b.outer[0][0], b.outer[0][1])).concat(this.d.buildings);
@@ -208,6 +210,7 @@ export class Uptown {
     await buildPublicHouses(this, own.public);
     if (this.tower) buildAsiaTower(this, this.tower);
     if (this.vefa) buildVefa(this);
+    await buildErkindik(this);
     if (this.teahouse) buildChaikhana(this, this.teahouse);
     if (FX_CFG.yard) await buildShops(this);
     this._signs(await buildBrands(this, this.brands));
@@ -431,7 +434,7 @@ export class Uptown {
       if (needle === 1 || (!needle && run < 0.22)) k = 3 + Math.floor(hh * 1.99);          // poplar rows; they stand in for conifers too
       else if (h > 13.5 && hh > 0.82) k = 5;
       if (t.length > 4) k = t[4];
-      by[P[k] ? k : P.findIndex(Boolean)].push([x, z, k >= 3 && k < 5 ? h * 1.2 : h, needle === 2]);
+      by[P[k] ? k : P.findIndex(Boolean)].push([x, z, k >= 3 && k < 5 ? h * 1.2 : h, needle === 2, t[5]]);
       this.b.physics.addCircle(x, z, 0.12 + h * 0.014, 5.0);
     }
     this.treeCut = { value: new THREE.Vector2(1e9, 1e9) };
@@ -457,8 +460,8 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
     by.forEach((list, k) => {
       if (!list.length) return;
       const p = P[k], M = new Float32Array(list.length * 16);
-      list.forEach(([x, z, h, wide], i) => {
-        const s = h / p.h, w = s * (0.88 + 0.3 * hash2(x, z)) * (wide ? 1.35 : 1);
+      list.forEach(([x, z, h, wide, slim], i) => {
+        const s = h / p.h, w = s * (0.88 + 0.3 * hash2(x, z)) * (slim || (wide ? 1.35 : 1));
         putXf(M, i, x, SIDEWALK_Y - 0.05, z, hash2(z, x) * 6.28, w, s, w);
       });
       bare.push({ M, h: p.h, poplar: k >= 3 && k < 5 });

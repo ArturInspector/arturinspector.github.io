@@ -5,6 +5,7 @@ import { NightLamps } from './nightLamps.js';
 import * as THREE from 'three';
 import { buildMountains } from './mountains.js';
 import { uptownOwner } from './uptownOwner.js';
+import { onErkindik } from './erkindik.js';
 import { FX_CFG } from './config.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -1408,6 +1409,7 @@ if (uSnow > 0.01) {
         const nx = dz, nz = -dx;
         const mx = ax + dx * L * 0.5 + nx * 1.9;
         const mz = az + dz * L * 0.5 + nz * 1.9;
+        if (onErkindik(mx, mz)) continue;
         let bad = false;
         for (const c of this.data.crossings || []) {
           if (Math.hypot(mx - c[0], mz - c[1]) < 9.0) { bad = true; break; }

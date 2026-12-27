@@ -18,13 +18,15 @@ kbd { display: inline-block; padding: 0 6px; border-radius: 4px; background: rgb
 
 /* ---------- Загрузка и старт: город на весь экран ---------- */
 #loading { position: fixed; inset: 0; z-index: 40; background: var(--ink) url(/web-assets/poster.webp) center / cover; }
-#loading::before { content: ''; position: absolute; inset: 40% 0 0; background: linear-gradient(transparent, rgba(12, 10, 24, 0.55)); }
+#loading::before { content: ''; position: absolute; inset: 40% 0 0; z-index: 1; background: linear-gradient(transparent, rgba(12, 10, 24, 0.55)); }
 #loading.gone { opacity: 0; pointer-events: none; transition: opacity 0.9s; }
 #loading.ready { z-index: 25; }
 #loading.ready .loading-card { visibility: hidden; }
 @media (max-aspect-ratio: 1/1) { #loading { background-image: url(/web-assets/poster_tall.webp); } }
+#loading .shot { position: absolute; inset: 0; background: center / cover; opacity: 0; transition: opacity 1.8s; }
+#loading .shot.on { opacity: 1; }
 .loading-card, #welcome { padding: 0 var(--r) max(26px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left)); }
-.loading-card { position: absolute; left: 0; right: 0; bottom: 0; }
+.loading-card { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; }
 #loading h1, #welcome h1 { font: 800 clamp(44px, 7vw, 92px)/1.1 var(--big); text-transform: uppercase; text-shadow: var(--sh); }
 .loading-bar { height: 4px; margin: 12px 0 8px; max-width: 320px; background: rgba(255, 255, 255, 0.35); }
 #loading-fill { height: 100%; width: 4%; background: #fff; transition: width 0.2s; }

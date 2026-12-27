@@ -1,3 +1,4 @@
+import { ERK_GLSL } from './erkindik.js';
 import * as THREE from 'three';
 import { SIDEWALK_Y } from './config.js';
 import { NOISE_GLSL } from './shaders.js';
@@ -45,6 +46,7 @@ class GrassLayer {
 ${PRECISE_NOISE}
 ${LAWN_GLSL}
 ${WINTER_GLSL}
+${ERK_GLSL}
 attribute vec2 aC; attribute vec4 aB;
 uniform vec2 uBase, uEye; uniform float uTime, uSnow, uAutumn;
 uniform sampler2D uSplat, uAux; uniform vec4 uRect;
@@ -56,7 +58,7 @@ vec2 _uv = (_w - uRect.xy) / uRect.zw;
 vec4 _sp = texture2D(uSplat, _uv), _ax = texture2D(uAux, _uv);
 float _n2 = vnoise(_w * 2.3);
 float _grow = smoothstep(0.38, 0.62, _sp.g + (fbm3(_w * 0.6) - 0.5) * 0.55) * (1.0 - smoothstep(0.40, 0.52, _sp.r + (_n2 - 0.5) * 0.18)) * (1.0 - smoothstep(0.3, 0.5, _sp.b)) * (1.0 - step(0.4, _sp.a));
-_grow *= smoothstep(0.42, 0.6, _ax.r * 8.0) * smoothstep(0.08, 0.2, _ax.g * 6.0) * step(arykCut(_w), -0.03);
+_grow *= smoothstep(0.42, 0.6, _ax.r * 8.0) * smoothstep(0.08, 0.2, _ax.g * 6.0) * step(arykCut(_w), -0.03) * step(erkKind(_w), 0.5);
 _grow *= step(0.0, _uv.x) * step(_uv.x, 1.0) * step(0.0, _uv.y) * step(_uv.y, 1.0);
 vec4 _s = lawnState(_w, _ax.g * 6.0);
 float _r = aB.w, _d = distance(_w, uEye);

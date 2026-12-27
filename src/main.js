@@ -1,3 +1,4 @@
+import { startCover } from './cover.js';
 import { prepareShops } from './shops.js';
 import * as THREE from 'three';
 import { createShaderUniforms } from './shaders.js';
@@ -62,6 +63,7 @@ if (CAM) {
 }
 
 const loadEl = document.getElementById('loading');
+let stopCover = () => {};
 const loadText = document.getElementById('loading-text');
 const loadFill = document.getElementById('loading-fill');
 const welcomeEl = document.getElementById('welcome');
@@ -406,6 +408,7 @@ async function boot() {
   free = new FreeRide({ sights: SIGHTS, nav, physics, guide, story, dialogue, player, delivery, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
   const startGame = async (freeDrive, onBike = false) => {
     welcomeEl.classList.add('hidden');
+    stopCover();
     loadEl.classList.add('gone');   // and melts into the city
     setTimeout(() => loadEl.classList.add('hidden'), 1000);
     player.unlockCamera();
@@ -762,7 +765,7 @@ async function boot() {
   }
   progress(1.0, 'Готово!');
   if (CAM || AUTO_START) loadEl.classList.add('hidden');
-  else loadEl.classList.add('ready');   // the picture stays behind the start button
+  else { loadEl.classList.add('ready'); stopCover = startCover(loadEl); }   // the pictures stay behind the start button
   if (CAM) {
     // Deterministic frame: seeded traffic/peds warmed up with fixed steps, frozen clock, camera locked, then ready=true.
     const spx = sp.x, spz = sp.z;
@@ -830,6 +833,7 @@ async function boot() {
   let last = performance.now();
   let physAccum = 0;
   let nightTick = 0, pausedMs = 0, pausedDraw = 0;
+  const titleSince = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);
     if (pause.open) {   // the city stands still; a few frames a second, so that a new season or evening shows behind the menu
@@ -837,6 +841,8 @@ async function boot() {
       if (now - pausedDraw > 120) { pausedDraw = now; const p = player.getFocusPosition(); look.update(0.12, p); builder.updateNightLights(p); look.render(); }
       return;
     }
+    // behind the title pictures nobody sees the city: a few seconds to warm it up, then two frames a second
+    if (!welcomeEl.classList.contains('hidden') && now - titleSince > 3000 && now - last < 500) return;
     governor.frame(now - last);
     const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000));
     last = now;
