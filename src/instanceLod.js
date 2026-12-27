@@ -193,7 +193,7 @@ export function makeImpostor(renderer, parts, { size = 256, tint = 1.0, light = 
     // the picture was baked in summer: autumn and snow follow the leaf material
     sh.uniforms.uSnow = shared.uSnow; sh.uniforms.uAutumn = shared.uAutumn; sh.uniforms.uSunDir = shared.uSunDir;
     // a crown always has a side towards the sun, also when it is low
-    sh.fragmentShader = sh.fragmentShader.replace('normal = normalize(vNormal);', 'normal = normalize(normalize(vNormal) + 0.8 * (viewMatrix * vec4(normalize(uSunDir), 0.0)).xyz);');
+    sh.fragmentShader = sh.fragmentShader.replace('normal = normalize(vNormal);', 'normal = normalize(normalize(vNormal) + 0.8 * (1.0 - 0.9 * uSnow) * (viewMatrix * vec4(normalize(uSunDir), 0.0)).xyz);');
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTreeId;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 #ifdef USE_INSTANCING

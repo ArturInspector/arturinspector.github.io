@@ -41,7 +41,7 @@ function geos({ segs }, keep) {
     if (lvl < 2) {
       const n = lvl ? 5 : 9, o = tp.length / 3; a.crossVectors(t, Math.abs(t.y) > 0.9 ? x : y).normalize(); b.crossVectors(t, a);
       for (let k = 0; k <= n; k++) for (const [c, r, v] of [[p, r0, 0], [q, r1, 1]]) { const f = lvl === 0 && c.y < 0.5 ? 1 + (0.5 - c.y) * 0.8 : 1, ca = Math.cos(k / n * 6.2832), sa = Math.sin(k / n * 6.2832), nx = a.x * ca + b.x * sa, ny = a.y * ca + b.y * sa, nz = a.z * ca + b.z * sa; tp.push(c.x + nx * r * f, c.y + ny * r * f, c.z + nz * r * f); tn.push(nx, ny, nz); tu.push(k / n, c.y * 0.5 + v * 0.001); }
-      for (let k = 0; k < n; k++) { const e = o + k * 2; ti.push(e, e + 1, e + 2, e + 2, e + 1, e + 3); }
+      for (let k = 0; k < n; k++) { const e = o + k * 2; ti.push(e, e + 2, e + 1, e + 2, e + 3, e + 1); }
     } else {
       const m = keep(lvl, i); if (!m) return;
       const o = rp.length / 3;

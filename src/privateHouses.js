@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SIDEWALK_Y, makeRng } from './config.js';
 import { NOISE_GLSL } from './shaders.js';
+import { MS, MS_PARS } from './weather.js';
 import { Field, putXf } from './field.js';
 
 // Private houses of the upper city (b.type 'low'). claimsPrivate(b) = this module draws the whole house and adds its collider.
@@ -161,6 +162,7 @@ flat varying vec4 vOp;
 flat varying vec4 vSz;
 `;
 const TILE_FRAG = /* glsl */ `
+${MS_PARS}
 ${NOISE_GLSL}
 ${PANE_GLSL}
 uniform float uNight;
@@ -223,10 +225,11 @@ void pvSurface(out vec3 c, out float rough, out float metal, out vec3 em) {
       bc *= c / max(vCol, vec3(0.01));
       c = mix(mix(c * 0.965, bc, smoothstep(0.075, 0.03, max(w, wy))), mix(bc, vec3(0.44, 0.42, 0.39), mortar * 0.75), det);
       c *= 0.90 + 0.18 * big;
+      msAge(c, wp, y, 0.45);
     } else if (type == 0) {
       c *= 0.90 + 0.16 * big;
       c = mix(c, vec3(0.42, 0.33, 0.23), smoothstep(0.62, 0.80, fbm(wp * 0.9 + 31.0)) * smoothstep(2.2, 0.4, y) * 0.55);   // plaster off, adobe shows
-      c *= 0.96 + 0.08 * vnoise(wp * 14.0) * det;
+      vec3 t0 = vec3(0.0); msConcrete(c, t0, wp, 0.6); msPeel(c, t0, wp, 0.5); msAge(c, wp, y, 0.6);
     } else if (type == 3) {
       c *= 0.94 + 0.10 * big;
       c *= 0.93 + 0.14 * vnoise(wp * 55.0) * smoothstep(0.02, 0.006, w);
@@ -273,7 +276,7 @@ function tileMaterial(shared, cut) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
   m.customProgramCacheKey = () => 'private-tile';
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uNight: shared.uNight, uSnow: shared.uSnow, uWetness: shared.uWetness, uCut: cut });
+    Object.assign(sh.uniforms, { uNight: shared.uNight, uSnow: shared.uSnow, uWetness: shared.uWetness, uCut: cut, ...MS });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${TILE_VERT}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vCol = pow(aCol.rgb / 255.0, vec3(2.2)); vType = aCol.a; vFr = pow(aFr.rgb / 255.0, vec3(2.2)); vOp = aOp; vSz = aSz; vU = uv; vW = position; vN0 = normal;`);

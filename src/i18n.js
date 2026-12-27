@@ -57,7 +57,7 @@ const D = {
   'Бишкек FM': 'Bishkek FM', 'Ночной фонк': 'Night Phonk', 'Волна': 'The Wave', 'Радио выключено': 'Radio off',
   // настройки
   'Настройки': 'Settings', 'Закрыть': 'Close', 'Город': 'City', 'Сезон': 'Season', 'Погода': 'Weather', 'Время': 'Time', 'Лето': 'Summer', 'Осень': 'Autumn', 'Зима': 'Winter', 'Ясно': 'Clear', 'Снегопад': 'Snowfall', 'Смог': 'Smog',
-  'День': 'Day', 'Вечер': 'Evening', 'Звук': 'Sound', 'Игра': 'Game', 'Радио': 'Radio', 'Мат': 'Swearing', 'Как есть': 'As is', 'Запикать': 'Bleep', 'Управление и картинка': 'Controls and picture', 'Графика': 'Graphics', 'Красиво': 'Pretty', 'Быстро': 'Fast',
+  'День': 'Day', 'Вечер': 'Evening', 'Закат': 'Sunset', 'Звук': 'Sound', 'Игра': 'Game', 'Радио': 'Radio', 'Мат': 'Swearing', 'Как есть': 'As is', 'Запикать': 'Bleep', 'Управление и картинка': 'Controls and picture', 'Графика': 'Graphics', 'Красиво': 'Pretty', 'Быстро': 'Fast',
   'Камера': 'Camera', 'Мышь': 'Mouse', 'Герой': 'Hero', 'Облик': 'Look', 'Курьер': 'Courier', 'Спорт': 'Sport', 'Фланель': 'Flannel', 'Худи': 'Hoodie', 'Девушка': 'Girl', 'Язык': 'Language', 'Русский': 'Русский',
   'строка': 'row', 'изменить': 'change', 'закрыть': 'close', 'Фары включены': 'Headlights on', 'Фары выключены': 'Headlights off', 'Радио на паузе': 'Radio paused', 'Радио пусто': 'No radio', 'Мат: включён': 'Swearing: on', 'Мат: запикан': 'Swearing: bleeped',
   'Камера: игрок': 'Camera: player', '0 — назад': '0 to go back', 'Спавн (Нурик': 'Start (Nurik', 'велик': 'bike', 'Проспект Чуй (восток)': 'Chuy Avenue (east)', 'Кыргызтелеком': 'Kyrgyztelecom', 'Куранты': 'Clock Tower', 'Площадь Ала-Тоо': 'Ala-Too Square', 'Кинотеатр «Ала-Тоо»': 'Ala-Too Cinema', 'ЦУМ «Айчурек»': 'TSUM',

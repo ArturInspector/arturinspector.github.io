@@ -3,6 +3,7 @@ import { LIFT_FN, lifted } from './terrain.js';
 import * as THREE from 'three';
 import { FX_CFG } from './config.js';
 import { ICE_GLSL } from './drive.js';
+import { msUniforms, MS_PARS } from './weather.js';
 import { LAWN_GLSL, lawnUniforms, preciseNoise, WINTER_GLSL, winterUniforms } from './lawn.js';
 
 // Shared noise helpers (ported directly from godot/shaders/chuy/noise.gdshaderinc)
@@ -100,6 +101,7 @@ export function createShaderUniforms() {
     uWetness: { value: 0.15 },
     uAutumn: { value: 0.12 },
     uSnow: { value: 0.0 },
+    uThaw: { value: 0.0 },   // winter without snowfall: roads driven wet, paths trodden
     uSmog: { value: 0.0 },
     uSunDir: { value: new THREE.Vector3(-0.62, 0.59, 0.52) },
   };
@@ -178,6 +180,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
     shader.uniforms.uSunDir = shared.uSunDir;
     shader.uniforms.splat_tex = { value: tex.splat };
     shader.uniforms.aux_tex = { value: tex.aux };
+    shader.uniforms.uThaw = shared.uThaw;
     shader.uniforms.pave_albedo = { value: tex.paveAlbedo };
     shader.uniforms.pave_normal = { value: tex.paveNormal };
     shader.uniforms.pave_arm = { value: tex.paveArm };
@@ -222,6 +225,7 @@ uniform float uNight;
 uniform vec3 uSunDir;
 uniform sampler2D splat_tex;
 uniform sampler2D aux_tex;
+uniform float uThaw;
 uniform sampler2D pave_albedo;
 uniform sampler2D pave_normal;
 uniform sampler2D pave_arm;
@@ -293,7 +297,7 @@ vec2 _buv = (_p - block_rect.xy) / block_rect.zw;
 bool _inside = _buv.x > 0.0 && _buv.y > 0.0 && _buv.x < 1.0 && _buv.y < 1.0 && context_mode < 0.5;
 vec4 _sp4 = _inside ? texture2D(splat_tex, _buv) : vec4(0.0, 0.45, 0.15, 0.0);
 vec3 _sp = _sp4.rgb;
-float _w_gran = smoothstep(0.4, 0.6, _sp4.a);
+float _w_gran = ${real ? '0.0' : 'smoothstep(0.4, 0.6, _sp4.a)'};   // uptown keeps the lane distance there (scripts/lane_mask.py)
 vec4 _ax = _inside ? texture2D(aux_tex, _buv) : vec4(1.0, 1.0, 0.3, 1.0);
 float _d_road = _ax.r * 8.0;
 float _d_wall = _ax.g * 6.0;
@@ -409,8 +413,18 @@ _rough = mix(_rough, 0.03, _puddle);
 _nrm = mix(_nrm, vec3(0.5 + (vnoise(_p * 6.0 + uTime * 0.3) - 0.5) * 0.04, 0.5, 1.0), _puddle);
 if (uSnow > 0.01) {
   float _sn = smoothstep(0.22, 0.78, fbm3(_p * 0.16 + 3.0) * 0.65 + (1.0 - _pave_w) * 0.25 + uSnow * 0.62) * uSnow;
+  vec3 _soil = vec3(0.0); float _gone = 0.0;
+  if (uThaw > 0.5) {
+    // trodden paving is dark and wet with crusts of old snow, lawns show earth here and there, the kerb side is dirty
+    float _t0 = fbm3(_p * 0.42 + 21.0), _t1 = fbm3(_p * 2.1 + 3.0), _t2 = fbm3(_p * 7.3);
+    float _walk = _w_pave * smoothstep(0.62, 0.44, _t0 * 0.55 + _t1 * 0.33 + _t2 * 0.12 + 0.16 * smoothstep(1.4, 0.2, min(_d_road, _d_wall)));
+    float _bare = (1.0 - _w_pave) * smoothstep(0.60, 0.70, _t0 * 0.5 + _t1 * 0.35 + _t2 * 0.15 + 0.10 * smoothstep(1.6, 0.2, _d_wall)) * 0.85;
+    _gone = max(_walk, _bare);
+    _soil = mix(vec3(1.0), vec3(0.50, 0.43, 0.36), clamp(smoothstep(2.6, 0.2, _d_road) * 0.75 * smoothstep(0.35, 0.62, _t1 + 0.2 * _t2) + 0.22 * smoothstep(0.45, 0.7, _t2) + _w_pave * 0.35, 0.0, 0.9));
+    _col *= mix(1.0, 0.50, _gone); _sn *= 1.0 - _gone;
+  } else _soil = vec3(1.0);
   float _glint = step(0.96, vnoise(_p * 26.0)) * 0.12 * (1.0 - uNight);
-  vec3 _snowCol = vec3(0.46, 0.50, 0.56) * (0.86 + 0.22 * fbm3(_p * 0.45)) + vec3(_glint);
+  vec3 _snowCol = vec3(0.46, 0.50, 0.56) * (0.86 + 0.22 * fbm3(_p * 0.45)) * _soil + vec3(_glint);
   _col = mix(_col, _snowCol, _sn);
   _rough = mix(_rough, 0.92, _sn);
   _nrm = mix(_nrm, vec3(0.5, 0.5, 1.0), _sn * 0.7);
@@ -452,6 +466,7 @@ export function createAsphaltMaterial(tex, blockRect, shared) {
     shader.uniforms.asph2_normal = { value: tex.asph2Normal };
     shader.uniforms.lane_tex = { value: tex.lane };
     shader.uniforms.aux_tex = { value: tex.aux };
+    shader.uniforms.uThaw = shared.uThaw; shader.uniforms.splat_tex = { value: tex.splat };
     shader.uniforms.block_rect = { value: new THREE.Vector4(...blockRect) };
     if (asphPbr) {
       shader.uniforms.asph3_albedo = { value: asphPbr.albedo };
@@ -488,8 +503,10 @@ uniform sampler2D asph_normal;
 uniform sampler2D asph_rough;
 uniform sampler2D asph2_albedo;
 uniform sampler2D asph2_normal;
+${real ? 'uniform sampler2D splat_tex;' : ''}
 uniform sampler2D lane_tex;
 uniform sampler2D aux_tex;
+uniform float uThaw;
 #ifdef USE_PBR_ASPH
 uniform sampler2D asph3_albedo;
 uniform sampler2D asph3_normal;
@@ -603,7 +620,32 @@ _rough = max(_rough, 0.52);
 _col = mix(_col, _col * 0.45, _water);
 _rough = mix(_rough, 0.04, _water);
 _nrm = mix(_nrm, vec3(0.5 + (vnoise(_p * 5.0 + uTime * 0.4) - 0.5) * 0.03, 0.5, 1.0), _water);
-if (uSnow > 0.01) {
+if (uSnow > 0.01 && uThaw > 0.5) {
+  // driven winter road: wet black tyre paths, thin ice between them, dirty slush where nobody drives, heaps at the kerb
+  ${real ? '_d_lane = _inside ? (1.0 - texture2D(splat_tex, _buv).a) * 2.5 : 2.5;' : ''}
+  float _trk = exp(-pow((_d_lane - 0.80) / 0.52, 2.0)), _off = smoothstep(1.9, 2.4, _d_lane), _edgeS = smoothstep(1.9, 0.3, _d_in);
+  float _n0 = fbm3(_p * 0.31 + 5.0), _na = fbm3(_p * 1.35 + 17.0), _nb = fbm3(_p * 6.1);
+  float _px = 1.0 - smoothstep(10.0, 45.0, length(vWPos - cameraPosition));
+  float _fine = mix(0.5, vnoise(_p * 23.0) * 0.6 + vnoise(_p * 57.0) * 0.4, _px), _str = vnoise(vec2(_d_lane * 6.5, dot(_p, vec2(0.21, 0.17)))) - 0.5;   // tyre streaks run along the lane
+  float _cv = 0.34 * smoothstep(1.10, 1.6, _d_lane) + 0.16 * smoothstep(0.45, 0.0, _d_lane) + 0.02 * _off + 0.62 * _edgeS - 0.30 * _trk * (1.0 - _edgeS)
+    + (_n0 - 0.5) * 0.75 + (_na - 0.5) * 0.65 + (_nb - 0.5) * 0.45 + (_fine - 0.5) * 0.22 + _str * 0.42 * (1.0 - _off) + 0.385;
+  float _slu = smoothstep(0.52, 0.62, _cv), _icy = smoothstep(0.33, 0.50, _cv) * (1.0 - _slu);
+  vec3 _wet = _col * vec3(0.36, 0.35, 0.34);
+  vec3 _dirt = mix(vec3(0.150, 0.130, 0.110), vec3(0.50, 0.505, 0.53), smoothstep(0.34, 0.60, _na * 0.40 + _nb * 0.32 + _fine * 0.26 + _slu * 0.08 + _off * 0.08 - _trk * 0.2));
+  _col = mix(_wet, _wet * 0.8 + vec3(0.085, 0.088, 0.094) * (0.6 + 0.8 * _fine), _icy);
+  _col = mix(_col, _dirt, _slu * 0.94);
+  _rough = mix(mix(0.62, 0.42, smoothstep(0.45, 0.62, _n0 + 0.25 * _trk)), 0.34, _icy);
+  _rough = mix(_rough, 0.78, _slu);
+  // melt water standing in the dips: a dark mirror with a soft rim
+  float _pud = smoothstep(0.545, 0.592, _n0 * 0.72 + _na * 0.28 + 0.035 * smoothstep(3.2, 1.0, _d_in) - 0.012 * _off) * (1.0 - smoothstep(0.0, 0.35, _slu));
+  _col = mix(_col, _wet * 0.50, _pud * 0.9);
+  _rough = mix(_rough, 0.055, _pud);
+  vec2 _q = _p * 11.0; float _h0 = vnoise(_q) + 0.5 * vnoise(_q * 2.3);
+  vec2 _bmp = vec2(vnoise(_q + vec2(0.35, 0.0)) + 0.5 * vnoise((_q + vec2(0.35, 0.0)) * 2.3) - _h0, vnoise(_q + vec2(0.0, 0.35)) + 0.5 * vnoise((_q + vec2(0.0, 0.35)) * 2.3) - _h0);
+  _nrm = mix(_nrm, vec3(0.5, 0.5, 1.0), max(_icy * 0.8, _slu * 0.9));
+  _nrm.xy = 0.5 + (_nrm.xy - 0.5) * mix(1.7, 1.0, max(_icy, _slu)) + vec2(-_bmp.x, _bmp.y) * (0.015 + 0.20 * _slu) * _px;
+  _nrm = mix(_nrm, vec3(0.5, 0.5, 1.0), _pud * 0.97);
+} else if (uSnow > 0.01) {
   float _rn = fbm3(_p * 0.55 + 17.0);
   float _rut = clamp(_tw * (0.55 + 0.75 * _rn), 0.0, 1.0);
   float _shoulder = smoothstep(2.6, 0.4, _d_in) * 0.48;
@@ -635,6 +677,10 @@ ${'if (inApron(vWPos.xz)) _col = mix(_col, vec3(dot(_col, vec3(0.333))) * vec3(1
 diffuseColor.rgb = mix(_yc, _col, clamp(uSnow * 1.15, 0.0, 1.0));
 `,
       )
+      .replace('#include <opaque_fragment>', `if (uThaw > 0.5) {   // the low sun in a wet road: a bright path, not a searchlight
+  float _lg = max(outgoingLight.r, 1e-4), _k = 0.55; if (_lg > _k) outgoingLight *= (_k + (1.0 - exp(-(_lg - _k) * 0.45)) * 0.85) / _lg;
+}
+#include <opaque_fragment>`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(_rough, 0.02, 1.0);')
       .replace('#include <normal_fragment_maps>', 'normal = horizNormalToView(_nrm);')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);\ngl_FragColor.a = 1.0 - smoothstep(0.35, 0.6, uWetness) * (1.0 - uSnow) * mix(0.55, 1.0, _water);   // for src/wet.js');
@@ -666,6 +712,7 @@ export function createFacadeMaterial(shared, pbr = null) {
     shader.uniforms.uSunDir = shared.uSunDir;
     shader.uniforms.lit_share = { value: 0.38 };
     shader.uniforms.grime = { value: 0.7 };
+    msUniforms(shader.uniforms);
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -708,6 +755,7 @@ uniform float uSmog;
 uniform vec3 uSunDir;
 uniform float lit_share;
 uniform float grime;
+${MS_PARS}
 varying vec2 vFuv;
 varying vec2 vEdge;
 varying vec4 vInfo;
@@ -1117,6 +1165,8 @@ if (_l.in_win < 0.5 && !_giant) {
 }
 #endif
 if (_l.in_win < 0.5) {
+  if (_l.zone != 0.0) msPeel(_col, _ptn, vec2(_u + _seed * 40.0, _v), grime * 0.5);
+  msAge(_col, vec2(_u + _seed * 40.0, _v), vWPos.y, clamp(0.25 + 0.6 * grime, 0.0, 1.0));
   _col = mix(_col, _col * vec3(0.24, 0.22, 0.20) * 2.2, _streaks * 0.45 * grime);
   float _splash = smoothstep(1.4 + _fine * 0.5, 0.0, vWPos.y);
   _col = mix(_col, _col * vec3(0.55, 0.50, 0.44), _splash * 0.7 * grime);

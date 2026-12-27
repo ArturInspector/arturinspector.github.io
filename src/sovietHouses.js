@@ -1,6 +1,7 @@
 import { eliteLook, genLook, mansard, FAR_LOOK } from './eliteLooks.js';
 import * as THREE from 'three';
 import { NOISE_GLSL } from './shaders.js';
+import { msUniforms, MS_PARS, MIRROR_PARS, mirrorGlass } from './weather.js';
 import { SIDEWALK_Y } from './config.js';
 import { footprintObb } from './typicalHouses.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -1621,10 +1622,7 @@ const WALL_BEGIN = /* glsl */ `
 
 const WALL_FRAG = /* glsl */ `
 ${NOISE_GLSL}
-uniform sampler2D tConc;
-uniform sampler2D tConcN;
-uniform sampler2D tPlas;
-uniform sampler2D tPlasN;
+${MS_PARS}
 uniform sampler2D tSigns;
 uniform vec3 uSignGrid;
 uniform float uNight;
@@ -1675,9 +1673,9 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
   vec3 tn = vec3(0.0, 0.0, 1.0);
   float nStr = 0.6;
   alb = tint; rough = 0.92; metal = 0.0; em = vec3(0.0);
-  // the CC0 concrete / plaster scans carry the micro detail (normals), the shader the large-scale story
-  vec3 cc = texture(tConc, fuv * vec2(0.5, 1.0) * 0.55).rgb;
-  vec3 cn = texture(tConcN, fuv * vec2(0.5, 1.0) * 0.55).xyz * 2.0 - 1.0;
+  // the baked concrete carries the micro detail, the shader the large-scale story
+  vec3 cn = vec3(texture(tMs, vec3(fuv / 2.4, 0.0)).gb * 2.0 - 1.0, 1.0);
+  bool aged = false;
   float big = fbm(fuv * vec2(0.18, 0.3) + seed * 17.0);
   float mid = vnoise(fuv * 2.3 + seed * 5.0);
 
@@ -1689,13 +1687,14 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
     rough = mix(0.45, 0.85, rs); metal = mix(0.7, 0.1, rs);
   } else if (kind <= 1 || kind == 6 || kind == 7) {
     // concrete: panels, plinth, slabs
-    float l = (sovLum(cc) - 0.52) * 6.0;
-    alb = tint * (1.0 + 0.10 * l) * (0.86 + 0.22 * big) * (0.95 + 0.1 * mid);
+    alb = tint * (0.88 + 0.18 * big) * (0.95 + 0.1 * mid);
+    msConcrete(alb, tn, fuv, 0.85); aged = true;
     // panel to panel: +-6 % in tone, a little in hue (different batches of the same concrete)
     float pr2 = fract(vPanelRnd * 7.31);
-    alb *= (0.94 + 0.12 * vPanelRnd) * vec3(1.0 + 0.04 * (pr2 - 0.5), 1.0, 1.0 - 0.04 * (pr2 - 0.5));
+    alb *= (0.90 + 0.19 * vPanelRnd) * vec3(1.0 + 0.04 * (pr2 - 0.5), 1.0, 1.0 - 0.04 * (pr2 - 0.5));
     if (kind == 1) alb *= 0.96 + 0.08 * vnoise(fuv * 14.0);        // pebble-dash of the 105 series
-    tn = normalize(vec3(cn.xy * (kind == 1 ? 1.4 : 1.0), 1.0));
+    tn = normalize(vec3(tn.xy * (kind == 1 ? 1.8 : 1.3), 1.0));
+    if (kind < 2 && part == 0) msPeel(alb, tn, fuv, dirt);
     if (kind == 6) {
       // painted plinth with chipped spots showing raw concrete
       float chip = smoothstep(0.66, 0.7, fbm(fuv * 3.1 + seed * 3.0)) * step(0.4, vnoise(fuv * 0.7 + seed));
@@ -1724,14 +1723,13 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
       }
     }
   } else if (kind == 2 || kind == 3) {
-    vec3 pc = texture(tPlas, fuv * 0.45).rgb;
-    vec3 pn = texture(tPlasN, fuv * 0.45).xyz * 2.0 - 1.0;
-    float l = (sovLum(pc) - 0.83) * 8.0;
-    alb = tint * (1.0 + 0.08 * l) * (0.88 + 0.2 * big);
+    alb = tint * (0.90 + 0.17 * big);
+    msConcrete(alb, tn, fuv * 1.3, 0.6); aged = true;
+    msPeel(alb, tn, fuv, dirt);
     // faded patches of old paint
     float patchM = smoothstep(0.55, 0.75, fbm(fuv * 0.6 + seed * 11.0));
     alb = mix(alb, alb * vec3(1.04, 1.02, 0.96) * 1.06, patchM * 0.6);
-    tn = normalize(vec3(pn.xy * 1.2, 1.0));
+    tn = normalize(vec3(tn.xy * 1.4, 1.0));
     if (kind == 3) {
       // rustication: horizontal grooves every 0.5 m, staggered joints
       float rowH = 0.5;
@@ -1747,21 +1745,9 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
     }
   } else if (kind == 4) {
     // facing brick 250 x 65 mm, 10 mm joints
-    vec2 bs = vec2(0.26, 0.077);
-    float row = floor(fuv.y / bs.y);
-    vec2 bc = vec2(fuv.x / bs.x + mod(row, 2.0) * 0.5, fuv.y / bs.y);
-    vec2 bid = floor(bc);
-    vec2 bf = fract(bc);
-    float r1 = h21(bid + seed * 31.0);
-    vec2 jw = vec2(0.012 / bs.x, 0.012 / bs.y);
-    float joint = 1.0 - (smoothstep(0.0, jw.x, bf.x) * smoothstep(0.0, jw.x, 1.0 - bf.x) * smoothstep(0.0, jw.y, bf.y) * smoothstep(0.0, jw.y, 1.0 - bf.y));
-    vec3 brick = tint * (0.86 + 0.26 * r1) * (0.92 + 0.12 * big);
-    vec3 mortar = mix(vec3(0.62, 0.60, 0.56), tint, 0.25);
-    // joints alias away at a distance: blend to their average by the footprint of a brick on screen
-    float fw = clamp(length(fwidth(bc)) * 1.5, 0.0, 1.0);
-    joint = mix(joint, 0.2, fw);
-    alb = mix(brick, mortar, joint);
-    tn = normalize(vec3(cn.xy * 0.6, 1.0) + vec3((bf.x < 0.5 ? -1.0 : 1.0), (bf.y < 0.5 ? -1.0 : 1.0), 0.0) * joint * 0.6 * (1.0 - fw));
+    alb = tint * (0.92 + 0.12 * big);
+    msBrick(alb, tn, fuv); aged = true;
+    tn = normalize(tn);
     rough = 0.88;
   } else if (kind == 5) {
     // ventilated facade / cast stone bands: big tiles with thin joints
@@ -1950,7 +1936,8 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
     if (N.y > 0.5) alb *= 0.85;
   }
 #endif
-  if (kind <= 7 || kind == 13) {
+  if (aged) msAge(alb, fuv, gy, clamp(0.35 + 0.65 * dirt, 0.0, 1.0));
+  if (kind == 5 || kind == 13) {
     alb *= mix(vec3(0.80, 0.74, 0.66), vec3(1.0), smoothstep(0.0, 1.1, gy + 0.6 * vnoise(fuv * vec2(3.0, 0.5))));   // splash
     alb *= 0.9 + 0.1 * smoothstep(-0.2, 0.6, big);
   }
@@ -2177,7 +2164,7 @@ void sovGlass(out vec3 alb, out float rough, out float metal, out vec3 emis, out
   float ph = h21(vec2(pane + 1.0, seed * 37.0));
   vec2 tilt = (vec2(ph, h21(vec2(seed, pane + 4.0))) - 0.5) * (style == 7 || style == 6 ? 0.025 : 0.07);
   nW = normalize(N + T * tilt.x + B * tilt.y);
-  alb = vec3(0.0);
+  alb = vec3(0.0); gMir = 1.0; gFace = N;
   rough = 0.04 + 0.12 * step(0.7, ph);      // some panes dusty
   vec3 V = normalize(vWPos - cameraPosition);
   vec3 rd = normalize(vec3(dot(V, T), dot(V, B), dot(V, N)));
@@ -2199,7 +2186,7 @@ void sovGlass(out vec3 alb, out float rough, out float metal, out vec3 emis, out
     back = mix(back, ceil, upper * 0.6);
     float haze = smoothstep(0.0, 1.0, dep / max(vG2.z, 0.5));
     inside = mix(back, vec3(0.80, 0.78, 0.72), haze * 0.45);
-    inside *= (0.55 / (1.0 + 0.05 * dep)) * (1.0 + uNight * 2.0);
+    inside *= (0.34 / (1.0 + 0.05 * dep)) * (1.0 + uNight * 2.0);
     // a counter and silhouettes near the glass, soft
     float counter = (1.0 - smoothstep(0.85, 1.0, p.y)) * smoothstep(0.3, 0.5, vnoise(vec2(p.x * 0.6 + seed * 5.0, 0.2)));
     inside = mix(inside, inside * 0.55, counter * 0.6);
@@ -2207,7 +2194,7 @@ void sovGlass(out vec3 alb, out float rough, out float metal, out vec3 emis, out
   }
   // curtains: tulle over most windows, heavy curtains at the sides, blinds, cardboard, nothing
   float cs = vG2.x;
-  vec3 tulle = vec3(0.80, 0.80, 0.76) * (1.0 - uNight * 0.85) * 0.42 + lit * uNight * vec3(0.9, 0.62, 0.36) * 0.9;
+  vec3 tulle = vec3(0.80, 0.80, 0.76) * (1.0 - uNight * 0.85) * 0.27 + lit * uNight * vec3(0.9, 0.62, 0.36) * 0.9;
   float u = p.x / s.x;
   if (style == 4 || style == 6 || style == 7 && cs > 0.95) {
   } else if (cs < 0.45) {
@@ -2216,12 +2203,12 @@ void sovGlass(out vec3 alb, out float rough, out float metal, out vec3 emis, out
   } else if (cs < 0.7) {
     float cw = 0.18 + 0.2 * h21(vec2(seed, 11.0));
     vec3 cc = mix(vec3(0.42, 0.18, 0.12), vec3(0.32, 0.36, 0.22), h21(vec2(cs, 2.0)));
-    cc *= (0.6 + 0.4 * sin(p.x * 30.0)) * ((1.0 - uNight) * 0.35 + lit * uNight * 0.8);
+    cc *= (0.6 + 0.4 * sin(p.x * 30.0)) * ((1.0 - uNight) * 0.24 + lit * uNight * 0.8);
     float side = step(u, cw) + step(1.0 - cw, u);
     inside = mix(mix(inside, tulle, 0.35), cc, side);
   } else if (cs < 0.8) {
     float sl = step(0.5, fract(p.y / 0.03));
-    inside = mix(inside, vec3(0.75, 0.74, 0.70) * ((1.0 - uNight) * 0.32 + lit * uNight * 0.7), 0.85 * (0.7 + 0.3 * sl));
+    inside = mix(inside, vec3(0.75, 0.74, 0.70) * ((1.0 - uNight) * 0.22 + lit * uNight * 0.7), 0.85 * (0.7 + 0.3 * sl));
   }
   emis = inside;
 }
@@ -2273,6 +2260,7 @@ void sovFarUp(int type, int flags, out vec3 alb, out float rough, out vec3 emis)
   if (scheme == 1 && stair || scheme == 2 && bal || scheme == 3 && fl > lv - 1.5) wall = soft;
   if ((flags & 32) != 0) wall = fl > lv - 1.5 || fl < 0.5 ? soft : vec3(0.62, 0.52, 0.38);
   wall *= 0.88 + 0.2 * fbm(vQm * 0.15 + seed * 7.0);
+  msAge(wall, vQm + seed * 40.0, vQm.y, 0.8);
   vec3 col = wall; float win = 0.0;
   if (yy < 0.0) col = vec3(0.14, 0.135, 0.125);
   else if (fl < lv) {
@@ -2297,6 +2285,7 @@ void sovFarUp(int type, int flags, out vec3 alb, out float rough, out vec3 emis)
     emis = step(h1, 0.3) * uNight * vec3(1.0, 0.7, 0.4) * 0.6;
   }
   float fw = smoothstep(0.25, 0.6, length(fwidth(vQm)) / cw);
+  if (win > 0.5 && fw < 0.5) gMir = 1.0;
   alb = mix(col, mix(tint * 0.9, vec3(0.06), blank ? 0.0 : endw ? 0.08 : 0.3), fw);
   rough = mix(rough, 0.8, fw);
   emis *= 1.0 - fw;
@@ -2320,6 +2309,7 @@ void sovFar(out vec3 alb, out float rough, out vec3 emis) {
   float ci = floor(q.x / cw);
   vec2 cp = vec2(q.x - ci * cw, fy);
   vec3 wall = tint * (0.88 + 0.2 * fbm(q * 0.15 + seed * 7.0));
+  msAge(wall, vQm + seed * 40.0, vQm.y, 0.8);
   if (type == 3) wall = (fl < 0.5 && (flags & 2) != 0) ? vec3(0.09) : wall;
   vec3 c = wall;
   float r = 0.9;
@@ -2362,7 +2352,7 @@ void sovFar(out vec3 alb, out float rough, out vec3 emis) {
       float lit = step(h1, 0.3) * uNight;
       float tl = step(0.45, h21(vec2(ci * 3.0, fl) + seed));
       c = mix(vec3(0.02), vec3(0.18, 0.18, 0.17), tl);
-      r = 0.08;
+      r = 0.08; gMir = 1.0;
       e = lit * vec3(1.0, 0.7, 0.4) * 0.6;
     } else if (!done && type <= 1) {
       float ed = min(min(cp.x, cw - cp.x), min(cp.y, fh - cp.y));
@@ -2372,6 +2362,7 @@ void sovFar(out vec3 alb, out float rough, out vec3 emis) {
   // past ~400 m the grid is under a few pixels a cell: fade it into its average (a tinted box) instead of shimmering
   float fw = smoothstep(0.25, 0.6, length(fwidth(q)) / cw);
   float wf = blank ? 0.0 : 0.3;
+  if (fw > 0.5) gMir = 0.0;
   alb = mix(c, mix(tint * 0.9, vec3(0.06), wf), fw);
   rough = mix(r, 0.75, fw);
   emis = e * (1.0 - fw);
@@ -2384,10 +2375,7 @@ function makeWallMaterial(tex, shared, panelMode, bars = false) {
   if (bars) mat.side = THREE.DoubleSide;
   mat.customProgramCacheKey = () => (panelMode ? 'sov-wall-panel' : bars ? 'sov-wall-bars' : 'sov-wall-box');
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.tConc = { value: tex.conc };
-    sh.uniforms.tConcN = { value: tex.concN };
-    sh.uniforms.tPlas = { value: tex.plas };
-    sh.uniforms.tPlasN = { value: tex.plasN };
+    msUniforms(sh.uniforms);
     sh.uniforms.tSigns = { value: tex.signs };
     sh.uniforms.uSignGrid = { value: tex.signGrid };
     sh.uniforms.uNight = shared.uNight;
@@ -2426,12 +2414,13 @@ function makeGlassMaterial(shared) {
       .replace('#include <common>', `#include <common>\n${GLASS_VERT_PARS}`)
       .replace('#include <begin_vertex>', GLASS_BEGIN);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${GLASS_FRAG}`)
+      .replace('#include <common>', `#include <common>\n${MIRROR_PARS}${GLASS_FRAG}`)
       .replace('#include <map_fragment>', `vec3 gAlb; float gRough; float gMetal; vec3 gEm; vec3 gN;\nsovGlass(gAlb, gRough, gMetal, gEm, gN);\ndiffuseColor.rgb = gAlb;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.0)).xyz);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gEm;');
+    sh.fragmentShader = mirrorGlass(sh.fragmentShader, 'vWPos', 'gN');
   };
   return mat;
 }
@@ -2446,10 +2435,12 @@ function makeFarMaterial(shared) {
       .replace('#include <common>', `#include <common>\n${FAR_VERT_PARS}`)
       .replace('#include <begin_vertex>', FAR_BEGIN);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FAR_FRAG}`)
+      .replace('#include <common>', `#include <common>\n${MIRROR_PARS}${MS_PARS}${FAR_FRAG}`)
       .replace('#include <map_fragment>', `vec3 fAlb; float fRough; vec3 fEm;\nsovFar(fAlb, fRough, fEm);\ndiffuseColor.rgb = fAlb;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fRough;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += fEm;');
+    msUniforms(sh.uniforms);
+    sh.fragmentShader = mirrorGlass(sh.fragmentShader.replace('#include <lights_physical_fragment>', 'gFace = inverseTransformDirection(normal, viewMatrix);\n#include <lights_physical_fragment>'), 'vWPos', 'gFace');
   };
   return mat;
 }
@@ -2727,20 +2718,12 @@ export async function buildSovietHouses(builder, lists, holder) {
   }
   if (!houses.length) return used;
   const L = builder.texLoader || new THREE.TextureLoader();
-  const [conc, concN, plas, plasN] = await Promise.all([
-    loadTex(L, '/assets/chuy/tex/acg/Concrete034_Color.jpg'),
-    loadTex(L, '/assets/chuy/tex/acg/Concrete034_NormalGL.jpg'),
-    loadTex(L, '/assets/chuy/tex/acg/Plaster001_Color.jpg'),
-    loadTex(L, '/assets/chuy/tex/acg/Plaster001_NormalGL.jpg'),
-  ]);
   const blank = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
   blank.needsUpdate = true;
   makeSignAtlas();
   const tex = {
-    conc: conc || blank, concN: concN || blank, plas: plas || blank, plasN: plasN || blank,
     signs: SIGNS.tex || blank, signGrid: new THREE.Vector3(SIGNS.cols, SIGNS.rows, SIGNS.tex ? SIGNS.n : 0),
   };
-  for (const t of [conc, plas]) if (t) t.colorSpace = THREE.SRGBColorSpace;
   const shared = builder.shared;
   const mats = {
     panel: makeWallMaterial(tex, shared, true),

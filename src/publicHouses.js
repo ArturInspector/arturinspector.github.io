@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NOISE_GLSL } from './shaders.js';
+import { MS, MS_PARS, MIRROR_PARS, mirrorGlass } from './weather.js';
 import { SIDEWALK_Y } from './config.js';
 import { footprintObb } from './typicalHouses.js';
 
@@ -769,7 +770,7 @@ const WALL_VB = /* glsl */ `
 // 8 atlas sign, 9 AC unit, 10 light, 11 small ceramic tile, 12 cut-out letters, 13 awning, 14 -, 12 on panels = siding
 const WALL_FP = /* glsl */ `
 ${NOISE_GLSL}
-uniform sampler2D tPlasN;
+${MS_PARS}
 uniform sampler2D tAtlas;
 uniform float uNight;
 uniform float uSnow;
@@ -801,10 +802,8 @@ void pubWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
     alb *= (0.88 + 0.22 * big) * (0.96 + 0.07 * mid); bump = k == 6 ? 1.3 : 0.9;
     if (k == 6) alb *= 0.93 + 0.12 * vnoise(uv * 9.0);
   } else if (k == 1) {
-    vec2 bs = vec2(0.26, 0.077); float row = floor(uv.y / bs.y); vec2 q = vec2(uv.x + mod(row, 2.0) * 0.13, uv.y);
-    float j = grid2(q, bs, 0.005), fw = clamp(fwidth(uv.y) / bs.y * 1.5, 0.0, 1.0);
-    alb *= mix(0.84 + 0.3 * h21(floor(q / bs) + 3.0), 1.0, fw) * (0.9 + 0.18 * big);
-    alb = mix(alb, mix(vec3(0.55, 0.53, 0.49), tint, 0.3), mix(j, 0.22, fw) * 0.85); bump = 0.6;
+    alb *= 0.9 + 0.18 * big;
+    if (side) msBrick(alb, tn, uv);
   } else if (k == 2) {
     alb *= (0.88 + 0.2 * big) * (0.95 + 0.1 * mid) * (0.97 + 0.06 * vnoise(uv * 13.0)); bump = 1.2;
 #ifdef PUB_PANEL
@@ -847,7 +846,7 @@ void pubWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
   } else if (k == 10) { alb = tint * 0.9; em = vec3(1.0, 0.86, 0.62) * uNight * 2.4; }
   else if (k == 13) { alb = mix(tint, vec3(0.82, 0.80, 0.75), step(0.5, fract(vLoc.x / 0.5))); rough = 0.85; }
 #endif
-  if (bump > 0.0 && side) { vec3 pn = texture2D(tPlasN, uv * 0.45).xyz * 2.0 - 1.0; tn.xy += pn.xy * bump * 0.55; }
+  if (side && (k == 0 || k == 2 || k == 6)) { vec3 t0 = vec3(0.0); msConcrete(alb, t0, uv, k == 0 ? 0.6 : 0.85); tn.xy += t0.xy * bump; if (k != 6 && part == 0) msPeel(alb, tn, uv, dirt * 0.6); }
   bool wallish = k <= 3 || k == 6 || k == 7 || k == 11 || k == 12 && vPart.x >= 0.0;
 #ifdef PUB_PANEL
   if (part == 0) {
@@ -865,7 +864,8 @@ void pubWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
   }
   if (part == 1) { alb *= mix(0.95, 0.6, clamp(-vLoc.z / max(vD.z, 0.01), 0.0, 1.0)); }
 #endif
-  if (wallish) alb *= mix(vec3(0.78, 0.73, 0.66), vec3(1.0), smoothstep(0.0, 1.0, gy + 0.5 * vnoise(uv * vec2(3.0, 0.5))));
+  if (side && (k <= 2 || k == 6) && part == 0) msAge(alb, uv, gy, 0.35 + 0.55 * dirt);
+  else if (wallish) alb *= mix(vec3(0.78, 0.73, 0.66), vec3(1.0), smoothstep(0.0, 1.0, gy + 0.5 * vnoise(uv * vec2(3.0, 0.5))));
   float sn = uSnow * smoothstep(0.5, 0.8, N.y);
   alb = mix(alb, vec3(0.50, 0.54, 0.60), sn); rough = mix(rough, 0.9, sn);
   nW = normalize(T * tn.x + B * tn.y + N * tn.z);
@@ -886,6 +886,7 @@ const GLASS_VB = /* glsl */ `
 `;
 // styles: 0 room window, 1 shop window, 2 curtain wall (opaque below the sill height), 5 glass door
 const GLASS_FP = /* glsl */ `
+${MIRROR_PARS}
 ${NOISE_GLSL}
 uniform float uNight;
 ${GV}
@@ -908,7 +909,7 @@ void pubGlass(out vec3 alb, out float rough, out float metal, out vec3 nW, out v
   }
   vec3 T = vTx, N = vNz;
   nW = normalize(N + (T * (h1 - 0.5) + vec3(0.0, h21(vec2(pane, seed)) - 0.5, 0.0)) * (st == 0 ? 0.045 : 0.018));
-  alb = vG3.rgb; rough = 0.05 + 0.07 * step(0.75, h1);
+  alb = vG3.rgb; rough = 0.05 + 0.07 * step(0.75, h1); gMir = 1.0; gFace = N;
   vec3 V = normalize(vWP - cameraPosition), rd = vec3(dot(V, T), V.y, dot(V, N));
   float lit = step(h2, vG3.a), rW = max(vG2.z, s.x + 0.4), D = st == 1 ? 6.0 : st == 5 ? 5.0 : 5.0;
   float sill = st == 2 ? 0.1 : vG2.w, y0 = st == 2 ? 0.0 : -sill, y1 = st == 1 || st == 5 ? max(3.2, s.y + 0.1) : max(2.9, s.y + sill);
@@ -935,7 +936,7 @@ void pubGlass(out vec3 alb, out float rough, out float metal, out vec3 nW, out v
   vec3 inn = c * (day + lamp * lit * (uNight * 0.95 + (1.0 - uNight) * (0.16 + 0.12 * shopLit))) + lampy * lamp * lit * (0.5 + 1.5 * uNight);
   if (st == 0) {                              // tulle, blinds, side curtains, or nothing
     float q = h21(vec2(seed * 29.0, 4.0)), u = p.x / s.x;
-    vec3 cl = vec3(0.78, 0.77, 0.72) * ((1.0 - uNight) * 0.34 + lit * uNight * 0.75 * lamp);
+    vec3 cl = vec3(0.78, 0.77, 0.72) * ((1.0 - uNight) * 0.24 + lit * uNight * 0.75 * lamp);
     if (q < 0.34) inn = mix(inn, cl * (0.86 + 0.14 * sin(p.x * 44.0)), 0.62);
     else if (q < 0.56) { float sl = mix(0.8, 1.0, step(0.16, fract(p.x / 0.12))); inn = mix(inn, cl * (0.8 + 0.2 * h21(vec2(floor(p.x / 0.12), seed))), sl * 0.88 * step(h3 * 0.5, u)); }
     else if (q < 0.76) { float sd = max(1.0 - smoothstep(0.14, 0.17, u), smoothstep(0.83, 0.86, u)); inn = mix(inn, cl * mix(vec3(0.75, 0.4, 0.3), vec3(0.5, 0.62, 0.45), step(0.5, h3)) * (0.7 + 0.3 * sin(p.x * 36.0)), sd); }
@@ -1013,6 +1014,7 @@ function patched(key, defs, shared, uni, vp, vb, fp, call, opt = {}) {
       .replace('#include <normal_fragment_maps>', 'if (dot(pN, pN) > 0.1) normal = normalize((viewMatrix * vec4(pN, 0.0)).xyz);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += pE;');
   };
+  if (key === 'pub-glass') { const f = m.onBeforeCompile; m.onBeforeCompile = (sh) => { f(sh); sh.fragmentShader = mirrorGlass(sh.fragmentShader, 'vWP', 'pN'); }; }
   return m;
 }
 
@@ -1168,8 +1170,7 @@ export async function buildPublicHouses(up, list) {
     houses.push(h);
   }
   const L = b.texLoader || new THREE.TextureLoader();
-  const plasN = await new Promise((res) => L.load('/assets/chuy/tex/acg/Plaster001_NormalGL.jpg', (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; res(t); }, undefined, () => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); t.needsUpdate = true; res(t); }));
-  const uni = { tPlasN: { value: plasN }, tAtlas: { value: makeAtlas() } }, wall = 'pubWall(pA, pR, pM, pN, pE);';
+  const uni = { ...MS, tAtlas: { value: makeAtlas() } }, wall = 'pubWall(pA, pR, pM, pN, pE);';
   const mats = {
     panel: patched('pub-panel', { PUB_PANEL: '' }, sh, uni, WALL_VP, WALL_VB, WALL_FP, wall),
     box: patched('pub-box', {}, sh, uni, WALL_VP, WALL_VB, WALL_FP, wall),

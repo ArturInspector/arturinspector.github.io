@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FX_CFG, LOOK_CFG } from './config.js';
+import { HAZE_GLSL } from './goldenSky.js';
 
 // ------------------------------------------------------------------ height fog
 // FogExp2 is distance-only. This adds an analytic exponential height fog term along the view ray
@@ -31,6 +32,16 @@ export function patchHeightFog() {
 			* length( vFogRay ) * ( abs( _hfT ) > 1e-4 ? ( 1.0 - exp( - _hfT ) ) / _hfT : 1.0 );
 		fogFactor = 1.0 - ( 1.0 - fogFactor ) * exp( - _hfI );`,
   );
+  // sunset: the haze is bright and yellow towards the sun. Any lit material knows the sun, so no new uniform is needed;
+  // the glow is on only while the sun stands lower than 10 degrees (look.js, golden)
+  C.lights_pars_begin += `\n#if NUM_DIR_LIGHTS > 0\n#define HAZE_SUN\n#endif\n`;
+  C.fog_pars_fragment = C.fog_pars_fragment.replace('varying float vFogDepth;', `varying float vFogDepth;\n${HAZE_GLSL}`);
+  C.fog_fragment = C.fog_fragment.replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );', `vec3 _air = fogColor;
+		#ifdef HAZE_SUN
+		vec3 _sunW = ( vec4( directionalLights[ 0 ].direction, 0.0 ) * viewMatrix ).xyz;
+		if ( _sunW.y < 0.185 ) _air += hazeGlow( normalize( vFogRay ), _sunW );
+		#endif
+		gl_FragColor.rgb = mix( gl_FragColor.rgb, _air, fogFactor );`);
 }
 
 // ------------------------------------------------------------------ HDRI env

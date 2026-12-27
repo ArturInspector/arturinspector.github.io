@@ -12,6 +12,7 @@ import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { LOOK_CFG, FX_CFG, clamp, lerp } from './config.js';
 import { winterSky } from './winterSky.js';
+import { goldenSky } from './goldenSky.js';
 
 // Clamped 5-tap AMD Contrast-Adaptive Sharpening (CAS lite) — keeps road/facade/sign detail crisp with zero ringing
 const CAS_SHADER = {
@@ -85,14 +86,22 @@ function gradeColor(r, g, b, evening) {
   ];
 }
 
-function buildLut3D(evening) {
+// a phone in winter: colours held back, shadows lifted a little, highlights rolled off instead of burnt
+function gradePhone(r, g, b) {
+  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b, k = 0.86;
+  const c = (x) => { x = clamp(l + (x - l) * k, 0, 1); const s = x * x * (3 - 2 * x); x = lerp(x, s, 0.16); return 0.026 + x * 0.955; };
+  const sh = clamp(1 - l * 2.4, 0, 1), hi = clamp((l - 0.55) * 2.2, 0, 1);
+  return [clamp(c(r) - 0.004 * sh + 0.012 * hi, 0, 1), clamp(c(g) + 0.004 * hi, 0, 1), clamp(c(b) + 0.010 * sh - 0.010 * hi, 0, 1)];
+}
+
+function buildLut3D(evening, grade = gradeColor) {
   const n = LOOK_CFG.lutSize;
   const data = new Uint8Array(n * n * n * 4);
   let idx = 0;
   for (let bi = 0; bi < n; bi++) {
     for (let gi = 0; gi < n; gi++) {
       for (let ri = 0; ri < n; ri++) {
-        const [r, g, b] = gradeColor(ri / (n - 1), gi / (n - 1), bi / (n - 1), evening);
+        const [r, g, b] = grade(ri / (n - 1), gi / (n - 1), bi / (n - 1), evening);
         data[idx++] = Math.round(r * 255);
         data[idx++] = Math.round(g * 255);
         data[idx++] = Math.round(b * 255);
@@ -187,6 +196,7 @@ export class LookSystem {
 
     this.lutDay = buildLut3D(false);
     this.lutEvening = buildLut3D(true);
+    this.lutPhone = buildLut3D(false, gradePhone);
 
     // Post-processing pipeline: MSAA 4x HDR Render -> half-res GTAO (solid geometry only) -> Bloom -> AgX + sRGB -> 3D LUT -> CAS lite
     const w = window.innerWidth;
@@ -564,18 +574,21 @@ export class LookSystem {
 
   apply(evening) {
     this.evening = evening;
-    const frost = this.frost = FX_CFG.yard && this.season === 'winter' && !evening && !this.snowfall;   // a clear winter day; snowfall is overcast
-    const cfg = evening ? LOOK_CFG.evening : frost ? LOOK_CFG.winter : LOOK_CFG.day;
-    const rainDim = (this.wetness > 0.45 || (this.snow > 0.35 && !frost)) && !evening ? 0.84 : 1.0;
+    const thaw = this.season === 'winter' && !this.snowfall;                  // swept and driven: wet asphalt, slush at the kerb
+    if (this.shared?.uThaw) this.shared.uThaw.value = thaw ? 1 : 0;
+    const golden = this.goldenNow = Boolean(this.golden && !evening && FX_CFG.fx && !(this.wetness > 0.45) && !this.snowfall);
+    const frost = this.frost = FX_CFG.yard && this.season === 'winter' && !evening && !this.snowfall && !golden;   // a clear winter day; snowfall is overcast
+    const cfg = evening ? LOOK_CFG.evening : golden ? LOOK_CFG.golden : frost ? LOOK_CFG.winter : LOOK_CFG.day;
+    const rainDim = (this.wetness > 0.45 || (this.snow > 0.35 && !frost && !golden)) && !evening ? 0.84 : 1.0;
     const overcast = (this.wetness > 0.45 && this.snow < 0.2) || (this.snowfall && this.snow > 0.2);
     const sunDim = overcast ? 0.22 : 1.0;   // rain, snowfall: overcast, the sun barely gets through
     const smogDim = 1.0 - this.smog * 0.14;
-    this.renderer.toneMappingExposure = cfg.exposure * (frost ? 1.0 + this.snow * 0.06 : 1.0 - this.snow * (this.snowfall ? 0.10 : 0.30));
+    this.renderer.toneMappingExposure = cfg.exposure * (golden ? 1.0 : frost ? 1.0 + this.snow * 0.06 : 1.0 - this.snow * (this.snowfall ? 0.10 : 0.30));
     this._sunVec = sunDir(cfg.sunAzDeg, cfg.sunElDeg);
     if (this.shared?.uSunDir) this.shared.uSunDir.value.copy(this._sunVec);
     // Seasonal sun color (crisp cool winter / golden amber autumn / neutral summer)
     let sr = cfg.sunColor[0], sg = cfg.sunColor[1], sb = cfg.sunColor[2];
-    if (!evening && !frost) {
+    if (!evening && !frost && !golden) {
       if (this.season === 'autumn') { sr = Math.min(1, sr * 1.04); sg *= 0.94; sb *= 0.80; }
       else if (this.season === 'winter') { sr *= 0.94; sg *= 0.97; sb = Math.min(1, sb * 1.06); }
     }
@@ -585,22 +598,25 @@ export class LookSystem {
     this.hemi.groundColor.setHex(evening ? 0x161412 : (this.snow > 0.35 ? 0x929cac : 0x5c4f40));
     this.hemi.intensity = evening ? 0.24 : (this.snow > 0.35 ? 0.44 : 0.38);
     if (frost) { this.hemi.color.setHex(0xd2d2d0); this.hemi.groundColor.setHex(0x9c948a); this.hemi.intensity = 0.95; }
-    const fr = lerp(cfg.fogColor[0] * rainDim, 0.41, this.smog * 0.90);
-    const fg = lerp(cfg.fogColor[1] * rainDim, 0.38, this.smog * 0.90);
-    const fb = lerp(cfg.fogColor[2] * (rainDim < 1 ? 0.90 : 1.0), 0.34, this.smog * 0.90);
+    if (golden) { this.hemi.color.setHex(0x9fb0cc); this.hemi.groundColor.setHex(this.snow > 0.35 ? 0x8d8780 : 0x5c4f40); this.hemi.intensity = 0.55; }
+    const smogFog = golden ? 0 : this.smog;                                  // the golden haze is smog already
+    if (this.shared?.uSmog) this.shared.uSmog.value = smogFog;
+    const fr = lerp(cfg.fogColor[0] * rainDim, 0.41, smogFog * 0.90);
+    const fg = lerp(cfg.fogColor[1] * rainDim, 0.38, smogFog * 0.90);
+    const fb = lerp(cfg.fogColor[2] * (rainDim < 1 ? 0.90 : 1.0), 0.34, smogFog * 0.90);
     this.fog.color.setRGB(fr, fg, fb);
-    this.fog.density = cfg.fogDensity * (this.wetness > 0.45 ? 1.5 : 1.0) * (this.snow > 0.35 && !frost ? 2.1 : 1.0) + this.smog * 0.0012;
+    this.fog.density = cfg.fogDensity * (this.wetness > 0.45 ? 1.5 : 1.0) * (this.snow > 0.35 && !frost && !golden ? 2.1 : 1.0) + this.smog * 0.0012;
     this._fogBase = this.fog.density;
     this.scene.fog = this.fog;
     if (this._smogDome) {
-      this._smogDome.visible = this.smog > 0.02 || overcast;
+      this._smogDome.visible = smogFog > 0.02 || overcast;
       this._smogDome.material.uniforms.uOvercast.value = overcast ? 0.96 : 0;
     }
-    if (this._tecGroup) this._tecGroup.visible = this.smog > 0.25;
+    if (this._tecGroup) this._tecGroup.visible = smogFog > 0.25;
     this.bloomPass.strength = cfg.bloomStrength;
     this.bloomPass.threshold = cfg.bloomThreshold;
     this.bloomPass.radius = cfg.bloomRadius;
-    this.lutPass.lut = evening ? this.lutEvening : this.lutDay;
+    this.lutPass.lut = evening ? this.lutEvening : golden || frost ? this.lutPhone : this.lutDay;
     if (evening && !this.skyEvening) this.loadEvening();
     this.scene.background = (evening && this.skyEvening) || this.skyDay;
     this.scene.backgroundIntensity = (evening ? 0.18 : (rainDim < 1 ? 0.80 : 1.0)) * (1.0 - this.smog * 0.28);
@@ -610,11 +626,19 @@ export class LookSystem {
       if (!this.skyFrost) { this.skyFrost = winterSky(this._sunVec); this.envFrost = this.pmrem.fromEquirectangular(winterSky(this._sunVec, 0.62)).texture; }
       this.scene.background = this.skyFrost; this.scene.environment = this.envFrost;
     }
-    const d = frost ? 100 : this.highQuality ? 66 : 52, sc = this.sun.shadow.camera;   // low sun: long shadows need a wider box
+    if (golden) {
+      const key = this.snow > 0.3 ? 'skyGoldSnow' : 'skyGold';
+      this[key] ??= this.pmrem.fromEquirectangular(goldenSky(this._sunVec, false, this.snow)).texture;
+      this.scene.background = this.skyGoldBack ??= goldenSky(this._sunVec, true, 1);
+      this.scene.environment = this[key]; this.scene.backgroundIntensity = 1; this.scene.environmentIntensity = cfg.envIntensity;
+    }
+    const d = golden ? 120 : frost ? 100 : this.highQuality ? 66 : 52, sc = this.sun.shadow.camera;   // low sun: long shadows need a wider box
     if (sc.right !== d) { sc.left = sc.bottom = -d; sc.right = sc.top = d; sc.updateProjectionMatrix(); }
     this._lastSunX = 1e9;
     if (this._dustOpacity) this._dustOpacity.value = evening ? 0.04 : 0.16;
   }
+
+  setGolden(on) { this.golden = Boolean(on); this.apply(this.evening); }
 
   setSeason(season) {
     this.season = season;

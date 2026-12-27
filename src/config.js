@@ -127,6 +127,20 @@ export const LOOK_CFG = {
     bloomThreshold: 1.9,
     bloomRadius: 0.30,
   },
+  // the sun goes down into the smog (reference photo of a microdistrict street, December)
+  golden: {
+    exposure: 1.0,
+    sunAzDeg: 240.0,
+    sunElDeg: 6.5,
+    sunColor: [1.0, 0.56, 0.24],
+    sunEnergy: 3.6,
+    envIntensity: 0.85,
+    fogColor: [0.285, 0.292, 0.290],      // HAZE.base in goldenSky.js
+    fogDensity: 0.00115,
+    bloomStrength: 0.14,
+    bloomThreshold: 1.6,
+    bloomRadius: 0.60,
+  },
   evening: {
     exposure: 1.28,
     sunAzDeg: 250.0,

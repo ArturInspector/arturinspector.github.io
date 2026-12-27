@@ -467,6 +467,7 @@ export class Crowd {
       }
     }
 
+    this._weld(merged, P, Nn, rows, frames);
     const mkTex = (arr) => {
       const t = new THREE.DataTexture(arr, VAT_W, rows * frames, THREE.RGBAFormat, THREE.FloatType);
       t.minFilter = THREE.NearestFilter; t.magFilter = THREE.NearestFilter; t.generateMipmaps = false;
@@ -535,6 +536,41 @@ export class Crowd {
     }
   }
 
+  // The puff of a winter coat needs one direction per point: the models are split along uv seams and hard edges, and pushing the
+  // copies of a point along their own normals tears the cloth open. Attribute weld = mean normal of all copies in the bind pose +
+  // the least puffed part among them; the same mean for every baked frame goes octahedral into the free w of both textures.
+  _weld(g, P, Nn, rows, frames) {
+    const pos = g.attributes.position, nor = g.attributes.normal, part = g.attributes.part, n = pos.count, ids = new Int32Array(n), map = new Map();
+    g.computeBoundingBox();
+    const b = g.boundingBox, q = 20000 / Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z, 1e-6);
+    for (let i = 0; i < n; i++) {
+      const k = `${Math.round(pos.getX(i) * q)},${Math.round(pos.getY(i) * q)},${Math.round(pos.getZ(i) * q)}`;
+      let id = map.get(k);
+      if (id === undefined) map.set(k, id = map.size);
+      ids[i] = id;
+    }
+    const rank = (p) => (p === P_TOP ? 3 : p === P_BOT ? 2 : p === P_HAIR ? 1 : 0), acc = new Float32Array(map.size * 3), low = new Float32Array(map.size).fill(-1), out = new Float32Array(n * 4);
+    const mean = (get) => {
+      acc.fill(0);
+      for (let i = 0; i < n; i++) get(i, ids[i] * 3);
+      for (let i = 0; i < acc.length; i += 3) { const l = Math.hypot(acc[i], acc[i + 1], acc[i + 2]) || 1; acc[i] /= l; acc[i + 1] /= l; acc[i + 2] /= l; }
+    };
+    mean((i, o) => { acc[o] += nor.getX(i); acc[o + 1] += nor.getY(i); acc[o + 2] += nor.getZ(i); });
+    for (let i = 0; i < n; i++) { const p = part.getX(i), d = ids[i]; if (low[d] < 0 || rank(p) < rank(low[d])) low[d] = p; }
+    for (let i = 0; i < n; i++) { const d = ids[i]; out.set([acc[d * 3], acc[d * 3 + 1], acc[d * 3 + 2], low[d]], i * 4); }
+    g.setAttribute('weld', new THREE.BufferAttribute(out, 4));
+    for (let f = 0; f < frames; f++) {
+      const o0 = f * rows * VAT_W * 4;
+      mean((i, o) => { const k = o0 + i * 4; acc[o] += Nn[k]; acc[o + 1] += Nn[k + 1]; acc[o + 2] += Nn[k + 2]; });
+      for (let i = 0; i < n; i++) {
+        const d = ids[i] * 3, l = Math.abs(acc[d]) + Math.abs(acc[d + 1]) + Math.abs(acc[d + 2]) || 1;
+        let x = acc[d] / l, y = acc[d + 1] / l;
+        if (acc[d + 2] < 0) [x, y] = [(1 - Math.abs(y)) * (x < 0 ? -1 : 1), (1 - Math.abs(x)) * (y < 0 ? -1 : 1)];
+        P[o0 + i * 4 + 3] = x; Nn[o0 + i * 4 + 3] = y;
+      }
+    }
+  }
+
   _makeInstanced(m, merged) {
     const g = new THREE.BufferGeometry();
     g.setIndex(merged.index);
@@ -542,6 +578,7 @@ export class Crowd {
     g.setAttribute('normal', merged.attributes.normal);
     g.setAttribute('color', merged.attributes.color);
     g.setAttribute('part', merged.attributes.part);
+    g.setAttribute('weld', merged.attributes.weld);
     if (merged.attributes.uv) g.setAttribute('uv', merged.attributes.uv);
     const cap = TOTAL;
     const iAnim = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
@@ -565,12 +602,20 @@ ${TINT_VERT}
 vec3 vatAt(highp sampler2D t, float f, int id) {
   int y = int(f) * uVatRows + id / ${VAT_W};
   return texelFetch(t, ivec2(id % ${VAT_W}, y), 0).xyz;
+}
+attribute vec4 weld;
+vec3 weldAt(float f, int id) {
+  ivec2 c = ivec2(id % ${VAT_W}, int(f) * uVatRows + id / ${VAT_W});
+  vec2 e = vec2(texelFetch(uVatPos, c, 0).w, texelFetch(uVatNrm, c, 0).w);
+  vec3 v = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+  if (v.z < 0.0) v.xy = (1.0 - abs(v.yx)) * vec2(v.x < 0.0 ? -1.0 : 1.0, v.y < 0.0 ? -1.0 : 1.0);
+  return normalize(v);
 }`)
         .replace('#include <beginnormal_vertex>', `vec3 objectNormal = normalize(mix(vatAt(uVatNrm, iAnim.x, gl_VertexID), vatAt(uVatNrm, iAnim.y, gl_VertexID), fract(iAnim.z)));
 #ifdef USE_TANGENT
 vec3 objectTangent = vec3(1.0, 0.0, 0.0);
 #endif`)
-        .replace('#include <begin_vertex>', `vec3 transformed = mix(vatAt(uVatPos, iAnim.x, gl_VertexID), vatAt(uVatPos, iAnim.y, gl_VertexID), fract(iAnim.z));${m.def.rb ? '' : '\ntransformed += objectNormal * pedPuff(part, iAnim.w, iHat.w) / 1.7;'}`)
+        .replace('#include <begin_vertex>', `vec3 transformed = mix(vatAt(uVatPos, iAnim.x, gl_VertexID), vatAt(uVatPos, iAnim.y, gl_VertexID), fract(iAnim.z));${m.def.rb ? '' : '\ntransformed += weldAt(fract(iAnim.z) < 0.5 ? iAnim.x : iAnim.y, gl_VertexID) * pedPuff(weld.w, iAnim.w, iHat.w) / 1.7;'}`)
         .replace('#include <color_vertex>', `#include <color_vertex>
 vColor.rgb = pedTint(color.rgb, part, iTop, iBot, iHat, iAnim.w);${m.map ? '\nvRecol = pedRecol(part, iAnim.w, iHat.w);' : ''}`);
       if (m.map) {
@@ -611,10 +656,10 @@ vColor.rgb = pedTint(color.rgb, part, iTop, iBot, iHat, iAnim.w);${m.map ? '\nvR
       Object.assign(sh.uniforms, u);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
-uniform vec3 uTop; uniform vec3 uBot; uniform vec4 uHat; uniform float uPuff; uniform float uPuffScale; attribute float part;
+uniform vec3 uTop; uniform vec3 uBot; uniform vec4 uHat; uniform float uPuff; uniform float uPuffScale; attribute float part; attribute vec4 weld;
 ${TINT_VERT}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-transformed += objectNormal * pedPuff(part, uPuff, uHat.w) * uPuffScale;`)
+transformed += weld.xyz * pedPuff(weld.w, uPuff, uHat.w) * uPuffScale;`)
         .replace('#include <color_vertex>', `#include <color_vertex>
 vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRecol = pedRecol(part, uPuff, uHat.w);' : ''}`);
       if (m.map) {

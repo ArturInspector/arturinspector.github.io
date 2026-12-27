@@ -326,7 +326,7 @@ diffuseColor.rgb = mix(lc, vec3(0.62, 0.66, 0.72), snowy);`);
 vec3 fn = inverseTransformDirection(normalize(vNormal), viewMatrix);
 vec3 far = mix(hillCol(smoothstep(0.42, 0.66, n2 * 0.5 + n1 * 0.3 + sl * 0.5), n1, 0.95, uAutumn), vec3(0.62, 0.68, 0.78), smoothstep(0.2, 0.8, uSnow)) * hillLight(fn, uSunDir, uNight);
 gl_FragColor.rgb = mix(gl_FragColor.rgb, far, smoothstep(1500.0, 4200.0, length(vViewPosition)));
-gl_FragColor.rgb = rangeAir(gl_FragColor.rgb, length(vViewPosition), vWP.y + 400.0, uNight);`);
+gl_FragColor.rgb = rangeAir(gl_FragColor.rgb, length(vViewPosition), vWP.y + 400.0, uNight, normalize(vWP - cameraPosition));`);
   };
   return m;
 }

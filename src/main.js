@@ -299,8 +299,10 @@ async function boot() {
     applySmog(weather === 'smog' ? 0.95 : 0.0);
     applyWetness(precip && !winter ? 0.85 : season === 'summer' ? 0.12 : 0.28);
     audio.setRain(precip && !winter);
+    builder.matteGround();
     syncEnvUi();
   };
+  const applyGolden = (on) => { look.setGolden(on); syncEnvUi(); };
   const applySeason = (s) => { season = s; applyWorld(); };
   const applyWeather = (w) => { weather = w; applyWorld(); };
 
@@ -311,7 +313,7 @@ async function boot() {
     { id: 'lang', group: 'Город', label: 'Язык', own: true, options: () => [['en', 'English'], ['ru', 'Русский']], get: () => LANG, set: (v) => { if (v !== LANG) setLang(v); } },
     { id: 'season', group: 'Город', label: 'Сезон', options: () => seasons, get: () => season, set: applySeason },
     { id: 'weather', group: 'Город', label: 'Погода', options: weathers, get: () => weather, set: applyWeather },
-    { id: 'time', group: 'Город', label: 'Время', options: () => [['day', 'День'], ['evening', 'Вечер']], get: () => (eveningWanted ? 'evening' : 'day'), set: (v) => applyEvening(v === 'evening') },
+    { id: 'time', group: 'Город', label: 'Время', options: () => [['day', 'День'], ['golden', 'Закат'], ['evening', 'Вечер']], get: () => (eveningWanted ? 'evening' : look.golden ? 'golden' : 'day'), set: (v) => { applyGolden(v === 'golden'); applyEvening(v === 'evening'); } },
     { id: 'volume', group: 'Звук', label: 'Игра', range: true, get: () => audio.volume * 100, set: (v) => audio.setVolume(v / 100) },
     { id: 'radio', group: 'Звук', label: 'Радио', range: true, get: () => Math.round(radio.baseVol * 100), set: (v) => radio.setVolume(v / 100) },
     { id: 'nav', group: 'Звук', label: 'Навигатор', own: true, options: () => [['on', 'Говорит'], ['off', 'Молчит']], get: () => (free?.on === false ? 'off' : 'on'), set: (v) => { if (free && free.on !== (v === 'on')) free.set(v === 'on'); } },
@@ -696,6 +698,7 @@ async function boot() {
       smog,
     }),
     setEvening: (on) => applyEvening(Boolean(on)),
+    setGolden: (on) => applyGolden(Boolean(on)),
     setSeason: (s) => applySeason(s),
     setWeather: (w) => applyWeather(w),
     setWetness: (w) => applyWetness(Number(w)),

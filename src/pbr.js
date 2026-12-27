@@ -37,8 +37,9 @@ async function loadSet(name, aniso, maps = ['albedo', 'normal', 'orm']) {
 }
 
 // Several sets of one map kind stacked into a sampler2DArray (same 1K size), rows flipped so v grows upward.
-async function loadArray(names, map, aniso) {
-  const imgs = await Promise.all(names.map((n) => loadImage(`${BASE}${n}/${map}.webp`)));
+const loadArray = (names, map, aniso) => loadLayers(names.map((n) => `${n}/${map}`), aniso, map === 'albedo');
+export async function loadLayers(files, aniso, srgb = false) {
+  const imgs = await Promise.all(files.map((n) => loadImage(`${BASE}${n}.webp`)));
   if (imgs.some((i) => !i)) return null;
   const w = imgs[0].width, h = imgs[0].height;
   const cv = document.createElement('canvas');
@@ -54,7 +55,7 @@ async function loadArray(names, map, aniso) {
   const tex = new THREE.DataArrayTexture(data, w, h, imgs.length);
   tex.format = THREE.RGBAFormat;
   tex.type = THREE.UnsignedByteType;
-  setupRepeat(tex, map === 'albedo', aniso);
+  setupRepeat(tex, srgb, aniso);
   return tex;
 }
 

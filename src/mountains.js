@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HAZE_GLSL } from './goldenSky.js';
 import { LIFT_FN } from './terrain.js';
 import { NOISE_GLSL, HEIGHT_SMOG_GLSL } from './shaders.js';
 
@@ -13,7 +14,9 @@ const squeeze = (z) => { const t = Math.max(0, z - ZN); return Math.min(z, ZN) +
 export const RANGE_AIR = /* glsl */ `
 uniform vec3 uAir;
 uniform float uAirK;
-vec3 rangeAir(vec3 col, float dist, float y, float night) {
+uniform vec4 uAirSun;
+${HAZE_GLSL}
+vec3 rangeAir(vec3 col, float dist, float y, float night, vec3 ray) {
   float d = dist * uAirK;
   float up = clamp(y / 4200.0, 0.0, 1.0);
   float thin = 1.0 - exp(-d / mix(21000.0, 52000.0, up));
@@ -22,6 +25,7 @@ vec3 rangeAir(vec3 col, float dist, float y, float night) {
   vec3 pale = uAir;
   // a dull or hazy day: everything drowns in the colour of the air
   col = mix(col, mix(blue, pale, clamp((uAirK - 1.0) * 0.6, 0.0, 1.0)), clamp(thin * 1.35, 0.0, 0.97));
+  if (uAirSun.w > 0.5) { pale += hazeGlow(ray, uAirSun.xyz); return mix(col, pale, 0.90 + 0.10 * exp(-max(y, 0.0) / 900.0)); }   // sunset: a shadow in the haze
   return mix(col, pale, low);
 }
 `;
@@ -38,7 +42,7 @@ vec3 hillLight(vec3 n, vec3 sun, float night) {
   return mix(vec3(0.46, 0.60, 0.84), vec3(0.17, 0.22, 0.36), night) * (0.40 + 0.22 * n.y) + mix(vec3(1.42, 1.28, 1.08), vec3(0.52, 0.42, 0.50), night) * lit;
 }
 `;
-export const airUniforms = { uAir: { value: new THREE.Color(0.47, 0.60, 0.77) }, uAirK: { value: 1 } };
+export const airUniforms = { uAir: { value: new THREE.Color(0.47, 0.60, 0.77) }, uAirK: { value: 1 }, uAirSun: { value: new THREE.Vector4(0, 1, 0, 0) } };
 
 function rangeMaterial(sat, relief, shared) {
   return new THREE.ShaderMaterial({
@@ -91,7 +95,7 @@ function rangeMaterial(sat, relief, shared) {
         col = mix(col, mix(vec3(0.80, 0.85, 0.92), vec3(0.62, 0.68, 0.78), smoothstep(0.1, 0.8, uSnow)), snow);
 
         col *= hillLight(n, uSunDir, uNight);
-        col = rangeAir(col, length(vWorld - cameraPosition), y, uNight);
+        col = rangeAir(col, length(vWorld - cameraPosition), y, uNight, normalize(vWorld - cameraPosition));
         gl_FragColor = vec4(applyHeightSmog(col, vWorld, uSmog, uNight, uSunDir), 1.0);
       }
     `,
@@ -127,6 +131,7 @@ export async function buildMountains(loadTex, shared, scene) {
   m.onBeforeRender = () => {
     if (!scene.fog) return;
     airUniforms.uAir.value.copy(scene.fog.color);
+    const sun = shared.uSunDir.value; airUniforms.uAirSun.value.set(sun.x, sun.y, sun.z, sun.y < 0.185 ? 1 : 0);
     airUniforms.uAirK.value = Math.max(0.6, Math.sqrt(scene.fog.density / 0.00022));
   };
   return m;

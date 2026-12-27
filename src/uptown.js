@@ -22,6 +22,7 @@ import { YARD_TREES, WINTER, WINTER_GLSL, winterUniforms } from './lawn.js';
 import { bareTrees } from './bareTrees.js';
 import { buildShops } from './shops.js';
 import { WinterYard } from './winterYard.js';
+import { SnowBanks } from './snowBanks.js';
 import { CHAIKHANA, buildChaikhana } from './chaikhana.js';
 import { ASIA_TOWER, buildAsiaTower } from './asiaTower.js';
 import { VEFA, prepareVefa, buildVefa } from './vefa.js';
@@ -35,6 +36,23 @@ import { installRealYard, treeShade } from './realYard.js';
 //   mergeGraph()      before traffic / navigator / orders: lanes, sidewalks, signals, stops, pickups, doors, names
 const URL_ROOT = '/web-assets/uptown/';
 const TREE_NEAR = 140;      // m: real trees inside, impostors outside (cut in the impostor's vertex shader)
+
+// kerbs of the old strip as open runs, without the frame of its map: there the blocks are cut off, no street runs along it
+function stripKerbs(rings) {
+  const all = rings.flatMap((g) => g.outer), out = [], lim = [0, 1].map((k) => [Math.min(...all.map((p) => p[k])), Math.max(...all.map((p) => p[k]))]);
+  const frame = (a, b) => [0, 1].some((k) => lim[k].some((v) => Math.abs(a[k] - v) < 0.1 && Math.abs(b[k] - v) < 0.1));
+  for (const g of rings) for (const r of [g.outer, ...(g.holes || [])]) {
+    let run = [];
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i], b = r[(i + 1) % r.length];
+      if (frame(a, b)) { if (run.length) out.push({ p: run, flip: true }); run = []; continue; }
+      if (!run.length) run.push(...a);
+      run.push(...b);
+    }
+    if (run.length) out.push({ p: run, flip: true });
+  }
+  return out;
+}
 
 export const PLACES = {
   vokzal: { label: 'Вокзал', x: 176, z: 1190, cam: [[178, 7, 1262], [172, 9, 1380]] },
@@ -206,6 +224,9 @@ export class Uptown {
     this._far();
     await this.gorge.build(this);
     buildPolytech(this.root, builder);
+    const runs = this.tiles.flatMap((t) => t.src.kerb.map((p) => ({ p })));
+    runs.push(...stripKerbs(data.block_rings || []));
+    this.banks = new SnowBanks(this.root, builder.shared, runs, [...(data.crossings || []), ...(this.d.crossings || [])], this.d.parked);
     builder.lodSets.push(this);
     builder.stats.uptown = { buildings: this.d.buildings.length, trees: this.d.trees.length, parked: this.d.parked.length };
   }
@@ -228,6 +249,7 @@ export class Uptown {
 
   update(x, z, _step, y = 0) {
     for (const f of this.fields) f.update(x, z);
+    this.banks?.update(x, z);
     const low = y < 30;   // from the street the ground over 1.4 km away is behind the houses
     if (low === this._low && Math.abs(x - this._tx) < 20 && Math.abs(z - this._tz) < 20) return;
     this._tx = x; this._tz = z; this._low = low;

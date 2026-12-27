@@ -46,6 +46,7 @@ used only for image-based light and reflections; 2K would be 6 MB per file and P
 | materials/brick_red | Red Brick | Rob Tuytel / Poly Haven | CC0 1.0 | https://polyhaven.com/a/red_brick |
 | materials/concrete_panel | Concrete Wall 008 | Dario Barresi, Charlotte Baglioni / Poly Haven | CC0 1.0 | https://polyhaven.com/a/concrete_wall_008 |
 | materials/granite_tile | Granite Tile | Charlotte Baglioni / Poly Haven | CC0 1.0 | https://polyhaven.com/a/granite_tile |
+| materials/mapsynth/{concrete,brick,snow,masks}.webp | baked by `scripts/mapsynth_bake.rs` with the material functions of Mapsynth (its code is not part of this repository) | this project; Mapsynth by xirtus | textures: this project; Mapsynth: MPL-2.0 | https://github.com/xirtus/Mapsynth |
 | hdri/urban_street_01_1k.hdr | Urban Street 01 | Andreas Mischok / Poly Haven | CC0 1.0 | https://polyhaven.com/a/urban_street_01 |
 | hdri/highway_bridge_sunset_1k.hdr | Highway Bridge Sunset | Dario Barresi, Jenelle van Heerden / Poly Haven | CC0 1.0 | https://polyhaven.com/a/highway_bridge_sunset |
 

@@ -24,6 +24,7 @@ import { seat } from './chassis.js';
 import { InstanceLodSet, makeImpostor, makeCarProxy } from './instanceLod.js';
 import { buildTypicalHouses } from './typicalHouses.js';
 import { loadPbrPack } from './pbr.js';
+import { loadMs } from './weather.js';
 import { buildSovietHouses } from './sovietHouses.js';
 
 // Boxes [[size], [centre], [r, g, b]] merged into one vertex-coloured geometry (far-LOD proxies).
@@ -342,6 +343,7 @@ export class CityBuilder {
       loadTex(L, '/web-assets/textures/paving/plaza_slab_color.webp', { srgb: true, flipY: true, repeat: true, maxAniso: A }),
       loadTex(L, '/web-assets/textures/paving/plaza_slab_normal.webp', { srgb: false, flipY: true, repeat: true, maxAniso: A }),
       loadPbrPack(A),
+      loadMs(Math.min(A, 4)),
     ]);
 
     const texPack = {
@@ -2242,17 +2244,17 @@ if (uSnow > 0.01) {
 
   // Puddles need the full material; dry or snowy ground does not
   matteGround() {
-    const dry = this.shared.uWetness.value < 0.2 || this.shared.uSnow.value > 0.5;
+    const snow = this.shared.uSnow.value > 0.5, dry = this.shared.uWetness.value < 0.2 || snow, thaw = snow && this.shared.uThaw.value > 0.5;   // a thawed road shines
     if (!this.groundMeshes) {
       this.groundMeshes = [];
       this.scene.traverse((o) => { if (o.isMesh && /^chuy-(ground|asphalt)/.test(o.material.customProgramCacheKey?.() || '')) this.groundMeshes.push([o, o.material]); });
     }
-    if (dry === this._dry) return;
-    this._dry = dry;
+    if (dry === this._dry && thaw === this._thaw) return;
+    this._dry = dry; this._thaw = thaw;
     const twins = this.matteTwins ??= new Map();
     for (const [o, full] of this.groundMeshes) {
       if (!twins.has(full)) twins.set(full, matte(full, /asphalt/.test(full.customProgramCacheKey()) ? 0.34 : 0.10));
-      o.material = dry ? twins.get(full) : full;
+      o.material = dry && !(thaw && /asphalt/.test(full.customProgramCacheKey())) ? twins.get(full) : full;
     }
   }
 
