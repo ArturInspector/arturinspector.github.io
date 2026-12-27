@@ -7,7 +7,7 @@ import { FX_CFG } from './config.js';
 const FRAG = /* glsl */ `
   uniform sampler2D tDiffuse;
   uniform sampler3D lut;
-  uniform float lutSize, uSharp, uTime, uGrain, uAA, uWet;
+  uniform float lutSize, uSharp, uTime, uGrain, uAA, uWet, uUp;
   uniform sampler2D tWet;
   uniform vec2 texel;
   #include <tonemapping_pars_fragment>
@@ -18,6 +18,15 @@ const FRAG = /* glsl */ `
     if (!all(lessThan(abs(t), vec3(65000.0)))) t = vec3(0.0);   // NaN / Inf pixel
     if (uWet > 0.5) { vec4 r = texture2D(tWet, uv); t = t * (1.0 - r.a) + r.rgb; }   // src/wet.js
     return sRGBTransferOETF(vec4(ACESFilmicToneMapping(t), 1.0)).rgb;
+  }
+  // bicubic (Catmull-Rom, 5 taps): the picture is smaller than the canvas, plain bilinear turns it to soap
+  vec3 cubic(vec2 uv) {
+    vec2 p = uv / texel, c = floor(p - 0.5) + 0.5, f = p - c;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w = w1 + w2, m = (c + w2 / w) * texel, a = (c - 1.0) * texel, b = (c + 2.0) * texel;
+    vec3 o = disp(m), n = disp(vec2(m.x, a.y)), s = disp(vec2(m.x, b.y)), l = disp(vec2(a.x, m.y)), r = disp(vec2(b.x, m.y));
+    vec3 q = (o * w.x * w.y + n * w.x * w0.y + s * w.x * w3.y + l * w0.x * w.y + r * w3.x * w.y) / (w.x * w.y + w.x * (w0.y + w3.y) + w.y * (w0.x + w3.x));
+    return clamp(q, min(o, min(min(n, s), min(l, r))), max(o, max(max(n, s), max(l, r))));
   }
   float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
   // FXAA on the tone-mapped picture: MSAA resolves the HDR buffer, so bright edges stay jagged, and upscaling widens the steps
@@ -34,7 +43,7 @@ const FRAG = /* glsl */ `
     return lb < lo || lb > hi ? a : b;
   }
   void main() {
-    vec3 c = disp(vUv), raw = c;
+    vec3 c = uUp > 0.5 ? cubic(vUv) : disp(vUv), raw = c;
     if (uAA > 0.5) c = smoothEdge(vUv, c);
     vec3 n = disp(vUv + vec2(0.0, texel.y)), s = disp(vUv - vec2(0.0, texel.y));
     vec3 e = disp(vUv + vec2(texel.x, 0.0)), w = disp(vUv - vec2(texel.x, 0.0));
@@ -56,7 +65,7 @@ class GradePass extends Pass {
     super();
     this.look = look;
     this.material = new THREE.ShaderMaterial({
-      uniforms: { tDiffuse: { value: null }, lut: { value: null }, lutSize: { value: 33 }, uSharp: { value: 0.24 }, uTime: { value: 0 }, uWet: { value: 0 }, tWet: { value: null }, uAA: { value: new URLSearchParams(window.location.search).get('aa') === '0' ? 0 : 1 },
+      uniforms: { tDiffuse: { value: null }, lut: { value: null }, lutSize: { value: 33 }, uSharp: { value: 0.24 }, uTime: { value: 0 }, uWet: { value: 0 }, uUp: { value: 0 }, tWet: { value: null }, uAA: { value: new URLSearchParams(window.location.search).get('aa') === '0' ? 0 : 1 },
         uGrain: { value: FX_CFG.fx ? FX_CFG.grain : 0 }, texel: { value: new THREE.Vector2() }, toneMappingExposure: { value: 1 } },
       vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false, toneMapped: false,
     });
@@ -72,6 +81,7 @@ class GradePass extends Pass {
     u.toneMappingExposure.value = renderer.toneMappingExposure;
     u.lut.value = lut; u.lutSize.value = lut.image.width;
     u.uSharp.value = this.look.renderScale < 0.95 ? 0.7 : 0.24;   // more sharpening when upscaling
+    u.uUp.value = this.look.renderScale < 0.95 ? 1 : 0;
     u.uTime.value = (u.uTime.value + 0.618034) % 1;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
@@ -91,17 +101,29 @@ export function installGrade(look) {
   look.apply = (evening) => { apply(evening); look.bloomPass.enabled = look.bloomPass.strength > 0.08; };
 }
 
-// Keeps the frame time under the target by scaling the 3D resolution (canvas and HUD stay sharp).
-// ?scale=0.7 pins it, ?scale=1 turns the governor off.
+// Keeps the game smooth by scaling the 3D resolution (canvas and HUD stay sharp), but only while that really helps: on a hot
+// laptop or a busy processor fewer pixels win nothing, and then the picture stays sharp. ?scale=0.7 pins it, ?scale=1 = full.
 export class ResolutionGovernor {
   constructor(look) {
     this.look = look;
     this.steps = [1, 0.85, 0.72, 0.6];
-    this.i = 0; this.sum = 0; this.n = 0; this.good = 0; this.hold = 6;
+    this.i = 0; this.t = []; this.time = 0; this.trial = null; this.wait = 0; this.pause = 20; this.probe = 30; this.easy = 0;
     const pin = Number(new URLSearchParams(window.location.search).get('scale'));
-    this.pinned = pin > 0;
+    this.fixed = pin > 0;
     if (pin > 0) this.set(pin);
   }
+
+  // never below about 1.4 megapixels: a small window has nothing to give away, a 4K one has
+  get last() {
+    const c = this.look.renderer.domElement, k = this.look.highQuality ? Math.sqrt(1.4e6 / Math.max(1, c.width * c.height)) : 0;   // phones and «Быстро»: speed first
+    let n = 0;
+    while (n < this.steps.length - 1 && this.steps[n + 1] >= k) n++;
+    return n;
+  }
+
+  // sharp: the full resolution whatever it costs
+  pin(on) { if (this.fixed) return; this.pinned = on; if (on) this.go(0); this.trial = null; this.t.length = 0; }
+  go(i) { this.i = i; this.t.length = 0; this.skip = 12; this.set(this.steps[i]); }
 
   set(scale) {
     const { look } = this;
@@ -113,19 +135,25 @@ export class ResolutionGovernor {
   }
 
   frame(ms) {
-    if (this.pinned || !this.look.gradePass || document.hidden || ms > 400) return;
-    this.sum += ms;
-    if (++this.n < 30) return;
-    const avg = this.sum / this.n;
-    this.sum = this.n = 0;
-    // 0.6 is visibly coarse: only when 0.72 is still under 38 fps
-    if (avg > (this.i === this.steps.length - 2 ? 26 : 21) && this.i < this.steps.length - 1) {
-      this.i = Math.min(this.steps.length - 1, this.i + (avg > 34 ? 2 : 1));
-      if (this.good > 0) this.hold = Math.min(60, this.hold * 2);   // a step up that did not hold: wait longer next time
-      this.good = 0;
-      this.set(this.steps[this.i]);
-    } else if (avg < 17.4 && this.i > 0) {
-      if (++this.good >= this.hold) { this.i--; this.good = 1; this.set(this.steps[this.i]); }
-    } else this.good = Math.min(this.good, 1);
+    if (this.pinned || this.fixed || !this.look.gradePass || document.hidden || ms > 400) return;
+    if (this.skip > 0) { this.skip--; return; }      // new buffers: these frames say nothing
+    this.wait -= ms / 1000; this.time += ms / 1000; this.t.push(ms);
+    if (this.t.length < 40) return;
+    const now = this.t.reduce((a, b) => a + b) / this.t.length, { trial, last } = this; this.t.length = 0;
+    if (trial) {
+      // the screen shows frames in steps of 1/60 s, so one step down may show no gain yet: try them all before giving up
+      if (trial.down && now > trial.ms * 0.87 && this.i < last) { this.go(this.i + 1); return; }
+      this.trial = null; this.time = 0;
+      if (trial.down ? now > trial.ms * 0.87 : now > Math.max(21, trial.ms * 1.12)) {
+        // fewer pixels did not help, or more of them cost too much: back, and leave it alone for a while
+        if (trial.down) { this.wait = this.pause; this.pause = Math.min(160, this.pause * 2); } else this.probe = Math.min(240, this.probe * 2);
+        this.go(trial.from);
+      } else if (trial.down) this.pause = 20; else this.probe = 30;
+      return;
+    }
+    if (this.i > last) { this.go(last); return; }    // the window became smaller
+    this.easy = now < 18.5 ? this.easy + 1 : 0;
+    if (now > 24 && this.i < last && this.wait <= 0) { this.trial = { from: this.i, ms: now, down: true }; this.go(this.i + 1); }
+    else if (this.i > 0 && (this.time > this.probe || (this.easy >= 4 && this.time > this.probe / 3))) { this.trial = { from: this.i, ms: now, down: false }; this.easy = 0; this.go(this.i - 1); }
   }
 }
