@@ -1,3 +1,4 @@
+import { lighter, shade } from './lod.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createCarpaintMaterial } from './shaders.js';
@@ -5,7 +6,7 @@ import { createCarpaintMaterial } from './shaders.js';
 // Real street cars made by scripts/blender/build_fleet.py. No textures: colour, roughness and metal live in the vertices,
 // so every model shares the same materials and is drawn in instances. Per car: dirt, window tint, plate, lit lamps.
 const URL = '/web-assets/fleet/';
-const NEAR = 16 * 16, MID = 48 * 48;
+const NEAR = 11 * 11, MID = 32 * 32;
 export const PLATES = 64;
 
 const HEAD_V = `
@@ -175,9 +176,11 @@ export async function loadFleet(loader, shared) {
     const park = ['L0', 'L1', 'L2'].map((L, i) => [
       { geometry: G[`${L}_paint`], material: still.paint }, { geometry: mergeGeometries([G[`${L}_trim`], ...wheels(L)]), material: still.trim }, { geometry: G[`${L}_glass`], material: still.glass }, ...(i < 2 ? [{ geometry: plate, material: still.plate }] : []),
     ]);
+    // near ones throw the shadow of the simplest model
+    const dark = shade(park[2], still.trim), near = (P) => P.map((p) => ({ ...p, cast: false }));
     return [name, {
       name, info, move, glows: glows(G.L1_glass),
-      levels: [{ parts: park[0], maxDist: 15, castShadow: true }, { parts: park[1], maxDist: 38, castShadow: true }, { parts: park[2], maxDist: 60 }],
+      levels: [{ parts: near(park[0]), shade: dark, maxDist: 9, castShadow: true }, { parts: near(park[1]), shade: dark, maxDist: 26, castShadow: true }, { parts: near(park[2]), shade: dark, maxDist: 38, castShadow: true }, { parts: park[2], maxDist: 60 }],
     }];
   })));
 }
@@ -255,6 +258,8 @@ export class FleetDraw {
 export async function heroCar(loader, shared, name, paint, look) {
   const db = await (await fetch(`${URL}fleet.json`)).json(), info = db[name], g = await loader.loadAsync(`${URL}${name}_h.glb`), G = {}, mats = materials(shared, true);
   g.scene.traverse((o) => { if (o.isMesh) G[o.name] = floats(o.geometry); });
+  // what cannot be seen on them from a few metres: 2-5 mm
+  G.H_trim = lighter(G.H_trim, 0.35, 0.0005, 0.1, true); G.H_glass = lighter(G.H_glass, 0.35, 0.0005, 0.1, true); G.H_wheel = lighter(G.H_wheel, 0.35, 0.001, 0.1, true);
   const body = new THREE.Group(), lits = [], one = (geometry, k) => {
     const im = new THREE.InstancedMesh(geometry, mats[k], 1), l = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
     im.setMatrixAt(0, _w.identity()); if (k === 'paint') im.setColorAt(0, paint);

@@ -8,7 +8,7 @@ export class RoadCars {
 
   model(names, hex) {
     const e = names.map((n) => this.carLib.find((c) => c.name === n)).find((c) => c?.farParts?.length) || this.carLib.find((c) => !c.isBus && c.farParts?.length);
-    const g = new THREE.Group(), parts = e.levels?.[1]?.parts || e.heroParts || e.farParts, col = new THREE.Color(hex), id = new THREE.Matrix4();
+    const g = new THREE.Group(), parts = (e.fleet && e.levels?.[1]?.parts) || e.heroParts || e.farParts, col = new THREE.Color(hex), id = new THREE.Matrix4();
     for (const p of parts) {
       const m = new THREE.InstancedMesh(p.geometry, p.material, 1); m.setMatrixAt(0, id); m.setColorAt(0, col);
       m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m);

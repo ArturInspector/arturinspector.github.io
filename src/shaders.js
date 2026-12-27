@@ -322,8 +322,11 @@ float _th = h21(_tile);
 // Authentic warm red-brown/tan Bishkek interlocking street brick (брусчатка)
 _pave = mix(vec3(dot(_pave, vec3(0.3, 0.55, 0.15))), _pave, 0.68) * vec3(0.86, 0.84, 0.80);
 _pave *= 0.88 + 0.22 * h21(_tile + 11.0);
-_pave = mix(_pave, _pave * vec3(0.92, 0.89, 0.83), smoothstep(0.4, 0.8, fbm(_p * 0.25)));
-float _missing = step(_th, 0.015 + 0.04 * smoothstep(0.6, 0.85, fbm(_p * 0.15 + 3.0)));
+float _missing = 0.0;   // as on the asphalt: noise only where it shows
+if (_w_pave > 0.0) {
+  _pave = mix(_pave, _pave * vec3(0.92, 0.89, 0.83), smoothstep(0.4, 0.8, fbm(_p * 0.25)));
+  if (_th <= 0.055) _missing = step(_th, 0.015 + 0.04 * smoothstep(0.6, 0.85, fbm(_p * 0.15 + 3.0)));
+}
 
 vec2 _sluv = vec2(_p.x, -_p.y) / 3.4;
 vec3 _slTx = texture2D(plaza_albedo, _sluv).rgb;
@@ -333,7 +336,7 @@ vec2 _sid = floor(_sl);
 float _sh = h21(_sid + 41.0);
 // Real AmbientCG concrete plaza slabs (Ala-Too & TSUM) with weathered variation
 vec3 _gran = mix(_slTx * 0.72, vec3(0.28, 0.27, 0.25), 0.18) * (0.90 + 0.18 * _sh);
-_gran = mix(_gran, _gran * 0.84, smoothstep(0.45, 0.85, fbm(_p * 0.12 + 2.0)));
+if (_w_gran > 0.0) _gran = mix(_gran, _gran * 0.84, smoothstep(0.45, 0.85, fbm(_p * 0.12 + 2.0)));
 _pave = mix(_pave, _gran, _w_gran);
 _parm = mix(_parm, vec3(0.95, 0.62 + 0.12 * _sh, 0.0), _w_gran);
 _pnrm = mix(_pnrm, _slNrm, _w_gran);
@@ -355,12 +358,14 @@ if (_sq > 0.5) {
 vec2 _auv = vec2(_p.x, -_p.y) / 4.5;
 vec3 _asph = mix(texture2D(asph_albedo, _auv).rgb, vec3(0.30), 0.35) * vec3(0.62, 0.62, 0.65);
 vec3 _grav = texture2D(gravel_albedo, _p / 2.0).rgb * 0.75;
-_asph = mix(_asph, _grav, smoothstep(0.45, 0.7, fbm(_p * 0.14 + 8.0)));
-vec4 _crk = voronoi(_p * 0.45);
-float _cracks = smoothstep(0.035, 0.0, _crk.y) * smoothstep(0.4, 0.7, fbm(_p * 0.3));
-_asph = mix(_asph, _asph * 0.45, _cracks);
-_asph = mix(_asph, _asph * vec3(1.15, 1.1, 1.0), smoothstep(0.55, 0.8, fbm(_p * 0.18)));
-float _asph_hole = smoothstep(0.66, 0.74, fbm(_p * 0.22 + 21.0));
+float _asph_hole = 0.0;
+if (_w_asph > 0.0) {
+  _asph = mix(_asph, _grav, smoothstep(0.45, 0.7, fbm(_p * 0.14 + 8.0)));
+  float _cracks = smoothstep(0.4, 0.7, fbm(_p * 0.3)); if (_cracks > 0.0) _cracks *= smoothstep(0.035, 0.0, voronoi(_p * 0.45).y);
+  _asph = mix(_asph, _asph * 0.45, _cracks);
+  _asph = mix(_asph, _asph * vec3(1.15, 1.1, 1.0), smoothstep(0.55, 0.8, fbm(_p * 0.18)));
+  _asph_hole = smoothstep(0.66, 0.74, fbm(_p * 0.22 + 21.0));
+}
 
 float _r_dirt;
 vec3 _dirt = dirt_color(_p, _r_dirt);
@@ -381,11 +386,11 @@ float _pave_w = _w_pave * (1.0 - _missing);
 _col = mix(_col, _pave, _pave_w);
 _rough = mix(_rough, _parm.g * 0.95, _pave_w);
 _nrm = mix(_nrm, _pnrm, _pave_w);
-_col = mix(_col, _dirt * 0.8, _pave_w * smoothstep(0.65, 0.95, fbm(_p * 0.5 + 5.0)) * 0.45 * (1.0 - _w_gran * 0.8));
+if (_pave_w > 0.0) _col = mix(_col, _dirt * 0.8, _pave_w * smoothstep(0.65, 0.95, fbm(_p * 0.5 + 5.0)) * 0.45 * (1.0 - _w_gran * 0.8));
 
 if (_inside) {
   float _kerb = smoothstep(0.36, 0.30, _d_road);
-  vec3 _kc = vec3(0.38, 0.37, 0.35) * (0.85 + 0.25 * fbm3(_p * 4.0));
+  vec3 _kc = vec3(0.38, 0.37, 0.35) * (_kerb > 0.0 ? 0.85 + 0.25 * fbm3(_p * 4.0) : 1.0);
   _col = mix(_col, _kc, _kerb);
   _rough = mix(_rough, 0.88, _kerb);
   ${contextMode ? '' : 'if (_sq > 0.5 && pinkKerb(_p)) { vec2 _kq = _p / 1.3; float _kj = abs(fract(_kq.x) - 0.5); _kc = pinkGranite(_p, floor(_kq.x)) * (1.0 - 0.6 * step(0.488, _kj)); _col = mix(_col, _kc, _kerb); }'}
@@ -413,7 +418,7 @@ _col *= 1.0 - _damp * 0.35;
 _rough = mix(_rough, _rough * 0.7, _damp);
 _col = mix(_col, _col * vec3(0.38, 0.38, 0.40), _puddle);
 _rough = mix(_rough, 0.03, _puddle);
-_nrm = mix(_nrm, vec3(0.5 + (vnoise(_p * 6.0 + uTime * 0.3) - 0.5) * 0.04, 0.5, 1.0), _puddle);
+if (_puddle > 0.0) _nrm = mix(_nrm, vec3(0.5 + (vnoise(_p * 6.0 + uTime * 0.3) - 0.5) * 0.04, 0.5, 1.0), _puddle);
 if (uSnow > 0.01) {
   float _sn = smoothstep(0.22, 0.78, fbm3(_p * 0.16 + 3.0) * 0.65 + (1.0 - _pave_w) * 0.25 + uSnow * 0.62) * uSnow;
   vec3 _soil = vec3(0.0); float _gone = 0.0;
@@ -563,7 +568,8 @@ _rgh = mix(_rgh, _r3, 0.45 * _wz);
 _base = mix(_base, _base * vec3(0.80, 0.82, 0.88), smoothstep(0.4, 0.7, fbm3(_p * 0.11 + 4.0)));
 
 float _tw = exp(-pow((_d_lane - 0.85) / 0.36, 2.0)) * smoothstep(2.4, 1.8, _d_lane);
-float _coil = exp(-pow(_d_lane / 0.22, 2.0)) * (0.6 + 0.4 * fbm3(_p * 0.4));
+// noise is counted only where its mask lets it show (the same picture, a good part of the work gone); textures stay outside the branches
+float _coil = exp(-pow(_d_lane / 0.22, 2.0)); if (_coil > 0.002) _coil *= 0.6 + 0.4 * fbm3(_p * 0.4); else _coil = 0.0;
 _base = mix(_base, _base * 0.82, _tw * 0.50);
 // Keep wheel tracks subtle & matte on dry roads so low evening sun never creates neon pink stripes
 _rgh = mix(_rgh, max(_rgh * 0.90, 0.58), _tw);
@@ -580,14 +586,13 @@ _base = mix(_base, mix(_base, _fresh * 0.85, 0.55), _pm);
 float _seam = _pm * (1.0 - smoothstep(0.0, 0.015, min(min(_fc.x - _lo.x, _hi.x - _fc.x), min(_fc.y - _lo.y, _hi.y - _fc.y))));
 _base = mix(_base, vec3(0.06), _seam);
 
-float _crk = abs(fbm3(_p * 0.65 + 4.0) - 0.5);
-float _crack = smoothstep(0.014, 0.0, _crk) * smoothstep(0.56, 0.74, fbm3(_p * 0.2 + 9.0));
-float _lcrack = smoothstep(0.009, 0.0, abs(fbm3(_p * vec2(0.15, 0.8)) - 0.5)) * smoothstep(0.62, 0.76, fbm3(_p * 0.07));
+float _crack = smoothstep(0.56, 0.74, fbm3(_p * 0.2 + 9.0)); if (_crack > 0.0) _crack *= smoothstep(0.014, 0.0, abs(fbm3(_p * 0.65 + 4.0) - 0.5));
+float _lcrack = smoothstep(0.62, 0.76, fbm3(_p * 0.07)); if (_lcrack > 0.0) _lcrack *= smoothstep(0.009, 0.0, abs(fbm3(_p * vec2(0.15, 0.8)) - 0.5));
 _base = mix(_base, _base * 0.42, max(_crack, _lcrack) * 0.7 * (1.0 - _pm));
 
-float _seal = smoothstep(0.008, 0.002, abs(fbm3(_p * 0.45 + 21.0) - 0.5)) * smoothstep(0.60, 0.67, fbm3(_p * 0.09 + 55.0));
+float _seal = smoothstep(0.60, 0.67, fbm3(_p * 0.09 + 55.0)); if (_seal > 0.0) _seal *= smoothstep(0.008, 0.002, abs(fbm3(_p * 0.45 + 21.0) - 0.5));
 _base = mix(_base, _base * 0.54, _seal * 0.45 * (1.0 - _pm));
-float _oil = smoothstep(0.72, 0.8, fbm3(_p * 0.9 + 31.0)) * smoothstep(1.2, 2.5, _d_in);
+float _oil = smoothstep(1.2, 2.5, _d_in); if (_oil > 0.0) _oil *= smoothstep(0.72, 0.8, fbm3(_p * 0.9 + 31.0));
 _base = mix(_base, _base * 0.55, _oil * 0.6);
 
 vec3 _col = _base;
@@ -595,24 +600,25 @@ float _rough = max(_rgh * 0.98, 0.56);
 _rough = mix(_rough, 0.46, _seal * 0.6);
 
 float _gutter = smoothstep(1.35, 0.05, _d_in + (vnoise(_p * 1.2) - 0.5) * 0.7);
-vec3 _sand = vec3(0.28, 0.25, 0.20) * (0.8 + 0.4 * vnoise(_p * 9.0));
-_col = mix(_col, _sand, _gutter * 0.72);
+if (_gutter > 0.0) _col = mix(_col, vec3(0.28, 0.25, 0.20) * (0.8 + 0.4 * vnoise(_p * 9.0)), _gutter * 0.72);
 float _film = (1.0 - _tw) * smoothstep(0.35, 0.75, fbm3(_p * 0.08 + 13.0)) * 0.14 + 0.03;
 _col = mix(_col, vec3(0.26, 0.24, 0.21), _film * (1.0 - water_pre(_p)));
-float _drag = smoothstep(0.62, 0.7, fbm3(_p * vec2(0.05, 0.9) + 61.0)) * smoothstep(3.5, 0.8, _d_in) * smoothstep(0.55, 0.7, fbm3(_p * 0.03 + 7.0));
+float _drag = smoothstep(3.5, 0.8, _d_in); if (_drag > 0.0) _drag *= smoothstep(0.55, 0.7, fbm3(_p * 0.03 + 7.0)); if (_drag > 0.0) _drag *= smoothstep(0.62, 0.7, fbm3(_p * vec2(0.05, 0.9) + 61.0));
 _col = mix(_col, vec3(0.18, 0.15, 0.12), _drag * 0.48);
 float _gritFade = 1.0 - smoothstep(14.0, 48.0, length(vWPos - cameraPosition));
-float _grit = smoothstep(0.82, 0.94, vnoise(_p * 30.0)) * (_film + _gutter) * 0.30 * _gritFade;
+float _grit = _gritFade > 0.0 ? smoothstep(0.82, 0.94, vnoise(_p * 30.0)) * (_film + _gutter) * 0.30 * _gritFade : 0.0;
 _col = mix(_col, vec3(0.32, 0.30, 0.27), _grit);
 _rough = mix(_rough, 0.95, _gutter);
 
-vec2 _lv = voronoiFast(_p * 12.0);
-float _leaf = smoothstep(0.42, 0.25, _lv.x) * step(1.0 - _gutter * uAutumn * 0.55, _lv.y);
-_col = mix(_col, mix(vec3(0.30, 0.17, 0.05), vec3(0.36, 0.29, 0.09), fract(_lv.y * 9.1)), _leaf);
+if (_gutter * uAutumn > 0.0) {
+  vec2 _lv = voronoiFast(_p * 12.0);
+  float _leaf = smoothstep(0.42, 0.25, _lv.x) * step(1.0 - _gutter * uAutumn * 0.55, _lv.y);
+  _col = mix(_col, mix(vec3(0.30, 0.17, 0.05), vec3(0.36, 0.29, 0.09), fract(_lv.y * 9.1)), _leaf);
+}
 
 float _hole = smoothstep(0.79, 0.81, fbm3(_p * 0.33 + 77.0)) * (1.0 - _pm);
 _col = mix(_col, vec3(0.06, 0.055, 0.05), _hole * 0.8);
-_nrm = mix(_nrm, vec3(0.5 + (fbm3(_p * 8.0) - 0.5) * 0.5, 0.5, 1.0), _hole);
+if (_hole > 0.0) _nrm = mix(_nrm, vec3(0.5 + (fbm3(_p * 8.0) - 0.5) * 0.5, 0.5, 1.0), _hole);
 
 float _dip = fbm3(_p * 0.06 + 3.0);
 float _water = clamp(smoothstep(0.68, 0.72, _dip + uWetness * 0.1) + _hole + smoothstep(0.5, 0.15, _d_in) * smoothstep(0.55, 0.62, _dip), 0.0, 1.0) * uWetness * (1.0 - uSnow * 0.7);
@@ -622,7 +628,7 @@ _rough = mix(_rough, max(_rough * 0.72, 0.52), _damp);
 _rough = max(_rough, 0.52);
 _col = mix(_col, _col * 0.45, _water);
 _rough = mix(_rough, 0.04, _water);
-_nrm = mix(_nrm, vec3(0.5 + (vnoise(_p * 5.0 + uTime * 0.4) - 0.5) * 0.03, 0.5, 1.0), _water);
+if (_water > 0.0) _nrm = mix(_nrm, vec3(0.5 + (vnoise(_p * 5.0 + uTime * 0.4) - 0.5) * 0.03, 0.5, 1.0), _water);
 if (uSnow > 0.01 && uThaw > 0.5) {
   // driven winter road: wet black tyre paths, thin ice between them, dirty slush where nobody drives, heaps at the kerb
   ${real ? '_d_lane = _inside ? (1.0 - texture2D(splat_tex, _buv).a) * 2.5 : 2.5;' : ''}
@@ -671,10 +677,11 @@ if (uSnow > 0.01 && uThaw > 0.5) {
 ${real ? `// microdistrict driveway: sun-bleached grey, dust drifts at the kerb, square patches, drips where cars stand
 vec3 _yc = mix(vec3(dot(_col, vec3(0.33))) * vec3(1.03, 1.0, 0.95), _col, 0.45) * 0.50;
 float _dust = clamp(smoothstep(1.7, 0.1, _d_in + (vnoise(_p * 1.6) - 0.5) * 1.1) * 0.8 + smoothstep(0.52, 0.78, fbm3(_p * 0.23 + 9.0)) * 0.38, 0.0, 0.88);
+if (uSnow < 0.87) {   // under full snow this colour is not used
 _yc = mix(_yc, vec3(0.225, 0.190, 0.140) * (0.75 + 0.5 * vnoise(_p * 13.0)), _dust);
 _yc = mix(_yc, vec3(0.045), smoothstep(0.75, 0.85, fbm3(_p * 1.4 + 31.0)) * 0.7 * (1.0 - _dust));
-vec2 _lt = voronoiFast(_p * 9.0);
-_yc = mix(_yc, mix(vec3(0.20, 0.13, 0.05), vec3(0.24, 0.21, 0.08), fract(_lt.y * 9.1)), smoothstep(0.32, 0.2, _lt.x) * step(1.0 - _dust * 0.28, _lt.y));
+if (_dust > 0.0) { vec2 _lt = voronoiFast(_p * 9.0);
+_yc = mix(_yc, mix(vec3(0.20, 0.13, 0.05), vec3(0.24, 0.21, 0.08), fract(_lt.y * 9.1)), smoothstep(0.32, 0.2, _lt.x) * step(1.0 - _dust * 0.28, _lt.y)); } }
 _rough = max(_rough, 0.8 * _dust);` : 'vec3 _yc = _col * 0.34;'}
 ${'if (inApron(vWPos.xz)) _col = mix(_col, vec3(dot(_col, vec3(0.333))) * vec3(1.62, 1.50, 1.36), 0.85);'}
 diffuseColor.rgb = mix(_yc, _col, clamp(uSnow * 1.15, 0.0, 1.0));

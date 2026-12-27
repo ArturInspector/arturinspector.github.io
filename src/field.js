@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shadowOnly } from './instanceLod.js';
 
 // Instances around the camera out of a city-wide list. InstanceLodSet keeps one mesh per (level, cell);
 // for tens of thousands of props that is thousands of meshes, so here each (level, part) is ONE mesh
@@ -19,7 +20,7 @@ export class Field {
     }
     this.levels = levels.map((l, li) => ({
       lim: l.maxDist * l.maxDist, pick: [],
-      parts: l.parts.map((p) => ({ ...p, cap: 0, mesh: null, name: `${name}_L${li}`, cast: Boolean(l.castShadow),
+      parts: [...l.parts, ...(l.shade ? [l.shade] : [])].map((p) => ({ ...p, cap: 0, mesh: null, name: `${name}_L${li}`, cast: Boolean(l.castShadow) && p.cast !== false,
         tint: Boolean(colors && (tintAll || p.material?.userData?.isCarPaint)) })),
     }));
     this.holder = holder;
@@ -34,6 +35,7 @@ export class Field {
     m.name = p.name;
     m.castShadow = p.cast;
     m.receiveShadow = true;
+    if (p.shadowOnly) shadowOnly(m);
     if (p.depth) m.customDepthMaterial = p.depth;   // alpha-cut shadows
     p.mesh = m;
     this.holder.add(m);

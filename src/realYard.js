@@ -9,6 +9,7 @@ import { Field } from './field.js';
 // aryk that waters one strip and runs dry further on, desire paths, leaf litter, tree shade past the shadow map.
 // The lawn rules live in lawn.js, shared by the ground shader and the blades, so both always agree on what grows where.
 
+const TILE = 8;
 const PRECISE_NOISE = preciseNoise(NOISE_GLSL);
 
 // tuft of n blades, 2 segments + tip each. position = (lateral, 0..1 height, 0), aB = (root x, root z, yaw, random)
@@ -33,8 +34,17 @@ class GrassLayer {
     Object.assign(this, o);
     let s = 7 + o.blades; const rng = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
     const g = tuft(o.blades, o.cell * 0.75, rng), n = Math.ceil((o.R * 2) / o.cell), c = [];
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const x = i - n / 2, y = j - n / 2; if (x * x + y * y <= (n * n) / 4) c.push(x, y); }
-    g.setAttribute('aC', new THREE.InstancedBufferAttribute(new Float32Array(c), 2));
+    this.tiles = [];   // squares of TILE x TILE tufts, those out of view are left out: x, z of the middle, from, to
+    for (let I = 0; I < n; I += TILE) for (let J = 0; J < n; J += TILE) {
+      const from = c.length;
+      for (let i = I; i < Math.min(n, I + TILE); i++) for (let j = J; j < Math.min(n, J + TILE); j++) { const x = i - n / 2, y = j - n / 2; if (x * x + y * y <= (n * n) / 4) c.push(x, y); }
+      if (c.length > from) this.tiles.push([(I + TILE / 2 - n / 2) * o.cell, (J + TILE / 2 - n / 2) * o.cell, from, c.length]);
+    }
+    this.all = new Float32Array(c);
+    this.at = new THREE.InstancedBufferAttribute(this.all.slice(), 2).setUsage(THREE.DynamicDrawUsage);
+    this.seen = '';
+    this.rad = o.cell * (TILE * 0.7072 + 1.4) + 1.2;   // of a tile, with the spread of a tuft and the bend and height of its blades
+    g.setAttribute('aC', this.at);
     g.instanceCount = c.length / 2;
     this.u = { uBase: { value: new THREE.Vector2() }, uEye: { value: new THREE.Vector2() } };
     const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.78, metalness: 0 });
@@ -60,12 +70,13 @@ float _n2 = vnoise(_w * 2.3);
 float _grow = smoothstep(0.38, 0.62, _sp.g + (fbm3(_w * 0.6) - 0.5) * 0.55) * (1.0 - smoothstep(0.40, 0.52, _sp.r + (_n2 - 0.5) * 0.18)) * (1.0 - smoothstep(0.3, 0.5, _sp.b)) * (1.0 - step(0.4, _sp.a));
 _grow *= smoothstep(0.42, 0.6, _ax.r * 8.0) * smoothstep(0.08, 0.2, _ax.g * 6.0) * step(arykCut(_w), -0.03) * step(erkKind(_w), 0.5);
 _grow *= step(0.0, _uv.x) * step(_uv.x, 1.0) * step(0.0, _uv.y) * step(_uv.y, 1.0);
-vec4 _s = lawnState(_w, _ax.g * 6.0);
+bool _on = h21(_cell + aB.zw) <= _grow;   // most blades of a street do not grow: they skip the rest
+vec4 _s = _on ? lawnState(_w, _ax.g * 6.0) : vec4(0.0);
 float _r = aB.w, _d = distance(_w, uEye);
 float _hgt = ${o.weed ? 'mix(0.28, 0.75, _r * vnoise(_w * 1.9)) * step(0.35, _s.w)' : 'mix(0.045, 0.085, _r) * mix(1.0, 1.9, _s.x) * mix(1.0, 0.75, _s.z) * (0.7 + 0.8 * vnoise(_w * 1.7))'};
 _hgt *= step(h21(_cell + aB.zw), _grow * (1.0 - _s.y * 1.05)) * ${o.weed ? '(1.0 - uSnow * 0.35) * (winterCut(_w) && uSnow > 0.5 ? 0.0 : 1.0)' : '(1.0 - step(0.5, uSnow))'} * (winterCut(_w) ? step(0.55, texture2D(uYardMask, (_w - uYardOrg) / 112.0).r) : 1.0);   // lawn grass lies under the snow, tall weeds stick out
 _hgt *= ${o.near ? `smoothstep(${(o.near * 0.75).toFixed(1)}, ${o.near.toFixed(1)}, _d) * ` : ''}(1.0 - smoothstep(${(o.R * 0.72).toFixed(1)}, ${o.R.toFixed(1)}, distance(_w, uBase * ${o.cell.toFixed(3)})));
-vec3 _t = lawnTint(_w, _s);
+vec3 _t = _on ? lawnTint(_w, _s) : vec3(0.0);
 float _straw = step(h21(_cell * 1.7 + aB.wz), ${o.weed ? '0.55' : '0.10 + 0.35 * _s.z'} + uAutumn * 0.4);
 vTint = mix(_t * 1.25, vec3(0.30, 0.245, 0.125), _straw * 0.8) * (0.75 + 0.5 * _r);
 vH = position.y;
@@ -92,10 +103,26 @@ totalEmissiveRadiance = vTint * vH * _thru * 0.5;`);
     root.add(this.mesh);
   }
 
-  update(x, z, fx, fz) {
+  update(x, z, fx, fz, planes) {
     const k = this.R * 0.8;   // the disc sits ahead of the camera: tufts behind it are never drawn
     this.u.uBase.value.set(Math.floor((x + fx * k) / this.cell), Math.floor((z + fz * k) / this.cell));
     this.u.uEye.value.set(x, z);
+    const bx = this.u.uBase.value.x * this.cell, bz = this.u.uBase.value.y * this.cell, T = this.tiles, r = this.rad;
+    let key = '';
+    const pick = [];
+    for (let i = 0; i < T.length; i++) {
+      const tx = bx + T[i][0], tz = bz + T[i][1];
+      let ok = true;
+      for (const p of planes) if (p.normal.x * tx + p.normal.y * SIDEWALK_Y + p.normal.z * tz + p.constant < -r) { ok = false; break; }
+      if (ok) { pick.push(T[i]); key += String.fromCharCode(i); }
+    }
+    if (key === this.seen) return;
+    this.seen = key;
+    let n = 0;
+    for (const t of pick) { this.at.array.set(this.all.subarray(t[2], t[3]), n); n += t[3] - t[2]; }
+    this.at.clearUpdateRanges(); this.at.addUpdateRange(0, n);
+    this.at.needsUpdate = true;
+    this.mesh.geometry.instanceCount = n / 2;
   }
 }
 
@@ -218,7 +245,7 @@ export function installRealYard(up, zones) {
   root.name = 'RealYard';
   up.root.add(root);
   const zu = { uSplat: { value: null }, uAux: { value: null }, uRect: { value: new THREE.Vector4() } };
-  const mk = (o) => new GrassLayer(root, up.b.shared, zu, o);
+  const shared = up.b.shared, mk = (o) => new GrassLayer(root, shared, zu, o);
   const layers = [
     mk({ name: 'near', cell: 0.13, R: 8, blades: 9, width: 0.0046 }),
     mk({ name: 'mid', cell: 0.36, R: 24, near: 9, blades: 8, width: 0.0125 }),
@@ -226,18 +253,25 @@ export function installRealYard(up, zones) {
   ];
   buildAryk(root, up.b);
   const light = new YardLight(up.b.scene, up.b.shared);
+  let inZone = false;
   const dir = new THREE.Vector3(), list = Object.values(zones);
-  // per frame, not per LOD step: the disc follows the view direction
-  layers[0].mesh.onBeforeRender = (r, s, cam) => {
-    if (!cam.isPerspectiveCamera) return;
+  // per frame, not per LOD step: the disc follows the view direction. Before the scene is sorted, so that the tufts picked here
+  // are the ones drawn in this frame
+  const fr = new THREE.Frustum(), pv = new THREE.Matrix4(), sc = up.b.scene, before = sc.onBeforeRender;
+  sc.onBeforeRender = function (r, s, cam, ...rest) {
+    before.call(this, r, s, cam, ...rest);
+    if (!cam.isPerspectiveCamera || !inZone) return;
     cam.getWorldDirection(dir);
     const l = Math.hypot(dir.x, dir.z) || 1, p = cam.position;
-    for (const y of layers) y.update(p.x, p.z, dir.x / l, dir.z / l);
+    fr.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const sides = [fr.planes[0], fr.planes[1]];   // left and right: enough, and the relief does not matter for them
+    for (const y of layers) if ((y.mesh.visible = Boolean(y.weed) || shared.uSnow.value < 0.5)) y.update(p.x, p.z, dir.x / l, dir.z / l, sides);
     light.update(p.x, p.z);
   };
   const pick = (x, z) => {
     const q = list.find(({ rect: [a, b, w, h] }) => x >= a && z >= b && x < a + w && z < b + h);
-    for (const y of layers) y.mesh.visible = Boolean(q);
+    inZone = Boolean(q);
+    for (const y of layers) y.mesh.visible = inZone;
     if (!q) { light.update(x, z); return; }
     zu.uSplat.value = q.splat; zu.uAux.value = q.aux; zu.uRect.value.set(...q.rect);
   };

@@ -1,3 +1,4 @@
+import { lighter, shade } from './lod.js';
 import { buildArcade } from './arcade.js';
 import { AGROPROM_ID, buildAgroprom } from './agroprom.js';
 import { buildSquare, isSquareLamp, lanternLamp } from './square.js';
@@ -451,6 +452,7 @@ export class CityBuilder {
     pm.material.polygonOffset = true; pm.material.polygonOffsetFactor = 2; pm.material.polygonOffsetUnits = 60;   // level with the wheels, yet never in front of a road
     pm.receiveShadow = true;
     pm.name = 'ContextGround';
+    pm.renderOrder = 4;   // under everything: drawn after it, or most of the screen is shaded twice
     this.root.add(pm);
   }
 
@@ -1317,7 +1319,7 @@ if (uSnow > 0.01) {
           }
         });
         if (plGeo && plMat) {
-          // 4.5 k tris each (unwelded, so it does not simplify): full mesh to 45 m (shadow to 30 m),
+          // 4.5 k tris each: full mesh to 14 m (the shadow is that of the proxy), a light one to 45 m,
           // a two-box concrete-and-flowers proxy to 240 m
           const plFar = colouredBoxes([
             [[1.22, 0.55, 0.99], [0, 0.275, 0], [0.60, 0.58, 0.54]],
@@ -1325,8 +1327,8 @@ if (uSnow > 0.01) {
           ]);
           const plFarMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
           this.lodSets.push(new InstanceLodSet(holder, 'CivicPlanters', plXf, [
-            { parts: [{ geometry: plGeo, material: plMat }], maxDist: 30, castShadow: true, cell: 150 },
-            { parts: [{ geometry: plGeo, material: plMat }], maxDist: 45, cell: 150 },
+            { parts: [{ geometry: plGeo, material: plMat, cast: false }], shade: shade([{ geometry: plFar }], plFarMat), maxDist: 14, castShadow: true, cell: 150 },
+            { parts: [{ geometry: lighter(plGeo, 0.25, 0.02, 0.1, true), material: plMat }], maxDist: 45, cell: 150 },
             { parts: [{ geometry: plFar, material: plFarMat }], maxDist: 240, cell: 400 },
           ]));
           const aoGeo = new THREE.PlaneGeometry(1.42, 1.18);

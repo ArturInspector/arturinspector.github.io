@@ -1,3 +1,4 @@
+import { lighter, shade } from './lod.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -224,7 +225,7 @@ export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
   }
   const fleet = await loadFleet(loader, shared);
   metas = metas.filter((m) => !fleet.has(m.name));
-  const lib = [...fleet.values()].map((f) => ({ name: f.name, ...f.info, isBus: false, fleet: f, levels: f.levels, farParts: f.levels[2].parts }));
+  const lib = [...fleet.values()].map((f) => ({ name: f.name, ...f.info, isBus: false, fleet: f, levels: f.levels, farParts: f.levels.at(-1).parts }));
   // every file is asked for at once: one after another they take a round trip each
   const early = new Map(), first = (url) => { const p = loader.loadAsync(url); p.catch(() => {}); early.set(url, p); };
   const take = (url) => { const p = early.get(url); early.delete(url); return p || loader.loadAsync(url); };
@@ -287,6 +288,14 @@ export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
       try { if (HERO_MODELS[c.name]) { const g = await loader.loadAsync(HERO_MODELS[c.name]); parts = extractParts(g.scene).map((p) => ({ geometry: smooth(p.geometry), material: c.farParts[0].material.map && p.material.map ? Object.assign(p.material, { roughness: 0.24, metalness: 0.24, envMapIntensity: 1.4 }) : p.material })); for (const p of parts) winterCoat(p.material, shared, c.name !== 'lc200'); } } catch (e) { console.warn('No full model for', c.name, e); parts = c.farParts; }
       c.heroParts = c.isBus ? parts : [...parts, plates(parts, i)];
     }));
+    // standing ones: full near the camera, a third of the triangles from 20 m on, the shadow of the light model
+    for (const c of lib) {
+      if (c.fleet || c.isBus || !c.heroParts) continue;
+      const soup = c.farParts.some((p) => p.geometry.attributes.position.count > p.geometry.index?.count * 0.9);
+      const far = c.farParts.map((p) => ({ geometry: lighter(p.geometry, 0.3, 0.02, soup ? 0.1 : 0.4, soup), material: p.material })), dark = shade(far, far[0].material);
+      const near = (P) => P.map((p) => ({ geometry: p.geometry, material: p.material, cast: false }));
+      c.levels = [{ parts: near(c.heroParts), shade: dark, maxDist: 20, castShadow: true }, { parts: near(far), shade: dark, maxDist: 38, castShadow: true }, { parts: far, maxDist: 60 }];
+    }
   }
   for (const c of lib) c.share = SHARE[c.name] || 1;
   console.log(`Cars library loaded: ${lib.map((c) => c.name).join(', ')}`);

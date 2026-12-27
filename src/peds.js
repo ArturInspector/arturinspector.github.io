@@ -5,6 +5,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { inApron } from './square.js';
+import { lighter } from './lod.js';
 import { SIDEWALK_Y, MANAS_POS, makeRng, lerpAngle } from './config.js';
 import { PedNav } from './pedNav.js';
 
@@ -573,7 +574,7 @@ export class Crowd {
 
   _makeInstanced(m, merged) {
     const g = new THREE.BufferGeometry();
-    g.setIndex(merged.index);
+    g.setIndex(lighter(merged, merged.index.count > 9000 ? 0.25 : 0.45, 0.04, m.def.rb ? 0.4 : 0.05, !m.def.rb).index);   // seen from 28 m on
     g.setAttribute('position', merged.attributes.position);
     g.setAttribute('normal', merged.attributes.normal);
     g.setAttribute('color', merged.attributes.color);

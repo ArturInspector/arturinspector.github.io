@@ -1,5 +1,15 @@
 import * as THREE from 'three';
 
+// A level's `shade` part is drawn into the shadow map only (apart from `parts`, which others read as what the thing looks like): a car near the camera has 30-56 thousand
+// triangles and its shadow needs a tenth of them. three.js has no such switch, so the draw range is open only during the shadow pass.
+export function shadowOnly(mesh) {
+  const g = mesh.geometry;
+  g.setDrawRange(0, 0);
+  mesh.castShadow = true;
+  mesh.onBeforeShadow = () => g.setDrawRange(0, Infinity);
+  mesh.onAfterShadow = () => g.setDrawRange(0, 0);
+}
+
 // Per-instance distance LOD for instanced props (trees, parked cars, street furniture).
 //
 // Every level has its own grid of square cells (level.cell metres; 0 = one mesh for the whole set):
@@ -45,11 +55,12 @@ export class InstanceLodSet {
         cellOf[i] = c;
         members[c].push(i);
       }
-      const cells = members.map((idx) => L.parts.map((part) => {
+      const cells = members.map((idx) => [...L.parts, ...(L.shade ? [L.shade] : [])].map((part) => {
         const im = new THREE.InstancedMesh(part.geometry, part.material, idx.length);
         im.name = `${name}_L${li}`;
-        im.castShadow = Boolean(L.castShadow);
+        im.castShadow = Boolean(L.castShadow) && part.cast !== false;
         im.receiveShadow = receiveShadow;
+        if (part.shadowOnly) shadowOnly(im);
         const tint = Boolean(colors && (tintAll || part.material?.userData?.isCarPaint));
         for (let k = 0; k < idx.length; k++) {
           im.setMatrixAt(k, xfs[idx[k]]);
