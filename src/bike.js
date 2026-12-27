@@ -2,7 +2,7 @@ import { grade } from './terrain.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clamp, lerp } from './config.js';
-import { createCarShadowMaterial } from './shaders.js';
+import { createCarShadowMaterial, createCarLightMaterial } from './shaders.js';
 
 // Grounded Bishkek courier delivery scooter (real GLB with weathered yellow thermal bag,
 // buckle straps, reflective tape, disc brake, mirrors — replaces primitive tube stick-bike!).
@@ -36,6 +36,12 @@ export class CourierBike {
     const sh = new THREE.Mesh(shGeo, createCarShadowMaterial(0.76));
     sh.position.y = 0.022;
     this.root.add(sh);
+
+    // rear light in the evening
+    this.tail = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.045).rotateY(Math.PI), createCarLightMaterial([1.0, 0.06, 0.03], true, sharedUniforms));
+    this.tail.position.set(0, 0.66, -0.93);
+    this.tail.visible = false;
+    this.tilt.add(this.tail);
 
     this._loadScooterModel();
   }
@@ -147,6 +153,11 @@ export class CourierBike {
         const side = Math.sign(Math.cos(this.yaw) * col.nx - Math.sin(this.yaw) * col.nz) || 1;
         this.yaw += side * sgn * into * 5.0 * dt;
       }
+    }
+    if (col.hit) {
+      // wedged between two things: the speed is what the scooter really moves with, not what the throttle asks for
+      const real = ((col.x - this.root.position.x) * fx + (col.z - this.root.position.z) * fz) / Math.max(dt, 1e-4);
+      if (Math.abs(real) < Math.abs(this.speed)) this.speed = lerp(this.speed, real, 1 - Math.exp(-12 * dt));
     }
     this.root.position.x = col.x;
     this.root.position.z = col.z;

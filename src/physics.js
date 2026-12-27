@@ -11,6 +11,7 @@ export class PhysicsWorld {
     this.blockRings = []; // { outer, holes, minX, maxX, minZ, maxZ }
     this.arykRings = [];
     this.waterRings = [];
+    this.channel = new Map();     // river pieces by 40 m cells
     this._boxGrid = new Map();
     this._cirGrid = new Map();
     this._polyGrid = new Map();
@@ -82,6 +83,12 @@ export class PhysicsWorld {
     this._addToGrid(this._polyGrid, minX, minZ, maxX, maxZ, idx);
   }
 
+  // a floor above the pavement: `ring` at height h, with steps `run` metres deep in front of the edge from a along u
+  addPlatform(ring, h, a, u, L, run) {
+    const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+    (this.platforms ??= []).push({ ring, h, a, u, L, run, minX: Math.min(...xs) - run, maxX: Math.max(...xs) + run, minZ: Math.min(...zs) - run, maxZ: Math.max(...zs) + run });
+  }
+
   loadGround(data) {
     for (const rg of data.block_rings || []) {
       const o = rg.outer;
@@ -119,6 +126,34 @@ export class PhysicsWorld {
     }
   }
 
+  // river bed: the bank slopes from the street level down to the water
+  loadChannel(rings, segs, bed) {
+    this.bed = bed;
+    this.channelRings = rings;
+    for (const s of segs) {
+      const r = s[5] + 1;
+      for (let i = Math.floor((Math.min(s[0], s[2]) - r) / 40); i <= Math.floor((Math.max(s[0], s[2]) + r) / 40); i++) {
+        for (let j = Math.floor((Math.min(s[1], s[3]) - r) / 40); j <= Math.floor((Math.max(s[1], s[3]) + r) / 40); j++) {
+          const k = i * 10007 + j, a = this.channel.get(k);
+          if (a) a.push(s); else this.channel.set(k, [s]);
+        }
+      }
+    }
+  }
+
+  // 0 = not in the river (or on a bridge)
+  _riverBed(x, z) {
+    const near = this.channel.get(Math.floor(x / 40) * 10007 + Math.floor(z / 40));
+    if (!near) return 0;
+    let y = 0;
+    for (const [ax, az, bx, bz, half, all] of near) {
+      const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const e = Math.hypot(x - ax - dx * t, z - az - dz * t);
+      if (e < all) y = Math.min(y, this.bed + (SIDEWALK_Y - this.bed) * Math.max(0, (e - half) / (all - half)));
+    }
+    return y && this.channelRings.some((r) => pointInPolygon(x, z, r)) ? y : 0;
+  }
+
   // what wheels and feet really touch: ruts, potholes and drifts where the yard relief is up (winterYard.js), else the flat ground
   surface(x, z) {
     const g = this.groundHeight(x, z), r = g < 0.2 && this.relief ? this.relief(x, z) : null;   // steps and porches stand above the mud
@@ -126,6 +161,13 @@ export class PhysicsWorld {
   }
 
   groundHeight(x, z) {
+    if (this.apron?.(x, z)) return 0;
+    for (const p of this.platforms || []) {
+      if (x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
+      if (pointInPolygon(x, z, p.ring)) return SIDEWALK_Y + p.h;
+      const dx = x - p.a[0], dz = z - p.a[1], s = dx * p.u[0] + dz * p.u[1], d = -dx * p.u[1] + dz * p.u[0];
+      if (s > 0 && s < p.L && d > 0 && d < p.run) return SIDEWALK_Y + p.h * (1 - d / p.run);
+    }
     // Check raised sidewalk blocks first
     const ids = this._queryGrid(this._swGrid, x, z, x, z);
     for (const idx of ids) {
@@ -149,7 +191,7 @@ export class PhysicsWorld {
         return -0.22;
       }
     }
-    return 0.0;
+    return this._riverBed(x, z);
   }
 
   // Push circle (x, z, radius) out of buildings, boxes, and tree/pole circles.

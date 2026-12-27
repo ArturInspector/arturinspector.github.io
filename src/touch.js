@@ -32,6 +32,7 @@ export function installTouch({ keys, player, isPlaying }) {
     </div>
     <div class="tbtns tbtns-top">
       <button data-tap="Enter" class="tb next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l9 7-9 7zM18 5v14"/></svg><small>Дальше</small></button>
+      <button data-tap="KeyP" class="tb pz"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><small>Пауза</small></button>
       <button data-tap="Tab" class="tb main"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v18H7zM11 18h2"/></svg><small>Телефон</small></button>
     </div>
     <div id="touch-rotate"><i></i>Поверни телефон</div>`;

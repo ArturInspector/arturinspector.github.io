@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { inApron } from './square.js';
 import { SIDEWALK_Y, MANAS_POS, makeRng, lerpAngle } from './config.js';
 import { PedNav } from './pedNav.js';
 
@@ -1150,7 +1151,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
         near++;
         const s = p.near;
         s.holder.visible = true;
-        s.holder.position.set(x, SIDEWALK_Y, z);
+        s.holder.position.set(x, inApron(x, z) ? 0 : SIDEWALK_Y, z);
         s.holder.rotation.y = p.yaw;
         s.holder.scale.setScalar(sc);
         s.u.uTop.value.copy(p.top); s.u.uBot.value.copy(p.bot); s.u.uHat.value.copy(p.hat); s.u.uPuff.value = p.puff;
@@ -1167,7 +1168,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
         const m = p.m;
         const k = m._n++;
         this._q.setFromAxisAngle(this._up, p.yaw);
-        this._m.compose(this._p.set(x, SIDEWALK_Y, z), this._q, this._s.set(sc, sc, sc));
+        this._m.compose(this._p.set(x, inApron(x, z) ? 0 : SIDEWALK_Y, z), this._q, this._s.set(sc, sc, sc));
         m.inst.setMatrixAt(k, this._m);
         let fa, fb, bl;
         if (p.mode === 'sit') { fa = fb = WALK_F + IDLE_F; bl = 0; }
@@ -1180,7 +1181,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       }
       const r = p.mode === 'sit' ? 0.9 : 0.75;
       this._q.identity();
-      this._m.compose(this._p.set(x, SIDEWALK_Y + 0.012, z), this._q, this._s.set(r, 1, r));
+      this._m.compose(this._p.set(x, (inApron(x, z) ? 0.006 : SIDEWALK_Y) + 0.012, z), this._q, this._s.set(r, 1, r));
       this.blob.setMatrixAt(blobs++, this._m);
     }
     for (const m of this.models) {

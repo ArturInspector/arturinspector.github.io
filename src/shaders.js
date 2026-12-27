@@ -1,3 +1,4 @@
+import { SQUARE_GLSL, PAVE_GLSL } from './square.js';
 import { LIFT_FN, lifted } from './terrain.js';
 import * as THREE from 'three';
 import { FX_CFG } from './config.js';
@@ -135,6 +136,25 @@ vec3 horizNormalToView(vec3 nrgb) {
 }
 `;
 
+// The same surface without the full gloss and mirror light (9 % of the Chuy frame for ground and asphalt). What shows of
+// them on dry ground is the pale sky at a grazing angle: `sheen` stands in for it. builder.matteGround() puts the full material back for rain
+export function matte(m, sheen) {
+  const l = new THREE.MeshLambertMaterial({ color: m.color, side: m.side });
+  l.defines = { ...(m.defines || {}) };
+  delete l.defines.STANDARD;
+  l.onBeforeCompile = (shader, renderer) => {
+    m.onBeforeCompile(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+#ifdef USE_FOG
+  outgoingLight += fogColor * ${sheen.toFixed(2)} * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+#endif
+#include <opaque_fragment>`);
+  };
+  const key = m.customProgramCacheKey();
+  l.customProgramCacheKey = () => key + `-matte${sheen}`;
+  return l;
+}
+
 // 1. Ground (sidewalks, lawns, courtyards, Ala-Too granite, puddles)
 export function createGroundMaterial(tex, blockRect, shared, contextMode = false) {
   const mat = new THREE.MeshStandardMaterial({
@@ -146,7 +166,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
   const real = Boolean(tex.real), cut = real || (contextMode && FX_CFG.yard);   // reference-yard look / aryk cut-out
   const grassPbr = tex.grassPbr || null;
   if (grassPbr) mat.defines = { ...(mat.defines || {}), USE_PBR_GRASS: '' };
-  mat.customProgramCacheKey = () => (contextMode ? 'chuy-ground-ctx' : 'chuy-ground') + (grassPbr ? '-pbr' : '') + (real ? '-real' : cut ? '-cut' : '');
+  mat.customProgramCacheKey = () => (contextMode ? 'chuy-ground-ctx' : 'chuy-ground-sq') + (grassPbr ? '-pbr' : '') + (real ? '-real' : cut ? '-cut' : '');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
     shader.uniforms.uWetness = shared.uWetness;
@@ -190,6 +210,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
 ${real ? preciseNoise(NOISE_GLSL) : NOISE_GLSL}
 ${cut ? LAWN_GLSL + WINTER_GLSL : ''}
 ${HORIZ_NORMAL_FN}
+${contextMode ? '' : SQUARE_GLSL + PAVE_GLSL}
 ${HEIGHT_SMOG_GLSL}
 uniform float uTime;
 uniform float uWetness;
@@ -266,6 +287,7 @@ vec3 grass_color(vec2 p) {
         `#include <map_fragment>
 vec2 _p = vWPos.xz;
 ${cut ? 'if (arykCut(_p) > 0.0 || winterCut(_p)) discard;' : ''}
+${contextMode ? '' : 'if (inApron(_p)) discard;'}
 vec2 _buv = (_p - block_rect.xy) / block_rect.zw;
 bool _inside = _buv.x > 0.0 && _buv.y > 0.0 && _buv.x < 1.0 && _buv.y < 1.0 && context_mode < 0.5;
 vec4 _sp4 = _inside ? texture2D(splat_tex, _buv) : vec4(0.0, 0.45, 0.15, 0.0);
@@ -310,6 +332,17 @@ _pave = mix(_pave, _gran, _w_gran);
 _parm = mix(_parm, vec3(0.95, 0.62 + 0.12 * _sh, 0.0), _w_gran);
 _pnrm = mix(_pnrm, _slNrm, _w_gran);
 _missing *= 1.0 - _w_gran;
+float _sq = 0.0;
+${contextMode ? '' : `_sq = squareKind(_p);
+if (_sq > 1.5 && _sq < 2.5 && _w_gran < 0.5) _sq = 0.0;
+if (_sq > 0.5) {
+  vec2 _sqn;
+  if (_sq > 1.5) { _pave = slabPave(_p, _sqn); if (_sq > 2.5) { _w_pave = 1.0; _w_gran = 1.0; _pave *= 0.9; } }
+  else { _pave = cloverPave(_p, _sqn); _w_pave = 1.0; _w_gran = 1.0; }
+  _parm = vec3(0.95, _sq > 1.5 ? 0.66 : 0.86, 0.0);
+  _pnrm = vec3(0.5 + _sqn, 1.0);
+  _missing = 0.0;
+}`}
 
 vec2 _auv = vec2(_p.x, -_p.y) / 4.5;
 vec3 _asph = mix(texture2D(asph_albedo, _auv).rgb, vec3(0.30), 0.35) * vec3(0.62, 0.62, 0.65);
@@ -347,7 +380,8 @@ if (_inside) {
   vec3 _kc = vec3(0.38, 0.37, 0.35) * (0.85 + 0.25 * fbm3(_p * 4.0));
   _col = mix(_col, _kc, _kerb);
   _rough = mix(_rough, 0.88, _kerb);
-  float _grit = smoothstep(1.2, 0.35, _d_road) * (1.0 - _kerb);
+  ${contextMode ? '' : 'if (_sq > 0.5 && pinkKerb(_p)) { vec2 _kq = _p / 1.3; float _kj = abs(fract(_kq.x) - 0.5); _kc = pinkGranite(_p, floor(_kq.x)) * (1.0 - 0.6 * step(0.488, _kj)); _col = mix(_col, _kc, _kerb); }'}
+  float _grit = smoothstep(1.2, 0.35, _d_road) * (1.0 - _kerb) * (1.0 - step(0.5, _sq));
   _col = mix(_col, _dirt * 0.9, _grit * 0.55 * (0.5 + _n2));
   float _wall = smoothstep(1.4, 0.0, _d_wall);
   _col *= 1.0 - _wall * 0.35;
@@ -385,7 +419,7 @@ diffuseColor.rgb = _col;
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(_rough, 0.02, 1.0);')
       .replace('#include <normal_fragment_maps>', 'normal = horizNormalToView(_nrm);')
-      .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);');
+      .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);\ngl_FragColor.a = 1.0 - smoothstep(0.35, 0.6, uWetness) * (1.0 - uSnow) * mix(0.34 * (1.0 - _w_grass), 1.0, _puddle);   // for src/wet.js');
   };
   return mat;
 }
@@ -400,7 +434,7 @@ export function createAsphaltMaterial(tex, blockRect, shared) {
   });
   const asphPbr = tex.asphPbr || null, real = Boolean(tex.real);
   if (asphPbr) mat.defines = { ...(mat.defines || {}), USE_PBR_ASPH: '' };
-  mat.customProgramCacheKey = () => (asphPbr ? 'chuy-asphalt-pbr' : 'chuy-asphalt') + (real ? '-real' : '');
+  mat.customProgramCacheKey = () => (asphPbr ? 'chuy-asphalt-pbr-sq' : 'chuy-asphalt-sq') + (real ? '-real' : '');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
     if (real) winterUniforms(shader.uniforms);
@@ -437,6 +471,7 @@ export function createAsphaltMaterial(tex, blockRect, shared) {
       .replace(
         '#include <common>',
         `#include <common>
+${SQUARE_GLSL}
 ${real ? preciseNoise(NOISE_GLSL) + WINTER_GLSL : NOISE_GLSL}
 ${HORIZ_NORMAL_FN}
 ${HEIGHT_SMOG_GLSL}
@@ -588,12 +623,13 @@ _yc = mix(_yc, vec3(0.045), smoothstep(0.75, 0.85, fbm3(_p * 1.4 + 31.0)) * 0.7 
 vec2 _lt = voronoiFast(_p * 9.0);
 _yc = mix(_yc, mix(vec3(0.20, 0.13, 0.05), vec3(0.24, 0.21, 0.08), fract(_lt.y * 9.1)), smoothstep(0.32, 0.2, _lt.x) * step(1.0 - _dust * 0.28, _lt.y));
 _rough = max(_rough, 0.8 * _dust);` : 'vec3 _yc = _col * 0.34;'}
+${'if (inApron(vWPos.xz)) _col = mix(_col, vec3(dot(_col, vec3(0.333))) * vec3(1.62, 1.50, 1.36), 0.85);'}
 diffuseColor.rgb = mix(_yc, _col, clamp(uSnow * 1.15, 0.0, 1.0));
 `,
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(_rough, 0.02, 1.0);')
       .replace('#include <normal_fragment_maps>', 'normal = horizNormalToView(_nrm);')
-      .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);');
+      .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);\ngl_FragColor.a = 1.0 - smoothstep(0.35, 0.6, uWetness) * (1.0 - uSnow) * mix(0.55, 1.0, _water);   // for src/wet.js');
   };
   return mat;
 }
@@ -1216,7 +1252,7 @@ diffuseColor.rgb = _col;
 export function createCurbMaterial(concTex, shared = null, pbr = null) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 });
   if (pbr) mat.defines = { ...(mat.defines || {}), USE_PBR_CURB: '' };
-  mat.customProgramCacheKey = () => (pbr ? 'chuy-curb-v2-pbr' : 'chuy-curb-v2');
+  mat.customProgramCacheKey = () => (pbr ? 'chuy-curb-v3-pbr' : 'chuy-curb-v3');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.conc_tex = { value: pbr ? pbr.albedo : concTex };
     if (pbr) {
@@ -1241,11 +1277,12 @@ vWNorm = normalize(mat3(modelMatrix) * _cn);
 vCUv = uv;`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform sampler2D conc_tex;\nuniform float uSnow;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\nvarying vec2 vCUv;\n#ifdef USE_PBR_CURB\nuniform sampler2D curb_nrm;\nuniform sampler2D curb_orm;\nuniform float curb_size;\n#endif`)
+      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\n${SQUARE_GLSL}${PAVE_GLSL}\nuniform sampler2D conc_tex;\nuniform float uSnow;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\nvarying vec2 vCUv;\n#ifdef USE_PBR_CURB\nuniform sampler2D curb_nrm;\nuniform sampler2D curb_orm;\nuniform float curb_size;\n#endif`)
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
 float _u = vCUv.x;
+if (vWPos.y < 0.25 && inApron(vWPos.xz)) discard;
 #ifdef USE_PBR_CURB
 // world triplanar (no stretching on kerb tops), whiteout normal blend
 vec3 _wn = normalize(vWNorm);
@@ -1267,6 +1304,7 @@ vec3 _conc = texture2D(conc_tex, vec2(_u, vWPos.y) / 1.5).rgb * 0.75 * (0.85 + 0
 float _crgh = 0.85;
 #endif
 _conc = mix(_conc, _conc * vec3(0.6, 0.55, 0.48), smoothstep(0.12, -0.05, vWPos.y) * 0.7);
+if (vWPos.y < 0.3 && pinkKerb(vWPos.xz)) _conc = pinkGranite(vWPos.xz + vWPos.y, floor(vWPos.x / 1.3)) * (1.0 - 0.6 * step(0.488, abs(fract(vWPos.x / 1.3) - 0.5)));
 float _csn = 0.0;
 if (uSnow > 0.01) {
   _csn = smoothstep(0.45, 0.85, vWNorm.y) * smoothstep(0.18, 0.72, fbm3(vWPos.xz * 0.9) * 0.55 + uSnow * 0.72) * uSnow;
@@ -1371,10 +1409,8 @@ normal = horizNormalToView(normalize(vec3((_a - 0.5) * 0.5, (_b - 0.5) * 0.5, 1.
 // 9. Foliage leaf cards — faithful port of godot/shaders/chuy/tree_leaves.gdshader
 // Uses aLeafMeta (copied from glTF COLOR_0): r=crown AO, g=card random, b=wind phase, a=flex.
 export function createFoliageMaterial(leafTex, shared) {
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshLambertMaterial({   // leaves need no gloss: 4 % of the Chuy frame
     color: 0xffffff,
-    roughness: 0.72,
-    metalness: 0.0,
     alphaToCoverage: false, // crisp solid alpha cut prevents missing/dithered holes in canopies!
     side: THREE.DoubleSide,
   });
@@ -1943,6 +1979,24 @@ export function createCarLightMaterial(color, isTail, shared) {
       void main() {
         float e = mix(0.35 + uNight * 5.0, 0.25 + uNight * 1.6 + uBrake * 3.5, uIsTail);
         gl_FragColor = vec4(uColor * e, 1.0);
+      }
+    `,
+  }));
+}
+
+// Light of a traffic car's headlamps on the road: a flat glow in front of it (a real spot light per car is far too dear).
+// The alpha of the picture is left alone: it says how wet the road is (src/wet.js)
+export function createBeamMaterial() {
+  return lifted(new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8,
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        float w = mix(0.30, 1.0, vUv.y), x = (vUv.x - 0.5) * 2.0 / w;
+        float a = exp(-3.2 * x * x) * smoothstep(1.0, 0.78, abs(vUv.x - 0.5) * 2.0) * smoothstep(0.0, 0.12, vUv.y) * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.6);
+        gl_FragColor = vec4(vec3(1.0, 0.90, 0.72) * 0.55, a);
       }
     `,
   }));

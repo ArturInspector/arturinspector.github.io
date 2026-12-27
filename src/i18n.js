@@ -51,6 +51,10 @@ const D = {
   // телефон
   'Заказ': 'Order', 'Чаты': 'Chats', 'Ещё': 'More', 'Ты должен Беке': 'You owe Beka', 'В кошельке': 'In your wallet', 'Сейчас отдать': 'Pay now', 'Пролог': 'Prologue', 'мопед': 'moped', 'мопед курьера': 'courier moped',
   'Сухо': 'Dry', 'Дождь': 'Rain', 'Снег': 'Snow', 'день': 'day', 'вечер': 'evening', 'Закрыть телефон': 'Close phone', 'Пока никто не писал. Наслаждайся.': 'Nobody wrote yet. Enjoy it.',
+  // пауза и радио
+  'Пауза': 'Pause', 'Продолжить': 'Continue', 'Застрял, на дорогу': 'Stuck, back to the road', 'Подсказки по клавишам': 'Controls', 'На главный экран': 'Quit to title',
+  'Точно? Текущий заказ пропадёт': 'Sure? The current order will be lost', 'Предыдущая песня': 'Previous song', 'Следующая песня': 'Next song', 'Громкость радио': 'Radio volume',
+  'Бишкек FM': 'Bishkek FM', 'Ночной фонк': 'Night Phonk', 'Волна': 'The Wave', 'Радио выключено': 'Radio off',
   // настройки
   'Настройки': 'Settings', 'Закрыть': 'Close', 'Город': 'City', 'Сезон': 'Season', 'Погода': 'Weather', 'Время': 'Time', 'Лето': 'Summer', 'Осень': 'Autumn', 'Зима': 'Winter', 'Ясно': 'Clear', 'Снегопад': 'Snowfall', 'Смог': 'Smog',
   'День': 'Day', 'Вечер': 'Evening', 'Звук': 'Sound', 'Игра': 'Game', 'Радио': 'Radio', 'Мат': 'Swearing', 'Как есть': 'As is', 'Запикать': 'Bleep', 'Управление и картинка': 'Controls and picture', 'Графика': 'Graphics', 'Красиво': 'Pretty', 'Быстро': 'Fast',

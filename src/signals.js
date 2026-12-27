@@ -256,6 +256,22 @@ export class SignalsSystem {
     }
   }
 
+  // The junction whose stop line lies 0..max m ahead of the bumper at (px, pz): { x, z, r, ahead }, or null
+  boxAhead(px, pz, fx, fz, max = 10) {
+    for (const j of this.junctions) {
+      const dx = px - j.c[0], dz = pz - j.c[1];
+      if (dx * dx + dz * dz > 1600) continue;
+      for (const lg of j.legs || []) {
+        if (!lg.in) continue;
+        const [ux, uz] = lg.u;
+        if (-fx * ux - fz * uz < 0.75) continue;
+        const ahead = dx * ux + dz * uz - lg.rs, lat = Math.abs(dx * uz - dz * ux);
+        if (ahead > -0.5 && ahead < max && lat < lg.w * 0.5 + 1) return { x: j.c[0], z: j.c[1], r: lg.rs, ahead: Math.max(0, ahead) };
+      }
+    }
+    return null;
+  }
+
   stopDistance(px, pz, fx, fz) {
     let best = Infinity;
     const fl = Math.hypot(fx, fz) || 1;

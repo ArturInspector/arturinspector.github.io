@@ -218,6 +218,21 @@ export class PlayerCar {
     }
   }
 
+  // The two lamps shine from what the player rides: `host` is the bike's body, null the car. A parked car is dark. They stay
+  // `visible` at zero: a changed number of lights makes three.js rebuild every shader.
+  rideLights(host, off) {
+    const to = host || this.bodyTilt, power = this.lightsOn && !off ? 60 : 0;
+    this._parked = Boolean(host || off);
+    this.headSpots.forEach((sp, i) => {
+      sp.intensity = power;
+      if (sp.parent === to) return;
+      const x = (i ? 1 : -1) * (host ? 0.12 : 0.68);
+      to.add(sp, sp.target);
+      sp.position.set(x, host ? 0.95 : 0.74, host ? 0.85 : 2.35);
+      sp.target.position.set(x * (host ? 4 : 1), 0.15, 22);
+    });
+  }
+
   toggleLights() {
     this.lightsOn = !this.lightsOn;
     for (const sp of this.headSpots) {
@@ -384,7 +399,7 @@ export class PlayerCar {
     this.speed = Math.hypot(this.vx, this.vz);
     if (this.tailMat) this.tailMat.uniforms.uBrake.value = lamp;
     if (this.lampQuads) {
-      const headVis = this.lightsOn || this.shared.uNight.value > 0.35;
+      const headVis = (this.lightsOn || this.shared.uNight.value > 0.35) && !this._parked;
       const tailVis = headVis || lamp > 0.1;
       for (const { hm, tm } of this.lampQuads) {
         hm.visible = headVis;

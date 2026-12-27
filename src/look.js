@@ -323,30 +323,36 @@ export class LookSystem {
   _buildParticles() {
     // GPU-animated rain streaks (zero CPU loop / zero buffer upload per frame!)
     const rainCount = 750;
-    const rPos = new Float32Array(rainCount * 6);
+    const rPos = new Float32Array(rainCount * 6), rTail = new Float32Array(rainCount * 2);
     for (let i = 0; i < rainCount; i++) {
       const x = (Math.random() - 0.5) * 44;
       const y = Math.random() * 20;
       const z = (Math.random() - 0.5) * 44;
       rPos[i * 6] = x; rPos[i * 6 + 1] = y; rPos[i * 6 + 2] = z;
-      rPos[i * 6 + 3] = x + 0.08; rPos[i * 6 + 4] = y - 0.72; rPos[i * 6 + 5] = z;
+      rPos[i * 6 + 3] = x + 0.05; rPos[i * 6 + 4] = y; rTail[i * 2 + 1] = 0.55; rPos[i * 6 + 5] = z;
     }
     const rGeo = new THREE.BufferGeometry();
     rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
+    rGeo.setAttribute('tail', new THREE.BufferAttribute(rTail, 1));   // both ends wrap together, or a drop at the seam is a 20 m line
     const rMat = new THREE.ShaderMaterial({
       uniforms: { uTime: this._sharedTime },
       transparent: true,
       depthWrite: false,
       vertexShader: /* glsl */ `
         uniform float uTime;
+        attribute float tail;
+        varying float vA;
         void main() {
           vec3 p = position;
-          p.y = mod(p.y - uTime * 22.0, 20.0);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+          p.y = mod(p.y - uTime * 22.0, 20.0) - tail;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          vA = smoothstep(1.5, 6.0, -mv.z) * (tail > 0.0 ? 1.0 : 0.0);
+          gl_Position = projectionMatrix * mv;
         }
       `,
       fragmentShader: /* glsl */ `
-        void main() { gl_FragColor = vec4(0.78, 0.85, 0.92, 0.30); }
+        varying float vA;
+        void main() { gl_FragColor = vec4(0.78, 0.85, 0.92, 0.34 * vA); }
       `,
     });
     this._rain = new THREE.LineSegments(rGeo, rMat);

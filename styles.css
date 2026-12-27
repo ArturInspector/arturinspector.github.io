@@ -45,7 +45,7 @@ kbd { display: inline-block; padding: 0 6px; border-radius: 4px; background: rgb
 #speed-box { display: flex; align-items: baseline; gap: 5px; text-shadow: var(--sh); }
 #speed-val { font: 800 34px/1 var(--big); font-variant-numeric: tabular-nums; }
 .speed-unit { font-size: 13px; color: var(--dim); }
-.debt-mini-track, #lbl-chapter, #strip-dot, #strip-dist, #strip-pay, #env-wrap, #speed-mode, .phone-notch, #radio-box, .mini-progress-track, #sub-face { display: none !important; }
+.debt-mini-track, #lbl-chapter, #strip-dot, #strip-dist, #strip-pay, #env-wrap, #speed-mode, .phone-notch, .mini-progress-track, #sub-face { display: none !important; }
 #lbl-prompt, #hint-box, #toast-box, #banner, .push-card, #nav-box { background: var(--glass); border-radius: 8px; padding: 6px 13px; font-size: 15px; font-weight: 600; text-align: center; }
 #toast-box { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 50vw; z-index: 14; }
 
@@ -216,3 +216,50 @@ body:has(#phone:not(.hidden), #settings:not(.hidden)) :is(#top-center, #bottom-c
 body.touch:has(#settings:not(.hidden)) #touch { display: none; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 
+
+/* ---------- Пауза и радио ---------- */
+#pause { position: fixed; inset: 0; z-index: 34; display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 20px max(28px, var(--r)) 20px max(56px, var(--l)); overflow: hidden; pointer-events: auto; background: linear-gradient(90deg, rgba(8, 10, 12, 0.86), rgba(8, 10, 12, 0.5) 45%, rgba(8, 10, 12, 0.35)); }
+#pause.hidden, #pause [hidden] { display: none; }
+.pz-menu { display: flex; flex-direction: column; align-items: flex-start; max-height: 100%; overflow-y: auto; margin-left: -16px; }
+.pz-menu h2, .pz-where { padding-left: 16px; }
+.pz-menu h2 { font: 800 clamp(34px, 6vh, 60px)/1.1 var(--big); text-transform: uppercase; }
+.pz-where { margin: 2px 0 14px; font-size: 14px; color: var(--dim); }
+.pz-menu button { min-height: 46px; min-width: 250px; padding: 0 16px; border-radius: 10px; text-align: left; font-size: 19px; }
+#pause button:hover { background: rgba(255, 255, 255, 0.14); }
+#pause button:focus { outline: none; }
+.pz-menu button:focus, #pause button:focus-visible { background: #fff; color: var(--ink); }
+#pause .pz-menu button[data-sure] { background: var(--red); color: #fff; }
+.pz-radio { width: 340px; max-height: 100%; display: flex; flex-direction: column; padding: 12px; background: var(--panel); border-radius: 16px; }
+.pz-stations { display: flex; gap: 4px; }
+.pz-stations button { flex: 1; min-height: 42px; padding: 2px 4px; border-radius: 8px; background: rgba(255, 255, 255, 0.09); font-size: 13px; }
+#pause .pz-stations button.active { background: #fff; color: var(--ink); }
+.pz-now { padding: 14px 4px 6px; }
+.pz-now b { display: block; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pz-now span { font-size: 14px; color: var(--dim); }
+.pz-line { position: relative; height: 3px; margin: 10px 0 20px; border-radius: 2px; background: var(--line); }
+.pz-line i { display: block; height: 100%; border-radius: 2px; background: #fff; }
+.pz-line::after { content: attr(data-time); position: absolute; right: 0; top: 6px; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.pz-ctl { display: flex; align-items: center; gap: 4px; }
+.pz-ctl button { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
+.pz-ctl svg { width: 22px; height: 22px; fill: currentColor; }
+.pz-ctl input { flex: 1; min-width: 0; height: 40px; margin-left: 10px; accent-color: #fff; cursor: pointer; }
+.pz-list { flex: 1; min-height: 0; margin-top: 8px; overflow-y: auto; border-top: 1px solid var(--line); }
+.pz-list button { display: block; width: 100%; min-height: 40px; padding: 6px 8px; border-radius: 8px; text-align: left; font-size: 14px; color: var(--dim); }
+.pz-list button.active { color: #fff; font-weight: 700; }
+.pz-list button.active::before { content: '♪ '; }
+#pause .pz-list button:focus-visible { color: var(--ink); }
+body:has(#settings:not(.hidden)) .pz-radio { visibility: hidden; }
+body.paused :is(#touch, #toast-box, #radio-now, #top-center, #nav-box, #target-pin, #bottom-center, #bottom-right, #mini-wrap, #banner, #push-box) { visibility: hidden; }
+#radio-now { position: fixed; right: var(--r); bottom: 62px; max-width: 260px; text-align: right; text-shadow: var(--sh); opacity: 0; transition: opacity 0.4s; pointer-events: none; }
+#radio-now.on { opacity: 1; }
+#radio-now b { display: block; font-size: 15px; } #radio-now span { font-size: 13px; color: var(--dim); }
+body.touch #radio-now { right: auto; left: 50%; bottom: auto; top: 58px; transform: translateX(-50%); text-align: center; }
+@media (max-height: 460px) {
+  #pause { padding-top: 10px; padding-bottom: 10px; }
+  .pz-menu h2 { font-size: 26px; } .pz-where { margin-bottom: 4px; }
+  .pz-menu button { min-height: 44px; font-size: 16px; min-width: 210px; }
+  .pz-radio { width: min(330px, 46vw); padding: 8px 12px; } .pz-now { padding-top: 8px; } .pz-line { margin: 6px 0 16px; }
+}
+@media (max-width: 620px) and (orientation: portrait) {
+  #pause { flex-direction: column; justify-content: center; align-items: stretch; padding: 20px; } .pz-menu { flex: none; } .pz-radio { width: auto; min-height: 220px; }
+}

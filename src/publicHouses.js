@@ -74,7 +74,7 @@ const LABELS = [
 ];
 const TIN = [[0.42, 0.25, 0.20], [0.32, 0.39, 0.34], [0.54, 0.55, 0.54], [0.38, 0.21, 0.18], [0.30, 0.36, 0.45]];
 
-function describe(b) {
+export function describe(b) {
   const id = Number(b.id) || 1, nm = String(b.name || ''), r = rngOf(id * 2654435761 + Math.round(b.outer[0][0] * 7)), area = Math.abs(ringArea(b.outer)), o = footprintObb(b.outer);
   let lv = Math.max(1, Math.round(Number(b.levels) || 1)), kind;
   if (id === ID_POLY) kind = 'poly';
@@ -147,6 +147,8 @@ function describe(b) {
     h.fr = lin(q3 < 0.5 ? [0.66, 0.68, 0.70] : [0.22, 0.23, 0.25]); h.trimc = wall; h.plinth = [0.24, 0.24, 0.25]; h.acc = [0.20, 0.24, 0.30];
     h.label = /министер|таможн/i.test(nm) ? 15 : /гостиниц|hotel/i.test(nm) ? 20 : 6;
   }
+  if (b.paint) { wall = b.paint; if (h.sub) h.sub = b.paint.map((v) => v * 0.9); }
+  if (b.sign) h.label = -1;                // its own board: magistral.js
   h.levels = lv;
   h.tint = lin(wall.map((v) => Math.min(0.96, v * jit * (kind === 'poly' ? 0.97 : 0.88))));   // the tone curve bleaches light walls
   h.trim = lin(kind === 'poly' ? h.trimc : h.trimc.map((v) => v * 0.9)); h.accL = lin(h.acc); h.plinthL = lin(h.plinth);
@@ -182,6 +184,10 @@ function buildEdges(h, road, groundY) {
   const cand = h.edges.filter((e) => e.outer && e.L >= Math.min(9, maxL * 0.55));
   let main = null, best = 1e9;
   for (const e of cand) { const s = Math.min(e.road, 160) - Math.min(e.L, 40) * 1.1 + (e.road > 1e8 ? 40 : 0); if (s < best) { best = s; main = e; } }
+  if (h.b.sign_at) {                          // the front is where its board hangs (build_uptown.py)
+    const [ax, az, bx, bz] = h.b.sign_at, off = (e) => Math.hypot((e.ox + e.ex - ax - bx) / 2, (e.oz + e.ez - az - bz) / 2);
+    for (const e of cand) if (off(e) < off(main)) main = e;
+  }
   if (main) main.main = true;
   // the glass corner of malls and offices: at the end of the main edge that meets the other street edge
   const M = [];

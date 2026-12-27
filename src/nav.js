@@ -396,7 +396,8 @@ export class NavSystem {
   }
 
   // Leads the polyline round everything solid. Pieces with no way round stay as they were.
-  _avoid(path, R) {
+  // wide: the clearance to aim for; where only a narrower gap is left, or the way round it is long, R is enough
+  _avoid(path, R, wide = R) {
     if (!this.physics?.resolveCircle) return path;
     const dense = [];
     for (let i = 1; i < path.length; i++) {
@@ -404,16 +405,17 @@ export class NavSystem {
       for (let k = 0; k < n; k++) dense.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n, k === 0]);
     }
     dense.push([...path[path.length - 1], true]);
-    const ok = dense.map((p) => this._free(Math.round(p[0] / GRID), Math.round(p[1] / GRID), R));
+    const ok = dense.map((p) => this._free(Math.round(p[0] / GRID), Math.round(p[1] / GRID), wide));
     const out = [path[0]];
     for (let i = 1; i < dense.length; i++) {
-      if (ok[i] && (ok[i - 1] || i === 1) && this._clear(dense[i - 1], dense[i], R)) { if (dense[i][2]) out.push([dense[i][0], dense[i][1]]); continue; }
+      if (ok[i] && (ok[i - 1] || i === 1) && this._clear(dense[i - 1], dense[i], wide)) { if (dense[i][2]) out.push([dense[i][0], dense[i][1]]); continue; }
       // blocked run: from ~3 m before it to ~3 m after it
       let j = i;
       while (j < dense.length - 1 && !(ok[j] && ok[Math.min(j + 1, dense.length - 1)] && ok[Math.min(j + 2, dense.length - 1)])) j++;
       const a = out[out.length - 1], from = Math.max(0, i - 3), A = ok[from] && Math.hypot(dense[from][0] - a[0], dense[from][1] - a[1]) > 0.5 && this._clear(a, dense[from], R) ? [dense[from][0], dense[from][1]] : a;
       const B = [dense[j][0], dense[j][1]];
-      const d = this._detour(A, B, R, 14) || this._detour(A, B, R, 45);
+      let d = this._detour(A, B, R, 14) || this._detour(A, B, R, 45);
+      if (d && wide > R) { const e = this._detour(A, B, wide, 14); if (e && NavSystem.length(e) < NavSystem.length(d) + 3) d = e; }
       if (d) { if (A !== a) out.push(A); out.push(...d.slice(1)); } else { out.push(B); (this._shut ??= []).push(...dense.slice(from, j + 1)); }
       i = j;
     }
@@ -427,8 +429,22 @@ export class NavSystem {
     let out;
     for (let pass = 0; pass < 6; pass++) {
       this._shut = [];
-      out = this._avoid(this._graphRoute(fx, fz, tx, tz, driving, mode === 'bike', R), R);
+      out = this._avoid(this._graphRoute(fx, fz, tx, tz, driving, mode === 'bike', R), R, mode === 'bike' ? 1.5 : R);
       if (!this._shut.length || !this._closeEdges(R)) break;   // clear, or only the ends are blocked
+    }
+    if (mode === 'bike' && this.physics?.resolveCircle && out.length > 2) {   // no zigzag round a pole: straight where it is clear
+      const q = [out[0]];
+      for (let i = 0; i < out.length - 1;) {
+        let j = i + 1, L = Math.hypot(out[j][0] - out[i][0], out[j][1] - out[i][1]);
+        for (let k = i + 2; k < out.length; k++) {
+          L += Math.hypot(out[k][0] - out[k - 1][0], out[k][1] - out[k - 1][1]);
+          if (L > 12) break;
+          if (this._clear(out[i], out[k], 1.5)) j = k;
+        }
+        q.push(out[j]);
+        i = j;
+      }
+      out = q;
     }
     return out;
   }

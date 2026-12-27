@@ -131,14 +131,15 @@ export class SegmentLayouts {
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     const groups = { lamp: [], bench: [] };
-    const onRoad = makeRoadChecker(data.road_mesh);
+    const road = makeRoadChecker(data.road_mesh);
+    const onRoad = (x, z, pad) => road(x, z, pad) || (data.lots || []).some((r) => inside(x, z, r));      // parking lots count as road
     const byKind = [[], [], [], [], [], []];
     const shrubXf = [[], []];
     for (const { L } of layouts) {
       this.stats.segments++;
       // whitewash: the builder's bark material already limes every trunk, so trunk_whitewash.glb is not used here
       for (const [x, z, h, , sp] of L.trees?.items || []) {
-        if (onRoad(x, z, 0.55)) continue;
+        if (onRoad(x, z, 0.55) || (data.treeless || []).some((r) => inside(x, z, r))) continue;
         const opts = (SPECIES[sp] || (hash(x, z) < 0.6 ? SPECIES.oak : SPECIES.elm)).filter((k) => sets[k]);
         const k = opts.length ? opts[Math.floor(hash(x + 7, z) * opts.length)] : [5, 0, 1, 2, 3, 4].find((j) => sets[j]);
         if (k === undefined) continue;

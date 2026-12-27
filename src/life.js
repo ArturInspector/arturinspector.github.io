@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { SIDEWALK_Y, CAR_PALETTE, makeRng, lerpAngle, clamp, lerp } from './config.js';
-import { createCarpaintMaterial, createCarLightMaterial } from './shaders.js';
+import { createCarpaintMaterial, createCarLightMaterial, createBeamMaterial } from './shaders.js';
 import { makeCarProxy } from './instanceLod.js';
 import { randomPaint, getCarShadowParts, isBodyPaintMat, getSharedGlass } from './cars.js';
 
@@ -43,6 +43,47 @@ export function tintXbot(root, bodyHex, jointHex) {
   });
 }
 
+// The atlas of the Zhongtong model paints a second front (windscreen, headlights) on its tail, and the bus seemed to drive
+// backwards. This panel covers it: a small rear window, engine louvres, red lamps, a plate.
+let _tail = null;
+function busTail(len) {
+  if (_tail) return _tail;
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
+  const g = cv.getContext('2d'), r = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  r('#0d7377', 0, 0, 512, 512); r('#e9ecec', 0, 0, 512, 44);
+  r('#11161a', 40, 58, 432, 150); r('#27323a', 52, 70, 408, 60);
+  r('#0a5c60', 96, 250, 320, 132); for (let i = 0; i < 9; i++) r('#083f42', 106, 258 + i * 14, 300, 6);
+  for (const x of [18, 446]) { r('#b3130f', x, 250, 48, 66); r('#d9780f', x, 320, 48, 28); r('#d8d8d4', x, 352, 48, 24); }
+  r('#f0f0ea', 196, 410, 120, 28); r('#15171a', 204, 416, 104, 16); r('#1a1d20', 0, 462, 512, 50);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const geo = new THREE.PlaneGeometry(2.42, 2.5); geo.rotateY(Math.PI); geo.translate(0, 1.72, -len * 0.5 - 0.03);
+  _tail = [geo, new THREE.MeshStandardMaterial({ map: t, roughness: 0.4, metalness: 0.1 })];
+  return _tail;
+}
+
+// Lanes ran up to the very centre of a junction, where opposite ones share one line and cars met head on.
+// They now end (and begin) at its edge; the turn between them is a curve.
+function trimLanes(lanes, junctions) {
+  const cut = (pts, back) => {
+    const p = pts.map((q) => q.slice());
+    while (p.length > 1) {
+      const n = Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]);
+      if (n > back) { const t = back / n; p[0] = [p[0][0] + (p[1][0] - p[0][0]) * t, p[0][1] + (p[1][1] - p[0][1]) * t]; break; }
+      back -= n; p.shift();
+    }
+    return p;
+  };
+  const len = (p) => p.reduce((s, q, i) => (i ? s + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), 0);
+  const at = (q) => junctions.some((j) => j.sig && Math.hypot(j.c[0] - q[0], j.c[1] - q[1]) < 11);
+  return lanes.map((ln) => {
+    let pts = ln.pts || [];
+    if (pts.length < 2 || ln.gorge) return { ...ln };
+    if (at(pts[0]) && len(pts) > 24) pts = cut(pts, 8);
+    if (at(pts[pts.length - 1]) && len(pts) > 24) pts = cut(pts.slice().reverse(), 8).reverse();
+    return { ...ln, pts };
+  });
+}
+
 export class StreetLife {
   constructor(scene, sharedUniforms, carLib, signals) {
     this.scene = scene;
@@ -59,6 +100,8 @@ export class StreetLife {
     this.busStops = [];
     this.pedPaths = [];
     this.cars = [];
+    this.claims = new Map();
+    this._now = 0;
     this.peds = [];
     this.mixers = [];
     this._recycleI = 0;
@@ -67,10 +110,10 @@ export class StreetLife {
   async setup(data, focusRef, playerCarRef) {
     this.focusRef = focusRef;
     this.playerCarRef = playerCarRef;
-    this.lanes = data.lanes || [];
+    this.lanes = trimLanes(data.lanes || [], data.junctions || []);
     this.bigMap = Boolean(data.uptown_map);
     this.pedPaths = data.ped_paths || [];
-    this.busStops = (data.bus_stops || []).map((bs) => [bs.x, bs.z]);
+    this.busStops = (data.bus_stops || []).map((bs) => [bs.x, bs.z, bs.bay ? bs.yaw : null]);
 
     for (const ln of this.lanes) {
       const pts = ln.pts || [];
@@ -81,12 +124,16 @@ export class StreetLife {
       this.laneLen.push(acc);
     }
 
+    this._linkDeadEnds();
+    this._findBoxes(data.junctions || []);
+
     const loader = new GLTFLoader();
     loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
     const headMat = createCarLightMaterial([1.0, 0.95, 0.85], false, this.shared);
     const tailMatIdle = createCarLightMaterial([1.0, 0.06, 0.03], true, this.shared);
     const tailMatBrake = createCarLightMaterial([1.0, 0.06, 0.03], true, this.shared);
     tailMatBrake.uniforms.uBrake.value = 1.0;
+    const beamMat = createBeamMaterial(), beamGeo = new THREE.PlaneGeometry(7, 15, 1, 8).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0.03, 7.5);
     const sh = getCarShadowParts();
     // Shared paint palette pool (8 materials instead of 44 unique clones!)
     const paintPool = new Map();
@@ -334,6 +381,7 @@ export class StreetLife {
         }
       });
       node.add(vis);
+      if (entry.name === 'bus_zhongtong') vis.add(new THREE.Mesh(...busTail(entry.length || 10.5)));
 
       // Attach or wire spinning + steering wheels for ALL 23 vehicle models!
       const steerPivots = [];
@@ -378,7 +426,9 @@ export class StreetLife {
       const tailMesh = new THREE.Mesh(lg.tail, tailMatIdle);
       headMesh.visible = false;
       tailMesh.visible = false;
-      node.add(headMesh, tailMesh);
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.z = hz; beam.visible = false;
+      node.add(headMesh, tailMesh, beam);
 
       this.group.add(node);
       const aggr = this.rng.next();
@@ -402,6 +452,7 @@ export class StreetLife {
         steer: 0,
         headMesh,
         tailMesh,
+        beam,
         tailMatIdle,
         tailMatBrake,
         wait: 0,
@@ -497,6 +548,52 @@ export class StreetLife {
     }
   }
 
+  // A side street that meets a long street half-way along it had no way out: cars vanished on the junction.
+  // Such a lane gets links into the middle of the lanes that pass its end.
+  _linkDeadEnds() {
+    this.joinS = new Map();   // "from>to" -> metres along the new lane
+    const cell = new Map(), key = (x, z) => `${Math.floor(x / 30)},${Math.floor(z / 30)}`;
+    this.lanes.forEach((ln, li) => {
+      const total = this.laneLen[li][this.laneLen[li].length - 1];
+      for (let s = 0; s < total; s += 12) {
+        const [x, z] = this._lanePoint(li, s), k = key(x, z);
+        if (!cell.has(k)) cell.set(k, new Set());
+        cell.get(k).add(li);
+      }
+    });
+    // straight on: a car keeps its row, it does not slide across the others on the junction
+    this.lanes.forEach((ln, li) => {
+      if (!(ln.next?.length > 1)) return;
+      const [x, z, dx, dz] = this._lanePoint(li, 1e9);
+      const on = ln.next.map((j) => { const [a, b, ex, ez] = this._lanePoint(j, 0); return [dx * ex + dz * ez > 0.9, Math.abs((a - x) * dz - (b - z) * dx), j]; });
+      const best = on.filter((q) => q[0]).sort((p, q) => p[1] - q[1])[0];
+      if (best) ln.next = on.filter((q) => !q[0] || q === best).map((q) => q[2]);
+    });
+    this.lanes.forEach((ln, li) => {
+      if (ln.next?.length || ln.gorge) return;
+      const [x, z, dx, dz] = this._lanePoint(li, 1e9), near = new Set();
+      for (const a of [-30, 0, 30]) for (const b of [-30, 0, 30]) for (const j of cell.get(key(x + a, z + b)) || []) near.add(j);
+      const out = [];
+      for (const j of near) {
+        if (j === li || this.lanes[j].gorge) continue;
+        const s = this._project(j, x, z), [px, pz, ex, ez] = this._lanePoint(j, s), gap = Math.hypot(px - x, pz - z);
+        const total = this.laneLen[j][this.laneLen[j].length - 1], to = s + Math.max(7, gap * 0.8);
+        const dot = dx * ex + dz * ez, ahead = (px - x) * dx + (pz - z) * dz;
+        if (gap > 20 || gap < 1 || ahead < 0 || Math.abs(dot) > 0.8 || to > total - 15) continue;
+        out.push([gap, j, to, Math.sign(dx * ez - dz * ex)]);
+      }
+      // the nearest lane of each direction, so nobody cuts across a row of cars to the far lane
+      const done = new Set();
+      ln.next = [];
+      for (const [, j, to, side] of out.sort((p, q) => p[0] - q[0])) {
+        if (done.has(side)) continue;
+        done.add(side);
+        ln.next.push(j);
+        this.joinS.set(`${li}>${j}`, to);
+      }
+    });
+  }
+
   _lanePoint(li, s) {
     const pts = this.lanes[li].pts;
     const acc = this.laneLen[li];
@@ -565,7 +662,7 @@ export class StreetLife {
       c.lane = li;
       c.s = s;
       c.v = c.vmax * 0.6;
-      c.stuck = 0; c.bez = null; c.nextOf = -1;
+      c.stuck = 0; c.bez = null; c.res = null; c.nextOf = -1;
       c.yaw = Math.atan2(dx, dz);
       c.node.position.set(px, 0, pz);
       c.node.rotation.y = c.yaw;
@@ -619,7 +716,135 @@ export class StreetLife {
     const ah = dx * fx + dz * fz, la = Math.abs(dz * fx - dx * fz);
     if (la > 0.5 * (c.width + co * o.width + si * o.len) + 0.1 || Math.abs(ah) > 0.5 * (c.len + co * o.len + si * o.width)) return false;
     if (ah <= 0.1 && o.v <= c.v) return false;
-    return !(c.stuck > 4 && this._goesFirst(c, o));   // squeeze past instead of standing for good
+    return !(c.stuck > 16 && this._goesFirst(c, o));   // the last resort: squeeze past instead of standing for good
+  }
+
+  // Junctions without traffic lights: where lanes cross, or end and turn. { x, z, r } in 60 m cells
+  _findBoxes(junctions) {
+    const C = 30, cells = new Map(), pts = [], sig = junctions.filter((j) => j.sig);
+    const add = (x, z) => { if (!sig.some((j) => (j.c[0] - x) ** 2 + (j.c[1] - z) ** 2 < 900)) pts.push([x, z]); };
+    this.lanes.forEach((ln, li) => {
+      if (ln.gorge) return;
+      const p = ln.pts;
+      for (let i = 1; i < p.length; i++) {
+        const [ax, az] = p[i - 1], [bx, bz] = p[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / C)), sg = [ax, az, bx, bz, li];
+        for (let k = 0; k <= n; k++) {
+          const key = `${Math.floor((ax + (bx - ax) * k / n) / C)},${Math.floor((az + (bz - az) * k / n) / C)}`, l = cells.get(key);
+          if (!l) cells.set(key, [sg]); else if (l[l.length - 1] !== sg) l.push(sg);
+        }
+      }
+      const [x, z, dx, dz] = this._lanePoint(li, 1e9);
+      if (ln.next?.some((j) => { const q = this._lanePoint(j, this.joinS.get(`${li}>${j}`) || 0); return dx * q[2] + dz * q[3] < 0.7; })) add(x, z);
+    });
+    for (const l of cells.values()) for (let i = 0; i < l.length; i++) for (let k = 0; k < i; k++) {
+      const [ax, az, bx, bz, a] = l[i], [cx, cz, dx, dz, b] = l[k];
+      if (a === b) continue;
+      const rx = bx - ax, rz = bz - az, qx = dx - cx, qz = dz - cz, den = rx * qz - rz * qx;
+      if (Math.abs(den) < 0.6 * Math.hypot(rx, rz) * Math.hypot(qx, qz)) continue;
+      const t = ((cx - ax) * qz - (cz - az) * qx) / den, u = ((cx - ax) * rz - (cz - az) * rx) / den;
+      if (t > 0 && t < 1 && u > 0 && u < 1) add(ax + rx * t, az + rz * t);
+    }
+    const boxes = [];
+    for (const [x, z] of pts) {
+      const b = boxes.find((q) => (q.x - x) ** 2 + (q.z - z) ** 2 < 324);
+      if (b) { b.p.push([x, z]); b.x += (x - b.x) / b.p.length; b.z += (z - b.z) / b.p.length; } else boxes.push({ x, z, p: [[x, z]] });
+    }
+    this.boxes = new Map();
+    for (const { x, z, p } of boxes) {
+      const b = { x, z, r: Math.min(20, 6.5 + Math.max(...p.map((q) => Math.hypot(q[0] - x, q[1] - z)))) }, key = `${Math.floor(x / 60)},${Math.floor(z / 60)}`;
+      if (!this.boxes.has(key)) this.boxes.set(key, []);
+      this.boxes.get(key).push(b);
+    }
+  }
+
+  _boxAhead(px, pz, fx, fz, max) {
+    const i = Math.floor(px / 60), k = Math.floor(pz / 60);
+    for (let a = i - 1; a <= i + 1; a++) for (let c = k - 1; c <= k + 1; c++) for (const b of this.boxes.get(`${a},${c}`) || []) {
+      const dx = b.x - px, dz = b.z - pz, ahead = dx * fx + dz * fz - b.r;
+      if (ahead > -0.5 && ahead < max && Math.abs(dx * fz - dz * fx) < b.r - 1) return { x: b.x, z: b.z, r: b.r, ahead: Math.max(0, ahead) };
+    }
+    return null;
+  }
+
+  // The curve from the end of lane li into lane nl
+  _turn(li, nl) {
+    const [ax, az, adx, adz] = this._lanePoint(li, 1e9), at = this.joinS.get(`${li}>${nl}`) || 0;
+    const [bx, bz, bdx, bdz] = this._lanePoint(nl, at), g = Math.hypot(bx - ax, bz - az), k = g * 0.4;
+    return { at, g, bez: [[ax, az], [ax + adx * k, az + adz * k], [bx - bdx * k, bz - bdz * k], [bx, bz], g * 1.1] };
+  }
+
+  // The way of car c through junction b, a point every ~2.5 m: [x, z, dx, dz]
+  _path(c, b) {
+    const pts = [], far = b.r + c.len + 2;
+    let li = c.lane, s = c.s, total = this.laneLen[li][this.laneLen[li].length - 1];
+    for (let n = 0; n < 40; n++) {
+      if (s < total) {
+        const p = this._lanePoint(li, s);
+        pts.push(p);
+        if ((p[0] - b.x) * p[2] + (p[1] - b.z) * p[3] > 0 && Math.hypot(p[0] - b.x, p[1] - b.z) > far) break;
+        s += 2.5;
+        continue;
+      }
+      if (li !== c.lane) break;
+      if (c.nextOf !== li) { c.nextOf = li; c.next = this._pickNext(li); }
+      if (c.next < 0) break;
+      const { at, g, bez: [p0, p1, p2, p3] } = this._turn(li, c.next), m = Math.max(1, Math.round(g / 2.5));
+      for (let k = 1; k < m; k++) {
+        const t = k / m, u = 1 - t, q = [0, 1].map((a) => p0[a] * u * u * u + p1[a] * 3 * u * u * t + p2[a] * 3 * u * t * t + p3[a] * t * t * t);
+        const l = pts[pts.length - 1] || p0, d = Math.hypot(q[0] - l[0], q[1] - l[1]) || 1;
+        pts.push([q[0], q[1], (q[0] - l[0]) / d, (q[1] - l[1]) / d]);
+      }
+      li = c.next; s = at; total = this.laneLen[li][this.laneLen[li].length - 1];
+    }
+    return pts;
+  }
+
+  // May c enter junction b now? Only if its way crosses nobody's who is inside, and there is room for it behind.
+  // Who has waited long gets the junction next.
+  _enter(c, b, dt) {
+    if ((c.ask = (c.ask || 0) - dt) > 0) return false;
+    c.ask = 0.2;
+    const id = `${b.x},${b.z}`, pts = this._path(c, b), near = (x, z, w) => pts.find((p) => (p[0] - x) ** 2 + (p[1] - z) ** 2 < w * w);
+    const cross = (r, from, w = 2.7) => {
+      for (let i = Math.max(0, from); i < r.pts.length; i++) {
+        const q = r.pts[i], p = near(q[0], q[1], w);
+        if (p && p[2] * q[2] + p[3] * q[3] < 0.8) return true;
+      }
+      return false;
+    };
+    const claim = this.claims.get(id);
+    if (claim && claim.c !== c && claim.c.lane >= 0 && !claim.c.res && claim.until > this._now && cross(claim, 0)) return false;
+    let ok = true;
+    const end = pts[pts.length - 1];
+    for (const o of this.cars) {
+      if (o === c || o.lane < 0) continue;
+      const p = o.node.position, d = Math.hypot(p.x - b.x, p.z - b.z);
+      if (d > b.r + 20) continue;
+      if (o.res?.id === id) { if (cross(o.res, o.res.i - Math.ceil(o.len / 5), c.bus || o.bus ? 3.7 : 2.7)) { ok = false; break; } }
+      if (o.res?.id === id && o.v < 3 && end) {   // the free place behind the junction is already promised
+        const e = o.res.pts[o.res.pts.length - 1];
+        if (Math.hypot(e[0] - end[0], e[1] - end[1]) < o.len + 1) { ok = false; break; }
+      }
+      const al = Math.sin(o.yaw), az = Math.cos(o.yaw), q = near(p.x, p.z, 2.2);
+      if (!q) continue;
+      const same = q[2] * al + q[3] * az > 0.8;
+      if (d < b.r - 2 && !same && !o.res) { ok = false; break; }        // somebody stands there without a claim
+      if (o.v < 1.5 && same && end && Math.hypot(end[0] - p.x, end[1] - p.z) < c.len * 0.5 + o.len + 2 && (p.x - b.x) * q[2] + (p.z - b.z) * q[3] > 0) { ok = false; break; }   // no room behind
+    }
+    if (ok) {
+      c.res = { id, pts, i: 0, x: b.x, z: b.z, r: b.r };
+      if (claim?.c === c) this.claims.delete(id);
+    } else if (c.stuck > 12 && (!claim || claim.until <= this._now || claim.c.res || claim.c.lane < 0)) this.claims.set(id, { c, pts, until: this._now + 12 });
+    return ok;
+  }
+
+  // Far away or behind the camera: a car may vanish there
+  _unseen(px, pz, fp) {
+    const d2 = (px - fp.x) ** 2 + (pz - fp.z) ** 2;
+    if (d2 > 14400) return true;
+    if (!this.camera || d2 < 1600) return false;
+    const e = this.camera.matrixWorld.elements;
+    return -(px - e[12]) * e[8] - (pz - e[14]) * e[10] < -8;
   }
 
   _leader(me, px, pz, fx, fz, halfW, aheadMax) {
@@ -635,6 +860,8 @@ export class StreetLife {
       if (ah > 0 && ah < aheadMax && Math.abs(rx * sx + rz * sz) < latW) {
         const g = ah - 0.5 * (me.len + o.len);
         if (this._goesFirst(me, o)) continue;
+        // on a turn the way bends off: a car waiting at the other stop line is not in it
+        if (me.res && !me.res.pts.some((p, i) => i >= me.res.i && (p[0] - o.node.position.x) ** 2 + (p[1] - o.node.position.z) ** 2 < (o.len * 0.5 * Math.abs(p[2] * Math.sin(o.yaw) + p[3] * Math.cos(o.yaw)) + 2.1) ** 2)) continue;
         // On a bend the oncoming lane lies straight ahead: both cars would yield to each other for ever
         if (ah > 12 && !me.bez && !o.bez && Math.sin(o.yaw) * fx + Math.cos(o.yaw) * fz < -0.5) continue;
         // Crossing/opposing vehicle right in front of our bumper: yield to 0!
@@ -744,6 +971,7 @@ export class StreetLife {
     const fp = this.focusRef?.getFocusPosition?.() || { x: 1e6, z: 1e6 };
     const pc = this.playerCarRef?.position || { x: 1e6, z: 1e6 };
     let wCount = 0;
+    this._now += dt;
 
     for (const c of this.cars) {
       if (c.lane < 0) {
@@ -759,16 +987,27 @@ export class StreetLife {
 
       let [gap, lv] = this._leader(c, px, pz, fx, fz, 1.8, 75);
       if (this.signals) {
-        const sd = this.signals.stopDistance(px + fx * 2.3, pz + fz * 2.3, fx, fz);
+        const nose = c.len * 0.5, sd = this.signals.stopDistance(px + fx * nose, pz + fz * nose, fx, fz);
         if (sd < Infinity && sd - 0.5 < gap) { gap = Math.max(0.05, sd - 0.5); lv = 0; }
+        if (c.res) {
+          const r = c.res;
+          while (r.i < r.pts.length - 1 && (r.pts[r.i + 1][0] - px) ** 2 + (r.pts[r.i + 1][1] - pz) ** 2 < (r.pts[r.i][0] - px) ** 2 + (r.pts[r.i][1] - pz) ** 2) r.i++;
+          if (r.i >= r.pts.length - 1 || ((px - r.x) * fx + (pz - r.z) * fz > 0 && Math.hypot(px - r.x, pz - r.z) > r.r + nose - 2)) c.res = null;
+        } else if (!c.bez && sd === Infinity) {
+          const nx = px + fx * nose, nz = pz + fz * nose, m = Math.max(7, c.v * 1.8);
+          const b = this.signals.boxAhead(nx, nz, fx, fz, m) || this._boxAhead(nx, nz, fx, fz, m);
+          if (b && b.ahead - 0.5 < gap && !this._enter(c, b, dt)) { gap = Math.max(0.05, b.ahead - 0.5); lv = 0; }
+        }
       }
-      if (!c.bez) {   // keep the junction clear: wait at the line while the way out is full
+      if (!c.bez && !c.res) {   // keep the junction clear: wait at the line while the way out is full
         const left = this.laneLen[c.lane][this.laneLen[c.lane].length - 1] - c.s;
         if (left < 14 && left > 0.5) {
           if (c.nextOf !== c.lane) { c.nextOf = c.lane; c.next = this._pickNext(c.lane); }
           if (c.next >= 0 && left < gap && c.stuck < 20) {
-            const [ex, ez] = this._lanePoint(c.next, 3);
+            const js = this.joinS.get(`${c.lane}>${c.next}`) || 0, [ex, ez] = this._lanePoint(c.next, js + 3);
             for (const o of this.cars) if (o !== c && o.v < 1 && o.lane === c.next && !o.bez && (o.node.position.x - ex) ** 2 + (o.node.position.z - ez) ** 2 < 36) { gap = Math.max(0.05, left); lv = 0; break; }
+            // into the middle of a street: give way to whoever drives along it
+            if (js > 0 && left < 8) for (const o of this.cars) if (o !== c && !o.bez && o.lane >= 0 && o.v > 1 && (o.lane === c.next || this.lanes[c.next].nbr?.includes(o.lane)) && o.s < js + 4 && js - o.s < 8 + o.v * 2.5) { gap = Math.max(0.05, Math.min(gap, left - 1)); lv = 0; break; }
           }
         }
       }
@@ -782,8 +1021,20 @@ export class StreetLife {
       }
 
       let a = this._idm(c, c.v, gap, c.v - lv, v0);
+      let side = 0;   // a pocket at the stop: the bus leaves its lane to the right
       if (c.bus) {
         for (let bi = 0; bi < this.busStops.length; bi++) {
+          const [bx, bz, yaw] = this.busStops[bi];
+          if (yaw !== null) {
+            const rx = bx - px, rz = bz - pz;
+            if (Math.abs(rx) > 45 || Math.abs(rz) > 45) continue;
+            const ah = rx * fx + rz * fz, right = -rx * fz + rz * fx - c.lat;   // from the middle of its lane
+            if (right < 4 || right > 9.5 || ah < -8 || ah > 32 || c.bez || (bi === c.stoppedAt && !(c.wait > 0))) continue;
+            side = -3.4;
+            v0 = Math.min(v0, 3 + Math.max(0, ah) * 0.22);
+            if (bi !== c.stoppedAt && ah < 2.5) { c.stoppedAt = bi; c.wait = this.rng.range(5, 9); }
+            continue;
+          }
           if (bi !== c.stoppedAt && Math.hypot(px - this.busStops[bi][0], pz - this.busStops[bi][1]) < 9.0) {
             c.stoppedAt = bi;
             c.wait = this.rng.range(5, 9);
@@ -794,7 +1045,7 @@ export class StreetLife {
       a = clamp(a, -9.0, c.acc);
       c.v = Math.max(0, c.v + a * dt);
       c.stuck = c.v > 1 ? Math.max(0, (c.stuck || 0) - dt * 3) : (c.stuck || 0) + dt;   // fades: the turn lasts until the junction is behind
-      if (c.stuck > 75 && (px - fp.x) ** 2 + (pz - fp.z) ** 2 > 14400) { c.lane = -1; c.stuck = 0; continue; }   // a jam out of sight dissolves
+      if (c.stuck > 45 && this._unseen(px, pz, fp)) { c.lane = -1; c.stuck = 0; continue; }   // a jam out of sight dissolves
 
       const nightOn = (this.shared?.uNight?.value || 0) > 0.22;
       const bk = a < -1.0 || c.v < 0.3;
@@ -807,6 +1058,7 @@ export class StreetLife {
       // Distance culling & shadow LOD for AI cars
       const cd2 = (px - fp.x) ** 2 + (pz - fp.z) ** 2;
       c.node.visible = cd2 < 210 * 210;
+      c.beam.visible = nightOn && cd2 < 130 * 130;
       // cars beyond 85 m are a few pixels tall: one instanced silhouette for all instead of a 5-20k model each
       const far = !c.bus && cd2 > (c.far ? 80 * 80 : 88 * 88);
       if (far !== c.far) { c.far = far; c.vis.visible = !far; }
@@ -814,18 +1066,18 @@ export class StreetLife {
       if (c._cast !== castC) {
         c._cast = castC;
         c.node.traverse((o) => {
-          if (o.isMesh && o !== c.headMesh && o !== c.tailMesh) o.castShadow = castC;
+          if (o.isMesh && o !== c.headMesh && o !== c.tailMesh && o !== c.beam) o.castShadow = castC;
         });
       }
 
       c.lcCd -= dt;
-      if (c.lcCd <= 0 && !c.bez && c.v > 2.0 && Math.abs(c.lat) < 0.1) {
+      if (c.lcCd <= 0 && !c.bez && !c.res && c.v > 2.0 && Math.abs(c.lat) < 0.1) {
         c.lcCd = 1.2;
         if (!c.bus) this._tryLaneChange(c, px, pz, fx, fz, a, c.v, v0);
       }
       const latStep = dt * clamp(c.v * 0.12, 0.4, 1.6);
-      if (Math.abs(c.lat) <= latStep) c.lat = 0;
-      else c.lat -= Math.sign(c.lat) * latStep;
+      if (Math.abs(c.lat - side) <= latStep) c.lat = side;
+      else if (!side || c.v > 0.5) c.lat -= Math.sign(c.lat - side) * latStep;
 
       if (c.bez) {
         const [p0, p1, p2, p3, bLen] = c.bez;
@@ -839,7 +1091,7 @@ export class StreetLife {
         };
         if (nextBt >= 1.0) {
           c.bez = null;
-          c.s = 0;
+          c.s = c.joinAt || 0;
           this._place(c);
         } else {
           const q = ev(nextBt);
@@ -889,6 +1141,7 @@ export class StreetLife {
       // Hard anti-overlap guard: NEVER allow two AI cars to merge nose-to-nose or side-by-side!
       let blocked = false;
       const npt = this._lanePoint(c.lane, Math.min(nextS, this.laneLen[c.lane][this.laneLen[c.lane].length - 1]));
+      npt[0] += npt[3] * c.lat; npt[1] -= npt[2] * c.lat;   // half-way through a lane change the car is not on its lane yet
       for (const o of this.cars) if (this._hits(c, o, npt[0], npt[1], fx, fz)) { blocked = true; break; }
       if (blocked) {
         c.v = 0;
@@ -902,15 +1155,13 @@ export class StreetLife {
         const nl = c.nextOf === c.lane ? c.next : this._pickNext(c.lane);
         c.nextOf = -1;
         if (nl < 0) { c.lane = -1; continue; }
-        const [pax, paz, dax, daz] = this._lanePoint(c.lane, total);
-        const [pbx, pbz, dbx, dbz] = this._lanePoint(nl, 0);
-        const g = Math.hypot(pbx - pax, pbz - paz);
+        const turn = this._turn(c.lane, nl);
+        c.joinAt = turn.at;
         c.lane = nl;
-        c.s = 0;
+        c.s = c.joinAt;
         c.lat = 0;
-        if (g > 1.5) {
-          const k = g * 0.4;
-          c.bez = [[pax, paz], [pax + dax * k, paz + daz * k], [pbx - dbx * k, pbz - dbz * k], [pbx, pbz], g * 1.1];
+        if (turn.g > 1.5) {
+          c.bez = turn.bez;
           c.bt = 0;
           continue;
         }
@@ -1044,8 +1295,9 @@ export class StreetLife {
           const relVn = -((vx - cvx) * unx + (vz - cvz) * unz);
           if (relVn > impact) impact = relVn;
           nx = unx; nz = unz; hit = true;
-          c.wait = Math.max(c.wait, 1.5);
-          c.v *= 0.2;
+          // one pause per touch: renewed every frame it kept the car, and the scooter wedged behind it, standing for ever
+          if (!(c.touchT > this._now)) { c.wait = Math.max(c.wait, 1.5); c.v *= 0.2; }
+          c.touchT = this._now + 6;
         }
       }
     }

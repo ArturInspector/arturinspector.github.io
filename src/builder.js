@@ -1,3 +1,7 @@
+import { buildArcade } from './arcade.js';
+import { AGROPROM_ID, buildAgroprom } from './agroprom.js';
+import { buildSquare, isSquareLamp, lanternLamp } from './square.js';
+import { NightLamps } from './nightLamps.js';
 import * as THREE from 'three';
 import { uptownOwner } from './uptownOwner.js';
 import { FX_CFG } from './config.js';
@@ -9,7 +13,7 @@ import {
 } from './config.js';
 import { MeshBuf } from './meshBuf.js';
 import {
-  createGroundMaterial, createAsphaltMaterial, createFacadeMaterial, createRoofMaterial,
+  createGroundMaterial, createAsphaltMaterial, matte, createFacadeMaterial, createRoofMaterial,
   createCurbMaterial, createMarkingMaterial, createArykMaterial, createWaterMaterial,
   createFoliageMaterial, createLeafDepthMaterial, createBarkMaterial, createBalconyMaterial, createMountainMaterial,
   createLedScreenMaterial, createRoadIronMaterial, createKyrgyzFlagMaterial,
@@ -207,6 +211,11 @@ export class CityBuilder {
     // ?city=0: without the photo-modelled city buildings (landmark.json "group": "city") and typical houses
     const noCity = new URLSearchParams(window.location.search).get('city') === '0';
     for (const lm of lmList) if (!(noCity && lm.group === 'city')) lmById.set(Number(lm.osm_id), lm);
+    // «Агропром» closes the square from the south; the older model of it stood on the ministry of culture (Pushkina 78)
+    if (new URLSearchParams(window.location.search).get('agroprom') !== '0') {
+      for (const [id, lm] of [...lmById]) if (lm.name === 'agroprom_ala_too') lmById.delete(id);
+      lmById.set(AGROPROM_ID, { name: 'agroprom' });
+    }
 
     this.replacedCtx = lmById;
     const plainBuildings = [];
@@ -269,6 +278,7 @@ export class CityBuilder {
 
     onProgress(0.84, 'Ставим припаркованные машины и горы Ала-Тоо…');
     this._buildParkedCars();
+    buildSquare(this);
     await this._buildMountains();
 
     // Create clustered dynamic PointLight pool (10 warm/cool street lights following player at night)
@@ -397,7 +407,7 @@ export class CityBuilder {
     for (const mk of d.marks || []) {
       const q = mk.q;
       const y = 0.025;
-      const target = mk.k === 'zebra_y' || mk.k === 'solid_y' ? paintY : paint;
+      const target = mk.k === 'zebra_y' ? paintY : paint;
       target.quad(
         [q[0], y, q[1]], [q[2], y, q[3]], [q[4], y, q[5]], [q[6], y, q[7]],
         [0, 1, 0], [1, 0, 0],
@@ -1121,14 +1131,15 @@ if (uSnow > 0.01) {
 
     // Lamps (cobra pole + Ala-Too ornate double-globe lamps)
     const lampXf = [];
-    const ornXf = [];
+    const ornXf = [], lanXf = [];
     for (const l of this.data.lamps || []) {
       const [x, z, yaw, typ] = l;
       q.setFromAxisAngle(up, yaw);
       this.physics.addCircle(x, z, 0.18, 8.0);
       if (typ === 2) {
-        ornXf.push(new THREE.Matrix4().compose(new THREE.Vector3(x, SIDEWALK_Y, z), q, one));
-        this.lampSpots.push({ x, y: SIDEWALK_Y + 4.6, z, color: 0xffcc85, intensity: 14 });
+        const lan = isSquareLamp(x, z);
+        (lan ? lanXf : ornXf).push(new THREE.Matrix4().compose(new THREE.Vector3(x, SIDEWALK_Y, z), q, one));
+        this.lampSpots.push({ x, y: SIDEWALK_Y + (lan ? 5.7 : 4.6), z, color: 0xffcc85, intensity: 14 });
       } else {
         lampXf.push(new THREE.Matrix4().compose(new THREE.Vector3(x, SIDEWALK_Y, z), q, one));
         this.lampSpots.push({
@@ -1215,11 +1226,16 @@ if (uSnow > 0.01) {
         color: 0xebe8e0, roughness: 0.25, emissive: 0xffd18c, emissiveIntensity: 0.0,
       });
       this._spawnInstanced(holder, 'SquareLampGlobes', mergeGeos(gParts), this.squareGlobeMat, ornXf, false);
+      if (lanXf.length) {
+        const [iron, glass] = lanternLamp();
+        this._spawnInstanced(holder, 'SquareLanterns', mergeGeos(iron), new THREE.MeshStandardMaterial({ color: 0x0d0d0e, roughness: 0.42, metalness: 0.6 }), lanXf, true);
+        this._spawnInstanced(holder, 'SquareLanternGlass', mergeGeos(glass), this.squareGlobeMat, lanXf, false);
+      }
     }
 
     // Authentic Bishkek weathered Soviet corrugated bus shelters (replaces flat procedural boxes!)
     const bsXf = (this.data.bus_stops || []).map((bs) => {
-      q.setFromAxisAngle(up, (bs.yaw || 0) + Math.PI);
+      q.setFromAxisAngle(up, bs.yaw || 0);   // the open side to the road
       return new THREE.Matrix4().compose(new THREE.Vector3(bs.x, SIDEWALK_Y, bs.z), q, new THREE.Vector3(1.26, 1.18, 1.22));
     });
     if (bsXf.length) {
@@ -1420,10 +1436,10 @@ if (uSnow > 0.01) {
 
   // A parked car that leaves no way past on either side (yard drives between a wall and a fence)
   _plugsPassage(x, z, yaw, car) {
-    const fx = Math.sin(yaw), fz = Math.cos(yaw), off = (car.width || 1.85) / 2 + 0.95, half = (car.length || 4.5) / 2;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), off = (car.width || 1.85) / 2 + 1.5, half = (car.length || 4.5) / 2;
     return [-1, 1].every((side) => [-half, 0, half].some((t) => {
       const px = x + fz * side * off + fx * t, pz = z - fx * side * off + fz * t;
-      const c = this.physics.resolveCircle(px, pz, 0.85);
+      const c = this.physics.resolveCircle(px, pz, 1.4);
       return Math.hypot(c.x - px, c.z - pz) > 0.1;
     }));
   }
@@ -1473,6 +1489,8 @@ if (uSnow > 0.01) {
       const car = pool[this.rng.int(0, pool.length - 1)];
       const yaw = p[2] + (this.rng.next() < 0.15 ? Math.PI : 0);
       const paint = randomPaint(this.rng);
+      // the player's bike starts at its yard spot (163, 38): room to get on and roll out
+      if (Math.abs(p[0] - 163.2) < 2.6 && Math.abs(p[1] - 38.5) < 3) continue;
       if (this._plugsPassage(p[0], p[1], yaw, car)) { this.stats.parkedOnLane = (this.stats.parkedOnLane || 0) + 1; continue; }
       const cx = Math.floor(p[0] / CELL), cz = Math.floor(p[1] / CELL);
       const ck = `${cx},${cz}`;
@@ -1598,6 +1616,16 @@ if (uSnow > 0.01) {
       const id = Number(b.id);
       if (!lmById.has(id)) continue;
       const lm = lmById.get(id);
+      if (/^chuy_arcade_/.test(lm.name) && new URLSearchParams(window.location.search).get('arcade') !== '0') {   // built from code (src/arcade.js)
+        holder.add(buildArcade(b.outer, lm.name.endsWith('west'), this.shared, this.physics));
+        this.stats.landmarks++; this.stats.landmarksList.push(lm.name);
+        continue;
+      }
+      if (lm.name === 'agroprom') {
+        holder.add(buildAgroprom(this.shared, this.physics));
+        this.stats.landmarks++; this.stats.landmarksList.push(lm.name);
+        continue;
+      }
       if (lm.name === 'tsum_aichurek') this._hasTsumHero = true;
       const put = async () => {
       try {
@@ -2218,10 +2246,28 @@ if (uSnow > 0.01) {
     if (this.signMat) this.signMat.emissiveIntensity = f * 1.6;
     if (this.squareGlobeMat) this.squareGlobeMat.emissiveIntensity = f * 4.0;
     for (const pl of this.lampPool) pl.visible = f > 0.5;
+    (this.nightLamps ??= new NightLamps(this.scene)).update(this.lampSpots, f);
   }
 
   setWetness(w) {
     this.shared.uWetness.value = w;
+    this.matteGround();
+  }
+
+  // Puddles need the full material; dry or snowy ground does not
+  matteGround() {
+    const dry = this.shared.uWetness.value < 0.2 || this.shared.uSnow.value > 0.5;
+    if (!this.groundMeshes) {
+      this.groundMeshes = [];
+      this.scene.traverse((o) => { if (o.isMesh && /^chuy-(ground|asphalt)/.test(o.material.customProgramCacheKey?.() || '')) this.groundMeshes.push([o, o.material]); });
+    }
+    if (dry === this._dry) return;
+    this._dry = dry;
+    const twins = this.matteTwins ??= new Map();
+    for (const [o, full] of this.groundMeshes) {
+      if (!twins.has(full)) twins.set(full, matte(full, /asphalt/.test(full.customProgramCacheKey()) ? 0.34 : 0.10));
+      o.material = dry ? twins.get(full) : full;
+    }
   }
 
   // Position the 10 nearest street-lamp PointLights around the player at night + distance-gate tree shadows & parked cars
@@ -2234,6 +2280,7 @@ if (uSnow > 0.01) {
 
   updateNightLights(focusPos) {
     if (this.shared.uNight.value < 0.45) return;
+    this.nightLamps?.update(this.lampSpots, 1);   // districts load on approach and bring their lamps
     const near = [];
     for (const s of this.lampSpots) {
       const dx = s.x - focusPos.x;

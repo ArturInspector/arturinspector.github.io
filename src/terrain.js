@@ -78,14 +78,15 @@ export function setCamera(p) { ref = height(p.x, p.z); }
 // how much higher (x, z) is drawn than its flat position, seen from the camera
 export function liftAt(x, z) { return height(x, z) - ref; }
 
-// Long triangles cannot follow a hill: split an edge in the middle where the straight line would miss the relief by more
-// than 1.2 cm (the paint lies 2.5 cm above the road). Streets along the contour stay whole. The rule looks at the edge
-// alone, so neighbours that share it split it at the same point and no cracks open.
+// Long triangles cannot follow a hill: an edge is split in the middle when it is longer than SPAN measured up the slope,
+// so the straight line misses the relief by less than the 2.5 cm the paint lies above the road. Streets along the contour
+// stay whole. The rule looks at the edge alone, so neighbours that share it split it at the same point and no cracks open.
+// It must stay a plain length: no cut inside a triangle is then longer than its longest side, and the splitting ends.
+// (Asking the relief itself did not: a long side could pass by chance while the cuts inside failed for ever.)
+const SPAN = 48;
 function bends(ax, az, bx, bz) {
-  if (Math.max(az, bz) <= Z0) return false;
-  const a = height(ax, az), d = height(bx, bz) - a;
-  for (const t of [0.25, 0.5, 0.75]) if (Math.abs(height(ax + (bx - ax) * t, az + (bz - az) * t) - a - d * t) > 0.012) return true;
-  return false;
+  const dz = Math.abs(bz - az), d = Math.abs(bz - az + 0.35 * (bx - ax));
+  return Math.max(az, bz) > Z0 && Math.max(dz, d) > SPAN;
 }
 export function subdivide(v, idx) {
   const V = Array.from(v), out = [], mid = new Map();

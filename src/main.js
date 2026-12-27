@@ -24,6 +24,9 @@ import { SmallCull } from './smallCull.js';
 import { FX_CFG } from './config.js';
 import { patchHeightFog, installHdri, installFx } from './fx.js';
 import { EdgeDressing } from './edges.js';
+import { installWet } from './wet.js';
+import { Pause } from './pause.js';
+import { squareData } from './square.js';
 import { installGrade, ResolutionGovernor } from './post.js';
 import { installTouch, MOBILE } from './touch.js';
 import { Settings } from './settings.js';
@@ -103,6 +106,7 @@ async function boot() {
     look.loadSkies().then(() => installHdri(look)).catch((e) => console.warn('Sky load fallback', e)),
   ]);
 
+  squareData(data);
   const streetPts = data.street_pts || [];
   const nearestStreet = (x, z) => {
     let best = '', bd = 2600;
@@ -130,6 +134,7 @@ async function boot() {
   }
   await fxReady;
   installGrade(look);   // after fx: it replaces the output / LUT / CAS / grain chain
+  if (!LITE) installWet(look);   // reflections on wet roads (src/wet.js)
   const governor = new ResolutionGovernor(look);
   if (params.get('layouts') !== '0') await new SegmentLayouts(scene, physics, builder).setup(data); // T-034 street layouts (?layouts=0 = before)
   if (params.get('edges') !== '0') await new EdgeDressing(scene, physics).setup(); // S5 edge props from ready assets (?edges=0 = before)
@@ -152,6 +157,7 @@ async function boot() {
   player.attachBike(bike);
 
   const life = new StreetLife(scene, shared, carLib, signals);
+  life.camera = camera;
   // pedestrians live in peds.js (T-036); life.js keeps the traffic and hands over only the sidewalk graph
   // ?oldpeds=1 keeps the 70 peds of life.js for A/B measurements
   const OLD_PEDS = params.get('oldpeds') === '1';
@@ -201,6 +207,42 @@ async function boot() {
     renderer.setRenderTarget(rt);
     return ready;
   };
+  // The first frame used to send every picture and mesh to the video card at once: the game froze for 3 s right after the
+  // start. Do it behind the loading screen: pictures one by one, so the bar keeps moving, then a look around from the start.
+  const warmUp = async () => {
+    const seen = new Set(), pause = () => new Promise((r) => { setTimeout(r, 0); });
+    const add = (t) => { if (t?.isTexture && !t.isRenderTargetTexture && t.version > 0 && t.image) seen.add(t); };
+    // phones have little video memory: there only what the first look around needs
+    if (!LITE) scene.traverse((o) => {
+      for (const m of [o.material, o.customDepthMaterial].flat()) {
+        if (!m) continue;
+        for (const v of Object.values(m)) add(v);
+        // the renderer knows the uniforms of the built shader, also those added in onBeforeCompile
+        for (const u of Object.values(renderer.properties.get(m).uniforms || m.uniforms || {})) for (const v of [u?.value].flat()) add(v);
+      }
+    });
+    progress(0.97, 'Загружаем текстуры…');
+    let i = 0, t0 = performance.now();
+    for (const t of seen) {
+      renderer.initTexture(t);
+      i++;
+      if (performance.now() - t0 > 30) { progress(0.97 + 0.02 * (i / seen.size)); await pause(); t0 = performance.now(); }
+    }
+    const turn = player.camYaw;
+    for (let k = 0; k < 4; k++) {
+      player.camYaw = turn + k * Math.PI / 2;
+      player._updateCamera(1);
+      camera.updateMatrixWorld();
+      const focus = player.getFocusPosition();
+      look.update(0.001, focus);
+      builder.updateLod(camera.position);
+      builder.updateNightLights(focus);
+      for (let n = 0; n < 2; n++) look.render();   // two: the shadow map is drawn in every second frame
+      await pause();
+    }
+    player.camYaw = turn;
+    player._updateCamera(1);
+  };
   // The first evening adds 12 lights, so every material needs a new shader: build them in the background, then switch
   const applyEvening = async (on) => {
     eveningWanted = on;
@@ -232,6 +274,7 @@ async function boot() {
   const applySnow = (s) => {
     snow = s;
     shared.uSnow.value = s;
+    builder.matteGround();
     look.setSnow(s);
     uptown?.seasonChanged(camera.position);
     car.snow = s;
@@ -401,6 +444,41 @@ async function boot() {
   let lastMouseX = 0, lastMouseY = 0;
   let radioRetried = false;
 
+  // what is playing: a line above the speed for a few seconds
+  const nowEl = document.getElementById('radio-now');
+  let nowT = 0;
+  const radioNow = () => {
+    if (!radio.track || !radio.enabled || !welcomeEl.classList.contains('hidden')) return;
+    nowEl.firstChild.textContent = tr(radio.currentTitle()); nowEl.lastChild.textContent = tr(radio.station.name);
+    nowEl.classList.add('on');
+    clearTimeout(nowT); nowT = setTimeout(() => nowEl.classList.remove('on'), 4500);
+  };
+  radio.onChange = (what) => { if (what === 'track') radioNow(); if (pause.open) pause.sync(); };
+
+  const pause = new Pause({
+    radio,
+    items: [
+      { id: 'go', label: 'Продолжить', run: () => pause.toggle(false) },
+      { id: 'phone', label: 'Телефон', shown: () => !hud.phoneTaken, run: () => { phoneNext = true; pause.toggle(false); hud.togglePhone(); } },
+      { id: 'settings', label: 'Настройки', run: () => settings.toggle(true) },
+      { id: 'help', label: 'Подсказки по клавишам', shown: () => !MOBILE, run: () => hud.toggleHelp(true) },
+      { id: 'road', label: 'Застрял, на дорогу', shown: () => player.driving || player.biking, run: () => { recover(); pause.toggle(false); } },
+      { id: 'quit', label: 'На главный экран', sure: () => (story.freeDrive ? '' : 'Точно? Текущий заказ пропадёт'), run: () => window.location.reload() },
+    ],
+    canOpen: () => welcomeEl.classList.contains('hidden') && !settings.open && !hud.phoneOpen && !hud.helpOpen,
+    status: () => { const p = player.getFocusPosition(); return `${tr(nearestStreet(p.x, p.z) || 'центр Бишкека')} · ${tr(eveningWanted ? 'вечер' : 'день')}`; },
+    onOpen: () => { keys.clear(); dragging = false; if (document.pointerLockElement) document.exitPointerLock(); audio.ctx?.suspend(); },
+    onClose: () => {
+      audio.ctx?.resume();
+      if (phoneNext) { phoneNext = false; return; }
+      clearTimeout(lockRetry);
+      if (!AUTO_START) { safePointerLock(); lockRetry = setTimeout(() => { if (!hud.phoneOpen && !settings.open && !hud.helpOpen) safePointerLock(); }, 1300); }
+    },
+    helpOpen: () => hud.helpOpen, closeHelp: () => hud.toggleHelp(false),
+    saveVolume: () => { settings.save('radio'); settings.sync(); },
+  });
+  let phoneNext = false;
+
   const maybeStartRadio = () => {
     if (!radioRetried && !AUTO_START && radio.enabled && !radio.playing && welcomeEl.classList.contains('hidden')) {
       radioRetried = true;
@@ -416,6 +494,7 @@ async function boot() {
     keys.add(e.code);
     if (!fresh || !welcomeEl.classList.contains('hidden')) return;
     maybeStartRadio();
+    if (pause.open) keys.clear();
 
     if (e.code === 'KeyF') {
       if (player.driving) player.exitCar();
@@ -450,14 +529,13 @@ async function boot() {
     } else if (e.code === 'KeyV') {
       settings.toggle();
     } else if (e.code === 'KeyB') {
-      const on = radio.toggle();
-      hud.showToast(on ? `Радио: ${radio.currentTitle()}` : 'Радио на паузе', 2.0);
+      if (!radio.toggle()) hud.showToast(radio.track ? 'Радио выключено' : 'Радио пусто', 2.0); else radioNow();
+    } else if (e.code === 'KeyX') {
+      radio.nextStation();
     } else if (e.code === 'BracketLeft') {
       radio.prev();
-      hud.showToast(`♪ ${radio.currentTitle()}`, 2.0);
     } else if (e.code === 'BracketRight') {
       radio.next();
-      hud.showToast(`♪ ${radio.currentTitle()}`, 2.0);
     } else if (e.code === 'Minus') {
       hud.showToast(`Радио громкость: ${radio.adjustVolume(-0.1)}%`, 1.4); settings.save('radio'); settings.sync();
     } else if (e.code === 'Equal') {
@@ -495,24 +573,33 @@ async function boot() {
     } else if (e.code === 'Escape') {
       if (hud.helpOpen) hud.toggleHelp(false);
       else if (hud.phoneOpen) hud.togglePhone();
+      else pause.toggle(true);
+    } else if (e.code === 'KeyP') {
+      if (!hud.helpOpen && !hud.phoneOpen) pause.toggle(true);
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
-  installTouch({ keys, player, isPlaying: () => welcomeEl.classList.contains('hidden') && !settings.open && !hud.phoneOpen && !hud.helpOpen });
+  installTouch({ keys, player, isPlaying: () => welcomeEl.classList.contains('hidden') && !settings.open && !hud.phoneOpen && !hud.helpOpen && !pause.open });
 
-  let pointerLockBlocked = false;
+  let lockRetry = 0;
   const safePointerLock = () => {
-    if (MOBILE || pointerLockBlocked || document.pointerLockElement || !canvas.requestPointerLock) return;
+    if (MOBILE || pause.open || document.pointerLockElement || !canvas.requestPointerLock) return;
     try {
       const res = canvas.requestPointerLock();
       if (res && typeof res.catch === 'function') {
-        res.catch(() => { pointerLockBlocked = true; });
+        res.catch(() => { /* right after Esc the browser refuses for a second: the retry or the next click takes it */ });
       }
-    } catch {
-      pointerLockBlocked = true;
-    }
+    } catch { /* dragging with the button held turns the camera too */ }
   };
-  document.addEventListener('pointerlockerror', () => { pointerLockBlocked = true; });
+  // Esc with a captured mouse reaches the page only as a lost lock
+  document.addEventListener('pointerlockchange', () => {
+    if (!document.pointerLockElement && !document.hidden) pause.toggle(true);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (AUTO_START) return;
+    if (document.hidden) pause.toggle(true);
+    radio.hold(document.hidden);
+  });
 
   canvas.addEventListener('mousedown', (e) => {
     maybeStartRadio();
@@ -594,7 +681,7 @@ async function boot() {
       pedsHealth: OLD_PEDS ? null : crowd.health(),
       pedNav: crowd.stats.nav,
       carsLib: carLib.map((c) => c.name),
-      radioTracks: radio.tracks.map((t) => t.title),
+      radioTracks: (radio.stations || []).flatMap((s) => (s.tracks || []).map((t) => t.title)),
       bikePos: bike.position.toArray(),
       pos: player.getFocusPosition().toArray(),
       fps: hud.fps,
@@ -653,7 +740,7 @@ async function boot() {
     start: (drv = false) => startGame(drv),
     togglePhone: () => hud.togglePhone(),
     togglePerf: () => hud.togglePerf(),
-    dbg: { free, goTo, SIGHTS, mom, delivery, story, player, bike, car, dialogue, look, life, crowd, builder, guide, physics, hud },
+    dbg: { radio, pause, audio, free, goTo, SIGHTS, mom, delivery, story, player, bike, car, dialogue, look, life, crowd, builder, guide, physics, hud },
   };
 
   if (FX_CFG.wet) {
@@ -666,6 +753,7 @@ async function boot() {
     // without this the shaders were built while driving: stalls of 0.2-0.5 s at the first tree, parked car or wire (?warm=0 = before)
     progress(0.96, 'Готовим шейдеры…');
     await compileAll();
+    if (params.get('warm') !== '1') await warmUp();
   }
   progress(1.0, 'Готово!');
   if (CAM || AUTO_START) loadEl.classList.add('hidden');
@@ -736,13 +824,18 @@ async function boot() {
 
   let last = performance.now();
   let physAccum = 0;
-  let nightTick = 0;
+  let nightTick = 0, pausedMs = 0, pausedDraw = 0;
   function frame(now) {
     requestAnimationFrame(frame);
+    if (pause.open) {   // the city stands still; a few frames a second, so that a new season or evening shows behind the menu
+      pausedMs += now - last; last = now;
+      if (now - pausedDraw > 120) { pausedDraw = now; const p = player.getFocusPosition(); look.update(0.12, p); builder.updateNightLights(p); look.render(); }
+      return;
+    }
     governor.frame(now - last);
     const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000));
     last = now;
-    shared.uTime.value = now * 0.001;
+    shared.uTime.value = (now - pausedMs) * 0.001;
 
     // Fixed-timestep physics accumulator (stable car/bike/character feel across framerates!)
     physAccum += dt;
@@ -756,6 +849,8 @@ async function boot() {
     }
     if (steps === 0) player._updateCamera(dt);
 
+    car.rideLights(player.biking ? bike.tilt : null, !player.biking && !player.driving);
+    bike.tail.visible = player.biking && shared.uNight.value > 0.35;
     signals.update(dt);
     life.update(dt);
     crowd.update(dt);

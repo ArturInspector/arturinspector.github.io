@@ -1,3 +1,4 @@
+import { eliteLook, genLook, mansard, FAR_LOOK } from './eliteLooks.js';
 import * as THREE from 'three';
 import { NOISE_GLSL } from './shaders.js';
 import { SIDEWALK_Y } from './config.js';
@@ -167,11 +168,12 @@ function facades(h) {
 
 // ---------------------------------------------------------------- near modules of one house
 
-function genModules(h) {
-  const panels = new Acc(4), boxes = new Acc(2), glass = new Acc(3), dishes = new Acc(0);
-  const S = h.S, r = rngOf(h.id * 7 + 13), g0 = h.y0;
+// the module helpers of one house
+function kit(h) {
+  const panels = new Acc(4), boxes = new Acc(2), glass = new Acc(3), dishes = new Acc(0), bars = new Acc(2);
+  const r = rngOf(h.id * 7 + 13), g0 = h.y0;
   const fac = facades(h);
-  const dirt = 0.6 + h.seed * 0.6;
+  const dirt = h.look ? 0.25 + h.seed * 0.25 : 0.6 + h.seed * 0.6;
 
   const panel = (fw, x, y, W, Hh, depth, kind, hole, tint, flags = 2) => {
     _m.multiplyMatrices(fw.W, _t.makeTranslation(x, y, 0));
@@ -223,6 +225,21 @@ function genModules(h) {
       else box(fw, inner, fw.len - inner, y0, y1, -inner, proud, kind, tint, rust, pattern);
     }
   };
+
+  // alpha-cut sheet of bars: rot 0 facing out, 1 along z from the wall outwards
+  const grid = (fw, x, y, z, w, hh, tint, pat, rot = 0) => {
+    _m.multiplyMatrices(fw.W, _t.makeTranslation(x, y, z));
+    if (rot) _m.multiply(_r.makeRotationY(-Math.PI / 2));
+    bars.push(_m.multiply(_s.makeScale(w, hh, 1)), [tint[0], tint[1], tint[2], 0.1], [8, pat, r(), g0]);
+  };
+  const pack = () => ({ panels: panels.pack(), boxes: boxes.pack(), glass: glass.pack(), dishes: dishes.pack(), bars: bars.pack() });
+  return { panel, box, tbox, ring, dish, hbox, quad, band, grid, fac, r, glass, pack };
+}
+
+function genModules(h, tier) {
+  const k = kit(h), S = h.S;
+  if (h.look) { genLook(h, k, hashN, tier); return k.pack(); }
+  const { panel, box, tbox, ring, dish, hbox, quad, band, fac, r, glass } = k;
 
   const frameFor = (key) => {
     const q = hashN(h.id, key);
@@ -625,7 +642,7 @@ function genModules(h) {
       box(e, e.len - 4.6, e.len - 0.3, 0.86, 0.94, bz - 0.04, bz + 0.04, 14, lin([0.85, 0.85, 0.85]));
     }
   }
-  return { panels: panels.pack(), boxes: boxes.pack(), glass: glass.pack(), dishes: dishes.pack() };
+  return k.pack();
 }
 
 // ---------------------------------------------------------------- far facade quads (one per facade + roof)
@@ -633,22 +650,23 @@ function genModules(h) {
 function genFar(h, out) {
   const S = h.S;
   const fac = facades(h);
-  const T = { khr: 0, p105: 1, stal: 2, elit: 3 }[h.kind];
+  const T = h.look ? 8 + h.look : { khr: 0, p105: 1, stal: 2, elit: 3 }[h.kind];
+  const q5 = (v) => Math.round(Math.min(1, v) * 31), acc = h.look ? q5(h.tint2[0]) * 1024 + q5(h.tint2[1]) * 32 + q5(h.tint2[2]) : h.wallTop + 0.6;
   const topY = h.kind === 'stal' ? h.wallTop : h.wallTop + S.parapet + 0.05;
   for (const fw of fac) {
     const n = Math.max(1, Math.round(fw.len / S.cell));
     const w = fw.len / n;
     const blank = fw.side >= 2 && (h.kind === 'khr' || h.kind === 'p105');
-    const flags = (fw.side === 0 ? 1 : 0) + (fw.side === 1 || (fw.side === 0 && h.bothBalc) ? 2 : 0) + (blank ? 4 : 0);
+    const flags = (fw.side === 0 ? 1 : 0) + (fw.side === 1 || (fw.side === 0 && h.bothBalc && !h.look) ? 2 : 0) + (blank ? 4 : 0);
     _m.multiplyMatrices(fw.W, _t.makeTranslation(0, -0.6, 0)).multiply(_s.makeScale(fw.len, topY + 0.6, 1));
     const hx0 = w / 2 - S.win[0] / 2;
-    out.push(_m, [w, S.fh, S.P + 0.6, h.levels], [hx0, S.sill, hx0 + S.win[0], S.sill + S.win[1]], [T, h.seed, flags, S.fh0],
-      [h.tint[0], h.tint[1], h.tint[2], h.wallTop + 0.6]);
+    out.push(_m, [w, S.fh, S.P + 0.6, h.levels + (h.look ? 32 * n : 0)], [hx0, S.sill, hx0 + S.win[0], S.sill + S.win[1]], [T, h.seed, flags, S.fh0],
+      [h.tint[0], h.tint[1], h.tint[2], acc]);
   }
-  if (h.kind !== 'stal') {
+  if (h.kind !== 'stal' && h.look !== 1) {
     _m.multiplyMatrices(h.H, _t.makeTranslation(-h.L / 2, h.wallTop + 0.12, h.D / 2));
     _m.multiply(_r.makeRotationX(-Math.PI / 2)).multiply(_s.makeScale(h.L, h.D, 1));
-    out.push(_m, [h.L, h.D, 0, 0], [0, 0, 0, 0], [T, h.seed, 8, 0], [0.05, 0.05, 0.05, 0]);
+    out.push(_m, [h.L, h.D, 0, 0], [0, 0, 0, 0], [h.look ? 4 : T, h.seed, 8, 0], [0.05, 0.05, 0.05, 0]);
   }
 }
 
@@ -669,6 +687,7 @@ function hipRoof(h, pos, nor, uv) {
       uv.push((v.x * -n.z + v.z * n.x) / hl, v.y);
     }
   };
+  if (h.look === 1) { mansard(h, (p, q, t) => tri(P(...p), P(...q), P(...t))); return; }
   tri(c[0], c[1], r1); tri(c[0], r1, r0);          // front
   tri(c[2], c[3], r0); tri(c[2], r0, r1);          // back
   tri(c[1], c[2], r1);                             // right
@@ -791,7 +810,8 @@ function fitUp(b) {
   const m = ps[0].o;
   const lux = nm && RES_NAME.test(nm) && lv >= 8;
   let kind = null;
-  if (lv <= 8 && m.D <= 19 && m.D >= 7 && m.L >= 10) kind = 'khr';
+  if (b.look) kind = 'elit';          // looked up by hand (build_uptown.py)
+  else if (lv <= 8 && m.D <= 19 && m.D >= 7 && m.L >= 10) kind = 'khr';
   else if (lv >= 9 && lv <= 10 && m.D <= 19 && m.D >= 8.5 && m.L >= 12 && !lux) kind = 'p105';
   else if (lv >= 5 && m.D >= 9 && m.D <= 40 && m.L >= 12) kind = 'elit';
   if (!kind) return null;
@@ -2276,8 +2296,10 @@ void sovFarUp(int type, int flags, out vec3 alb, out float rough, out vec3 emis)
   rough = mix(rough, 0.8, fw);
   emis *= 1.0 - fw;
 }
+${FAR_LOOK}
 void sovFar(out vec3 alb, out float rough, out vec3 emis) {
   int type = int(vF2.x + 0.5);
+  if (type >= 9) { sovFarLook(type, int(vF2.z + 0.5), alb, rough, emis); return; }
   if (type >= 4) { sovFarUp(type, int(vF2.z + 0.5), alb, rough, emis); return; }
   int flags = int(vF2.z + 0.5);
   float seed = vF2.y;
@@ -2433,13 +2455,13 @@ function makeRoofMaterial(shared) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uSnow = shared.uSnow;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aUp;\nvarying float vSnowy;\nvarying vec2 vRU;\nvarying vec3 vRW;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnowy = aUp * step(0.2, normal.y);\nvRU = uv;\nvRW = (modelMatrix * vec4(position, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute float aUp;\nvarying float vSnowy;\nvarying float vNew;\nvarying vec2 vRU;\nvarying vec3 vRW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnowy = min(aUp, 1.0) * step(0.2, normal.y);\nvNew = step(1.5, aUp);\nvRU = uv;\nvRW = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform float uSnow;\nvarying float vSnowy;\nvarying vec2 vRU;\nvarying vec3 vRW;`)
+      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform float uSnow;\nvarying float vSnowy;\nvarying float vNew;\nvarying vec2 vRU;\nvarying vec3 vRW;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   float seam = 1.0 - smoothstep(0.0, 0.02, abs(fract(vRU.x / 0.6) - 0.5) * 0.6 - 0.27);
-  float rs = smoothstep(0.6, 0.85, fbm(vRW.xz * 0.5 + vRW.y) );
+  float rs = smoothstep(0.6, 0.85, fbm(vRW.xz * 0.5 + vRW.y)) * (1.0 - vNew);
   diffuseColor.rgb *= (0.85 + 0.25 * vnoise(vRW.xz * 0.3)) * (1.0 - 0.25 * seam);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.14, 0.06), rs * 0.8);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.54, 0.60), uSnow * vSnowy);`)
@@ -2605,7 +2627,7 @@ class SovietHouseSet {
     let m = this.cache.get(k);
     if (!m) {
       const h = this.houses[i];
-      m = h.series ? genUp(h, tier) : genModules(h);
+      m = h.series ? genUp(h, tier) : genModules(h, tier);
       if (tier && !h.series) { m.lite = m.panels; m.panels = null; }
       this.cache.set(k, m);
       if (this.cache.size > 90) {
@@ -2640,7 +2662,7 @@ function addHipRoofs(houses, holder, shared) {
   for (const h of houses) {
     const n0 = pos.length;
     hipRoof(h, pos, nor, uv);
-    for (let i = n0; i < pos.length; i += 3) { col.push(h.roofTint[0], h.roofTint[1], h.roofTint[2]); snow.push(h.up ? 1 : 0); }
+    for (let i = n0; i < pos.length; i += 3) { col.push(h.roofTint[0], h.roofTint[1], h.roofTint[2]); snow.push(h.look ? 2 : h.up ? 1 : 0); }
   }
   if (pos.length) {
     const g = new THREE.BufferGeometry();
@@ -2668,9 +2690,10 @@ export async function buildSovietHouses(builder, lists, holder) {
       if (skip && skip(b)) continue;
       const ups = b.up ? fitUp(b) : null;
       if (ups) {
-        const rec = { id: Number(b.id) || 1, name: b.name, levels: b.levels, shops: Boolean(b.shops), outer: b.outer, ctr: b.outer.reduce((a, p) => [a[0] + p[0] / b.outer.length, a[1] + p[1] / b.outer.length], [0, 0]) };
+        const rec = { id: Number(b.id) || 1, name: b.name, levels: b.levels, look: b.look, tints: b.tints, shops: Boolean(b.shops), outer: b.outer, ctr: b.outer.reduce((a, p) => [a[0] + p[0] / b.outer.length, a[1] + p[1] / b.outer.length], [0, 0]) };
         ups.forEach((f, k) => {
           const h = linkUp(describe({ ...b, id: rec.id + k * 1e-3 }, f, Number(b.base || 0) + SIDEWALK_Y), rec, ups, k);
+          eliteLook(h, hashN);
           houses.push(h);
           upCounts.wings++;
         });
@@ -2682,6 +2705,7 @@ export async function buildSovietHouses(builder, lists, holder) {
       const fit = b.up ? null : fitHouse(b);
       if (!fit) continue;
       const h = describe(b, fit, Number(b.base || 0) + SIDEWALK_Y);
+      eliteLook(h, hashN);
       houses.push(h);
       counts[h.kind]++;
       used.add(Number(b.id));
@@ -2720,7 +2744,7 @@ export async function buildSovietHouses(builder, lists, holder) {
     glass: makeGlassMaterial(shared),
     far: makeFarMaterial(shared),
   };
-  addHipRoofs(houses.filter((h) => h.kind === 'stal'), holder, shared);
+  addHipRoofs(houses.filter((h) => h.kind === 'stal' || h.look === 1), holder, shared);
   const set = new SovietHouseSet(holder, houses, mats, builder);
   builder.lodSets.push(set);
   if (!set.planned) {

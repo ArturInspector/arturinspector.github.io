@@ -7,7 +7,8 @@ import { FX_CFG } from './config.js';
 const FRAG = /* glsl */ `
   uniform sampler2D tDiffuse;
   uniform sampler3D lut;
-  uniform float lutSize, uSharp, uTime, uGrain;
+  uniform float lutSize, uSharp, uTime, uGrain, uAA, uWet;
+  uniform sampler2D tWet;
   uniform vec2 texel;
   #include <tonemapping_pars_fragment>
   varying vec2 vUv;
@@ -15,16 +16,32 @@ const FRAG = /* glsl */ `
   vec3 disp(vec2 uv) {
     vec3 t = texture2D(tDiffuse, uv).rgb;
     if (!all(lessThan(abs(t), vec3(65000.0)))) t = vec3(0.0);   // NaN / Inf pixel
+    if (uWet > 0.5) { vec4 r = texture2D(tWet, uv); t = t * (1.0 - r.a) + r.rgb; }   // src/wet.js
     return sRGBTransferOETF(vec4(ACESFilmicToneMapping(t), 1.0)).rgb;
   }
+  float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+  // FXAA on the tone-mapped picture: MSAA resolves the HDR buffer, so bright edges stay jagged, and upscaling widens the steps
+  vec3 smoothEdge(vec2 uv, vec3 m) {
+    vec2 h = texel * 0.5;
+    float nw = lum(disp(uv - h)), ne = lum(disp(uv + vec2(h.x, -h.y))), sw = lum(disp(uv + vec2(-h.x, h.y))), se = lum(disp(uv + h)), l = lum(m);
+    float lo = min(l, min(min(nw, ne), min(sw, se))), hi = max(l, max(max(nw, ne), max(sw, se)));
+    if (hi - lo < max(0.03, hi * 0.08)) return m;
+    vec2 d = vec2((sw + se) - (nw + ne), (nw + sw) - (ne + se));
+    d = clamp(d / (min(abs(d.x), abs(d.y)) + max((nw + ne + sw + se) * 0.03, 0.008)), -8.0, 8.0) * texel;
+    vec3 a = 0.5 * (disp(uv - d / 6.0) + disp(uv + d / 6.0));
+    vec3 b = 0.5 * a + 0.25 * (disp(uv - d * 0.5) + disp(uv + d * 0.5));
+    float lb = lum(b);
+    return lb < lo || lb > hi ? a : b;
+  }
   void main() {
-    vec3 c = disp(vUv);
+    vec3 c = disp(vUv), raw = c;
+    if (uAA > 0.5) c = smoothEdge(vUv, c);
     vec3 n = disp(vUv + vec2(0.0, texel.y)), s = disp(vUv - vec2(0.0, texel.y));
     vec3 e = disp(vUv + vec2(texel.x, 0.0)), w = disp(vUv - vec2(texel.x, 0.0));
     vec3 mn = min(c, min(min(n, s), min(e, w))), mx = max(c, max(max(n, s), max(e, w)));
     vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0);
     vec3 k = -sqrt(amp) * mix(0.06, 0.20, uSharp);
-    c = clamp((c + (n + s + e + w) * k) / max(1.0 + 4.0 * k, vec3(0.25)), mn, mx);
+    if (distance(c, raw) < 0.004) c = clamp((c + (n + s + e + w) * k) / max(1.0 + 4.0 * k, vec3(0.25)), mn, mx);   // smoothed edges are not sharpened back
     c = texture(lut, vec3(0.5 / lutSize) + c * (1.0 - 1.0 / lutSize)).rgb;
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     float g = h12(gl_FragCoord.xy + fract(uTime) * 1000.0) + h12(gl_FragCoord.xy * 1.37 + fract(uTime * 1.7) * 517.0) - 1.0;
@@ -39,7 +56,7 @@ class GradePass extends Pass {
     super();
     this.look = look;
     this.material = new THREE.ShaderMaterial({
-      uniforms: { tDiffuse: { value: null }, lut: { value: null }, lutSize: { value: 33 }, uSharp: { value: 0.24 }, uTime: { value: 0 },
+      uniforms: { tDiffuse: { value: null }, lut: { value: null }, lutSize: { value: 33 }, uSharp: { value: 0.24 }, uTime: { value: 0 }, uWet: { value: 0 }, tWet: { value: null }, uAA: { value: new URLSearchParams(window.location.search).get('aa') === '0' ? 0 : 1 },
         uGrain: { value: FX_CFG.fx ? FX_CFG.grain : 0 }, texel: { value: new THREE.Vector2() }, toneMappingExposure: { value: 1 } },
       vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false, toneMapped: false,
     });
@@ -50,6 +67,8 @@ class GradePass extends Pass {
     const u = this.material.uniforms, lut = this.look.lutPass.lut;
     u.tDiffuse.value = readBuffer.texture;
     u.texel.value.set(1 / readBuffer.width, 1 / readBuffer.height);
+    const wet = this.look.wetPass;
+    u.uWet.value = wet?.on ? 1 : 0; u.tWet.value = wet?.rt.texture ?? null;
     u.toneMappingExposure.value = renderer.toneMappingExposure;
     u.lut.value = lut; u.lutSize.value = lut.image.width;
     u.uSharp.value = this.look.renderScale < 0.95 ? 0.7 : 0.24;   // more sharpening when upscaling
@@ -99,7 +118,8 @@ export class ResolutionGovernor {
     if (++this.n < 30) return;
     const avg = this.sum / this.n;
     this.sum = this.n = 0;
-    if (avg > 21 && this.i < this.steps.length - 1) {
+    // 0.6 is visibly coarse: only when 0.72 is still under 38 fps
+    if (avg > (this.i === this.steps.length - 2 ? 26 : 21) && this.i < this.steps.length - 1) {
       this.i = Math.min(this.steps.length - 1, this.i + (avg > 34 ? 2 : 1));
       if (this.good > 0) this.hold = Math.min(60, this.hold * 2);   // a step up that did not hold: wait longer next time
       this.good = 0;

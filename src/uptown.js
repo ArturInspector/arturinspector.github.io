@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SIDEWALK_Y, hash2, makeRng, FX_CFG } from './config.js';
 import { MeshBuf } from './meshBuf.js';
 import { createGroundMaterial, createAsphaltMaterial } from './shaders.js';
@@ -13,6 +14,8 @@ import { buildYards } from './yards.js';
 import { subdivide, densify, height } from './terrain.js';
 import { AlaArcha, inGorge } from './alaarcha.js';
 import { uptownOwner } from './uptownOwner.js';
+import { buildRivers, buildStreetThings } from './rivers.js';
+import { buildMagistral } from './magistral.js';
 import { clearParked } from './parking.js';
 import { YARD_TREES, WINTER, WINTER_GLSL, winterUniforms } from './lawn.js';
 import { bareTrees } from './bareTrees.js';
@@ -34,7 +37,7 @@ export const PLACES = {
   politech: { label: 'Политех', x: -1428, z: 3487, cam: [[-1398, 3.2, 3490], [-1341, 8.5, 3486.6]] },
   vefa: { label: 'Вефа', x: 560, z: 2090, cam: [[590, 4, 2030], [500, 16, 2110]] },
   mkr12: { label: '12-й микрорайон', x: 2596, z: 7087, cam: [[2560, 4, 7150], [2650, 9, 7030]] },
-  alaarcha: { label: 'Ала-Арча', x: -1601, z: 7600, cam: [[-1575, 5, 9560], [-1590, 40, 9900]] },
+  alaarcha: { label: 'Ала-Арча', x: -1601, z: 7600, cam: [[-1692, 3, 9600], [-1653, 14, 9760]] },
   mkr: { label: '7-й микрорайон', x: 1080, z: 5060, cam: [[1010, 26, 4850], [1230, 6, 5140]] },
 };
 
@@ -192,6 +195,7 @@ export class Uptown {
     this.tiles = [];
     this.rng = makeRng(52703994);
     await this._ground();
+    buildRivers(this);
     const own = { private: [], public: [] };
     for (const h of this.d.buildings) {
       const o = builder.typicalIds.has(Number(h.id)) || builder.replacedCtx?.has(Number(h.id)) ? null : uptownOwner(h);
@@ -208,8 +212,11 @@ export class Uptown {
     this._lamps();
     this._cars();
     this._fences();
+    this._hedges();
     buildYards(this);
     await this._stops();
+    buildStreetThings(this);
+    buildMagistral(this);
     this._rails();
     this._far();
     await this.gorge.build(this);
@@ -304,6 +311,14 @@ export class Uptown {
         if (!mb.isEmpty()) add(mb.toGeometry(), mat, name, 420);
       }
       this.tiles.push(tile);
+    }
+    for (const [q, mat] of [[u.marks_e?.w, b.mats.marking], [u.marks_e?.y, b.mats.markingYellow]]) {     // streets east of the old strip
+      const mb = new MeshBuf();
+      for (let i = 0; i < (q?.length || 0); i += 8) paint(mb, q, i, 0.01);
+      if (mb.isEmpty()) continue;
+      const m = new THREE.Mesh(mb.toGeometry(), mat);
+      m.name = 'UpPaintEast';
+      this.root.add(m);
     }
     const rim = new MeshBuf();
     for (const w of u.water) {
@@ -400,10 +415,10 @@ export class Uptown {
     for (const t of FX_CFG.yard ? this.d.trees.filter(([x, z]) => { const a = x - WINTER.view[0], c = z - WINTER.view[1]; return !(a > 0 && a < 95 && c > -a * 0.27 - 2 && c < (a < 62 ? a * 0.42 + 3 : a * 0.10)); }).concat(YARD_TREES, WINTER.trees) : this.d.trees) {
       const [x, z, h, needle] = t, run = hash2(Math.floor(x / 90) * 1.7, Math.floor(z / 90) * 2.3), hh = hash2(x * 0.13, z * 0.11);
       let k = Math.min(2, Math.floor(hh * 3));
-      if (needle || run < 0.22) k = 3 + Math.floor(hh * 1.99);          // poplar rows; they stand in for conifers too
+      if (needle === 1 || (!needle && run < 0.22)) k = 3 + Math.floor(hh * 1.99);          // poplar rows; they stand in for conifers too
       else if (h > 13.5 && hh > 0.82) k = 5;
       if (t.length > 4) k = t[4];
-      by[P[k] ? k : P.findIndex(Boolean)].push([x, z, k >= 3 && k < 5 ? h * 1.2 : h]);
+      by[P[k] ? k : P.findIndex(Boolean)].push([x, z, k >= 3 && k < 5 ? h * 1.2 : h, needle === 2]);
       this.b.physics.addCircle(x, z, 0.12 + h * 0.014, 5.0);
     }
     this.treeCut = { value: new THREE.Vector2(1e9, 1e9) };
@@ -429,8 +444,8 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
     by.forEach((list, k) => {
       if (!list.length) return;
       const p = P[k], M = new Float32Array(list.length * 16);
-      list.forEach(([x, z, h], i) => {
-        const s = h / p.h, w = s * (0.88 + 0.3 * hash2(x, z));
+      list.forEach(([x, z, h, wide], i) => {
+        const s = h / p.h, w = s * (0.88 + 0.3 * hash2(x, z)) * (wide ? 1.35 : 1);
         putXf(M, i, x, SIDEWALK_Y - 0.05, z, hash2(z, x) * 6.28, w, s, w);
       });
       bare.push({ M, h: p.h, poplar: k >= 3 && k < 5 });
@@ -499,6 +514,37 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
     this.fields.push(new Field(this.root, 'UpPillars', K, [{ parts: [{ geometry: pillar, material: new THREE.MeshStandardMaterial({ color: 0xb09a78, roughness: 0.9 }) }], maxDist: 220 }], { step: 10 }));
   }
 
+  // clipped hedges and low green railings, see hedges in build_uptown.py
+  _hedges() {
+    const by = [[], []];
+    for (const h of this.d.hedges || []) by[h[4]].push(h);
+    const box = (w, h, y) => new THREE.BoxGeometry(1, h, w).translate(0, y, 0);
+    // clipped by hand: bulging sides, an uneven top, leaves in light and shade
+    const bush = new THREE.BoxGeometry(1, 0.8, 0.8, 24, 3, 3).translate(0, 0.4, 0), P = bush.attributes.position, C = new Float32Array(P.count * 3);
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), end = Math.abs(x) > 0.49, n = hash2(Math.round(x * 24) * 1.3 + y * 9.1, z * 7.7 + y * 3.1);
+      if (!end && y > 0.05) P.setXYZ(i, x + (n - 0.5) * 0.02, y * (0.94 + 0.12 * n) - 0.1 * (y > 0.7) * Math.abs(z) / 0.4, z * (0.86 + 0.24 * n));
+      const s = (0.45 + 0.55 * y / 0.8) * (0.6 + 0.8 * hash2(n * 31.7, x * 19.3));
+      C.set([0.075 * s, 0.115 * s, 0.035 * s], i * 3);
+    }
+    bush.setAttribute('color', new THREE.BufferAttribute(C, 3));
+    bush.computeVertexNormals();
+    const green = new THREE.MeshLambertMaterial({ vertexColors: true }), paint = new THREE.MeshLambertMaterial({ color: 0x2f7a4a });
+    const shapes = [
+      ['UpHedges', [{ geometry: bush, material: green }], 260],
+      ['UpRails', [{ geometry: mergeGeometries([box(0.05, 0.05, 0.85), box(0.05, 0.05, 0.25), ...[-0.5, -0.25, 0, 0.25].map((x) => new THREE.BoxGeometry(0.009, 0.9, 0.06).translate(x, 0.45, 0))]), material: paint }], 160],
+    ];
+    shapes.forEach(([name, parts, far], k) => {
+      const M = new Float32Array(by[k].length * 16);
+      by[k].forEach(([ax, az, bx, bz], i) => {
+        const len = Math.hypot(bx - ax, bz - az), yaw = -Math.atan2(bz - az, bx - ax);
+        putXf(M, i, (ax + bx) / 2, SIDEWALK_Y, (az + bz) / 2, yaw, len, 1, 1);
+        if (k === 1) this.b.physics.addBox((ax + bx) / 2, (az + bz) / 2, len, 0.1, yaw, 0.9);
+      });
+      if (by[k].length) this.fields.push(new Field(this.root, name, M, [{ parts, maxDist: far }], { step: 10 }));
+    });
+  }
+
   // bus shelters with a kiosk or a stall next to them
   async _stops() {
     const one = async (url) => {
@@ -518,14 +564,14 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
     };
     const stops = this.d.bus_stops, kiosks = [[], [], []], ph = this.b.physics;
     stops.forEach((s, i) => {
-      const x = s.x + Math.cos(s.yaw) * 6.5, z = s.z - Math.sin(s.yaw) * 6.5;
+      const k = s.bay ? 12.5 : 6.5, x = s.x + Math.cos(s.yaw) * k, z = s.z - Math.sin(s.yaw) * k;
       if (ph.resolveCircle(x, z, 1.5).hit || ph.groundHeight(x, z) < 0.1) return;
       kiosks[i % 3].push([x, z, s.yaw, [1, 1, 1]]);
       ph.addCircle(x, z, 1.1, 2.4);
     });
     const R = '/assets/ready/';
     await Promise.all([
-      place('UpStops', `${R}bishkek_soviet_bus_stop_hq/bishkek_soviet_bus_stop_hq_lod2.glb`, stops.map((s) => [s.x, s.z, s.yaw + Math.PI, [1.26, 1.18, 1.22]]), 320),
+      place('UpStops', `${R}bishkek_soviet_bus_stop_hq/bishkek_soviet_bus_stop_hq_lod2.glb`, stops.filter((s) => !s.bay).map((s) => [s.x, s.z, s.yaw, [1.26, 1.18, 1.22]]), 320),
       place('UpKiosk0', `${R}bishkek_samsa_kiosk_hq/bishkek_samsa_kiosk_hq_lod2.glb`, kiosks[0]),
       place('UpKiosk1', `${R}bishkek_local_fruit_stall/bishkek_local_fruit_stall_lod2.glb`, kiosks[1]),
       place('UpKiosk2', `${R}bishkek_w3_shawarma_kiosk/bishkek_w3_shawarma_kiosk_lod2.glb`, kiosks[2]),
@@ -564,13 +610,17 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
   _far() {
     const plain = this.b.root.getObjectByName('ContextGround');
     if (plain) {
-      const X0 = -13300, X1 = 13900, NX = 180, zs = [-13400, -4000, -1200, 0, 300];
+      const [cx0, cz0, cx1, cz1] = this.d.rect, zs = [-13400, -4000, -1200, 0, 300, cz0 + 36, cz0 + 38, cz1 - 2, cz1], xs = [cx0, cx0 + 2, cx1 - 2, cx1];
+      for (let i = 0; i <= 180; i++) xs.push(-13300 + (27200 * i) / 180);
+      xs.sort((a, b) => a - b);
+      const NX = xs.length - 1, under = (x, z) => x > cx0 + 1 && x < cx1 - 1 && z > cz0 + 37 && z < cz1 - 1;     // below the river bed
       for (let z = 375; z <= 9450; z += 75) zs.push(z);
+      zs.sort((a, b) => a - b);
       const pos = [], nor = [], uv = [], idx = [];
       zs.forEach((z, j) => {
         for (let i = 0; i <= NX; i++) {
-          const x = X0 + ((X1 - X0) * i) / NX;
-          pos.push(x, inGorge(x, z, 350) ? -60 : z > 300 ? -0.45 : -0.08, z); nor.push(0, 1, 0); uv.push(x / 27000, z / 27000);
+          const x = xs[i];
+          pos.push(x, inGorge(x, z, 350) ? -60 : under(x, z) ? -3 : z > 300 ? -0.45 : -0.08, z); nor.push(0, 1, 0); uv.push(x / 27000, z / 27000);
           if (i && j) { const a = j * (NX + 1) + i, b = a - NX - 1; idx.push(b - 1, a - 1, a, b - 1, a, b); }
         }
       });
