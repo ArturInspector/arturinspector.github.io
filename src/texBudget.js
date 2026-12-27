@@ -1,4 +1,6 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { TextureLoader } from 'three';
+import { LIGHT, guard } from './comeback.js';
 
 // Texture memory of GLB models. Generated models carry three 2048 px maps each (22 MB per map on the GPU, the same again
 // in RAM), the car library alone took 1.9 GB. Here every GLB that comes through GLTFLoader is
@@ -34,7 +36,7 @@ async function shrink(tex, max) {
 }
 
 async function budget(gltf, url) {
-  const [, cMax, oMax] = RULES.find((r) => r[0].test(url));
+  const [cMax, oMax] = RULES.find((r) => r[0].test(url)).slice(1).map((n) => (LIGHT ? n / 2 : n));
   const share = /\/cars(_\w+)?\//.test(url);
   const slots = new Map();     // Texture -> [[material, slot]]
   gltf.scene?.traverse((o) => {
@@ -60,12 +62,24 @@ async function budget(gltf, url) {
 }
 
 export function installTexBudget(canvas) {
+  if (LIGHT) {      // after a reset of the video card: the big surface pictures at half size (PNGs are shader data, left alone)
+    const pic = TextureLoader.prototype.load;
+    TextureLoader.prototype.load = function (url, onLoad, onProgress, onError) {
+      return pic.call(this, url, (t) => {
+        const i = t.image, max = Math.max(i?.width || 0, i?.height || 0);
+        if (max > 1024 && /\.(jpe?g|webp)/i.test(url)) {
+          const c = document.createElement('canvas'); c.width = i.width >> 1; c.height = i.height >> 1;
+          c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); t.image = c; t.needsUpdate = true;
+        }
+        onLoad?.(t);
+      }, onProgress, onError);
+    };
+  }
   const load = GLTFLoader.prototype.load;
   GLTFLoader.prototype.load = function (url, onLoad, onProgress, onError) {
     return load.call(this, url, (gltf) => {
       budget(gltf, String(url)).catch((e) => console.warn('texture budget', url, e)).then(() => onLoad(gltf));
     }, onProgress, onError);
   };
-  // the images are gone from RAM, so a lost GPU context cannot be refilled in place
-  canvas.addEventListener('webglcontextrestored', () => window.location.reload());
+  guard(canvas);
 }

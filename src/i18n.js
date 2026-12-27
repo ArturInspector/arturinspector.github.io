@@ -21,7 +21,7 @@ const D = {
   'Жаднекс Еда': 'Greedex Eats', 'Ж': 'G', 'Загружаем квартал…': 'Loading the city…', 'Начать смену': 'Start shift', 'Продолжить смену': 'Continue shift',
   'Просто покататься': 'Just drive around', 'Начать заново': 'Start over', 'Точно? Весь прогресс сгорит': 'Sure? All progress will be lost',
   'Ты въехал в Лексус Беки и должен ему': "You crashed into Beka's Lexus and owe him", '. Развози еду и верни долг.': '. Deliver food and pay it back.',
-  'Поехали кататься': 'Go for a ride', 'Tab — места и работа': 'Tab for places and work', 'Места': 'Places', 'Работа': 'Work', 'Работа курьером': 'Courier job',
+  'Поехали кататься': 'Go for a ride', 'Tab — места и работа': 'Tab for places and work', 'Места': 'Places', 'Кликни — включатся звук и мышь. Tab — места и работа': 'Click for sound and mouse look. Tab for places and work', 'Видеокарта перегрузилась. Едем дальше с того же места, картинка чуть легче': 'The graphics card was reset. Same place, slightly lighter picture', 'Работа': 'Work', 'Работа курьером': 'Courier job',
   'Ты въехал в Лексус и должен хозяину 120 000 сом. Развози еду и верни долг.': 'You crashed into a Lexus and owe its owner 120 000 som. Deliver food and pay it back.',
   'Навигатор': 'Navigator', 'Говорит': 'Talks', 'Молчит': 'Silent',
   'Начать работу': 'Start work', 'Продолжить работу': 'Continue work', 'Бросить работу': 'Stop work',

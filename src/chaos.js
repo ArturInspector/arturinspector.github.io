@@ -177,9 +177,15 @@ export class Chaos {
   // ------------------------------------------------------------------ passers-by (called by Crowd.react)
   knock(p, vx, vz, spd) {
     const C = this.crowd;
-    if (p.rag || this.down.length >= 7) return false;
+    if (p.rag) return false;
+    // too many on the ground: the one who has lain longest makes room
+    if (this.down.length >= 9) { const o = this.down.find((x) => x.dead) || this.down[0], n = o.near; this.release(o); if (n) n.holder.visible = false; C._spawn(o, C._cam.x, C._cam.z, false); }
     if (C.realModels.length && !p.m.def.rb) { const was = p.near; C._setModel(p, C._pickReal(p)); void was; }
     if (!p.near) p.near = C._nearSlot(p.m);
+    if (!p.near) {       // no body to spare: the farthest walker lends his
+      const q = C.peds.filter((x) => x.near && !x.rag && x !== p && x.m.def.rb).sort((a, b) => b.d - a.d)[0];
+      if (q) { const n = q.near; q.near = null; n.holder.visible = false; if (p.m !== q.m) C._setModel(p, q.m); p.near = n; }
+    }
     const S = p.near; if (!S) return false;
     const bones = (S.rag ??= ragBones(S.holder, 'rb') || 'no');
     if (bones === 'no') return false;

@@ -1188,7 +1188,11 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
         this._place(p, p.bx, p.bz);
       }
       if (p.sore > 0 && (p.sore -= dt) <= 0) this._homeEdge(p);
-      if (p.dodgeT > 0) {
+      if (p.hop) {
+        const k = Math.min(dt, p.hop.t) / 0.3;
+        p.dodgeX += p.hop.x * k; p.dodgeZ += p.hop.z * k; p.dodgeT = 1.6;
+        if ((p.hop.t -= dt) <= 0) p.hop = null;
+      } else if (p.dodgeT > 0) {
         p.dodgeT -= dt;
         const dec = Math.exp(-2.2 * dt);
         p.dodgeX *= dec; p.dodgeZ *= dec;
@@ -1365,28 +1369,28 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
   // vehicle near people: they jump aside; returns the result of life.resolveDynamic, updated with a hit
   react(res, x, z, r, vx, vz, y = 0) {
     const spd = Math.hypot(vx, vz);
-    if (spd < 2.2) return res;
+    if (spd < 0.3) return res;
+    const ux = vx / spd, uz = vz / spd;
     for (const p of this.peds) {
-      if (p.d > 60 || Math.abs(p.y - y) > 2) continue;
-      const dx = p.x - x, dz = p.z - z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 > 3.4 * 3.4 || d2 < 0.01 || p.rag) continue;
-      const d = Math.sqrt(d2);
-      if (this.chaos && spd > 4.2) {
-        // some jump aside in time, the others stare at the headlight
-        if (!(p.seenT > this._now)) { p.seenT = this._now + 3; p.slowpoke = p.mode === 'sit' || Math.random() < 0.6; }
-        if (d < r + 0.5) { if (this.chaos.knock(p, vx, vz, spd)) { res.knocked = (res.knocked || 0) + 1; continue; } }
-        if (p.slowpoke) { p.pauseT = Math.max(p.pauseT, 0.6); continue; }
+      if (p.d > 60 || Math.abs(p.y - y) > 2 || p.rag) continue;
+      const dx = p.x - x, dz = p.z - z, d2 = dx * dx + dz * dz;
+      if (d2 > 7 * 7) continue;
+      const d = Math.sqrt(d2) || 0.01, ahead = dx * ux + dz * uz, side = dx * -uz + dz * ux;
+      if (this.chaos && spd > 2.8) {
+        // the first touch throws him: nobody is pushed along by the bumper
+        if (d < r + 0.55 || (ahead > 0 && ahead < r + 0.75 && Math.abs(side) < r * 0.75)) { if (this.chaos.knock(p, vx, vz, spd)) res.knocked = (res.knocked || 0) + 1; continue; }
+        // some see it coming and jump clear once, in good time; the others stare at the headlight
+        if (ahead < 0 || Math.abs(side) > r + 0.7) continue;
+        if (!(p.seenT > this._now)) {
+          p.seenT = this._now + 3;
+          if (p.mode !== 'sit' && Math.random() < 0.4 && ahead / spd > 0.3) { const s = Math.sign(side) || 1, k = r + 1.1 - Math.abs(side); p.hop = { x: -uz * s * k, z: ux * s * k, t: 0.3 }; }
+        }
+        p.pauseT = Math.max(p.pauseT, 0.6);
+        continue;
       }
-      const push = d < 1.3 ? 1.8 : 0.85;
-      p.dodgeX += (dx / d) * push;
-      p.dodgeZ += (dz / d) * push;
-      p.dodgeT = 1.6;
-      p.pauseT = Math.max(p.pauseT, 0.9);
-      if (d < r + 0.55) {
-        res.impact = Math.max(res.impact || 0, Math.min(8, spd * 0.45));
-        res.hit = true;
-      }
+      // walking pace: moved aside no further than the touch itself
+      const pen = r + 0.35 - d;
+      if (pen > 0) { p.dodgeX += (dx / d) * pen; p.dodgeZ += (dz / d) * pen; p.dodgeT = 1.6; p.pauseT = Math.max(p.pauseT, 0.9); }
     }
     return res;
   }

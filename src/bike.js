@@ -26,8 +26,8 @@ export class CourierBike {
     this.active = false;
     this.snow = 0.0;
     this._lean = 0;
-    this._wheelSpin = 0;
-    this._pedalSpin = 0;
+    this.wheels = [];
+    this._roll = 0;      // speed of the tread: goes on turning when the scooter lies on its side
     this._onImpact = [];
 
     // Tight dark contact AO directly beneath tires and chassis
@@ -68,12 +68,39 @@ export class CourierBike {
         m.updateMatrixWorld(true);
         const bb = new THREE.Box3().setFromObject(m);
         if (Number.isFinite(bb.min.y)) m.position.y -= bb.min.y;
+        this._wheels(m);
         this.tilt.add(m);
       },
       undefined,
       (e) => console.warn('Scooter GLB load failed', e),
     );
   }
+
+  // The scooter is one solid mesh: its frozen wheels are cut out and real ones put on the same axles.
+  _wheels(m) {
+    let mesh = null; m.traverse((o) => { if (o.isMesh) mesh = o; });
+    if (!mesh?.geometry.index) return;
+    const AXLES = [[0.585, 0.215, 0.187], [-0.49, 0.2, 0.198]], g = mesh.geometry, P = g.attributes.position, I = g.index, keep = [];
+    for (let t = 0; t < I.count; t += 3) {
+      const id = [I.getX(t), I.getX(t + 1), I.getX(t + 2)];
+      const gone = AXLES.some(([x, y, r]) => id.every((i) => { const d = Math.hypot(P.getX(i) - x, P.getY(i) - y); return d < r + 0.012 && Math.abs(P.getZ(i)) < (d > r - 0.06 ? 0.072 : 0.05); }));
+      if (!gone) keep.push(...id);
+    }
+    g.setIndex(keep);
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x17171a, roughness: 0.9 }), alloy = new THREE.MeshStandardMaterial({ color: 0xb9bec6, roughness: 0.35, metalness: 0.75, side: THREE.DoubleSide });
+    for (const [x, y, r] of AXLES) {
+      const w = new THREE.Group(), put = (geo, mat) => { const o = new THREE.Mesh(geo, mat); o.castShadow = o.receiveShadow = true; w.add(o); return o; };
+      const tyre = [[r - 0.062, -0.034], [r - 0.03, -0.046], [r - 0.01, -0.036], [r, -0.012], [r, 0.012], [r - 0.01, 0.036], [r - 0.03, 0.046], [r - 0.062, 0.034]].map((p) => new THREE.Vector2(...p));
+      put(new THREE.LatheGeometry(tyre, 36).rotateX(Math.PI / 2), rubber);
+      put(new THREE.CylinderGeometry(r - 0.06, r - 0.06, 0.066, 32, 1, true).rotateX(Math.PI / 2), alloy);
+      put(new THREE.CylinderGeometry(0.03, 0.03, 0.085, 16).rotateX(Math.PI / 2), alloy);
+      put(new THREE.CylinderGeometry(0.075, 0.075, 0.006, 24).rotateX(Math.PI / 2).translate(0, 0, 0.04), alloy);      // brake disc
+      for (let k = 0; k < 5; k++) put(new THREE.BoxGeometry(0.026, r - 0.07, 0.03).translate(0, (r - 0.07) / 2 + 0.01, 0).rotateZ(k * Math.PI * 0.4), alloy);
+      w.position.set(x, y, 0); w.userData.r = r * m.scale.x; mesh.add(w); this.wheels.push(w);
+    }
+  }
+
+  _turn(dt) { for (const w of this.wheels) w.rotation.z -= (this._roll / w.userData.r) * dt; }
 
   onImpact(fn) { this._onImpact.push(fn); }
   setLife(life) { this.life = life; }
@@ -107,6 +134,7 @@ export class CourierBike {
     this.yaw += c.spin * dt; this.root.rotation.y = this.yaw;
     p.y = lerp(p.y, this.physics.surface(p.x, p.z, p.y), 1 - Math.exp(-18 * dt));
     this.tilt.rotation.z = lerp(this.tilt.rotation.z, c.side * 1.38, 1 - Math.exp(-7 * dt));
+    this._roll *= Math.exp(-0.7 * dt); this._turn(dt);
   }
 
   update(dt, keys) {
@@ -185,7 +213,7 @@ export class CourierBike {
       : 0.06;
     this._lean = lerp(this._lean, targetLean, 1 - Math.exp(-9 * dt));
     this.tilt.rotation.z = this._lean;
-    this._wheelSpin += (this.speed / 0.26) * dt;
-    this._pedalSpin = this._wheelSpin;
+    this._roll = this.speed;
+    this._turn(dt);
   }
 }

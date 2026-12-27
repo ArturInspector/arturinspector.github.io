@@ -43,6 +43,7 @@ localizePage();
 import { patchTerrain } from './terrain.js';
 import { Uptown, PLACES } from './uptown.js';
 import { installTexBudget } from './texBudget.js';
+import { BACK, LIGHT, TITLE, remember, toTitle } from './comeback.js';
 
 const params = new URLSearchParams(window.location.search);
 const FRESH_SAVE = params.get('new') === '1';
@@ -69,6 +70,7 @@ if (CAM) {
 
 const loadEl = document.getElementById('loading');
 let stopCover = () => {};
+if (!CAM && !AUTO_START) stopCover = startCover(loadEl);   // the pictures change while the city loads
 const loadText = document.getElementById('loading-text');
 const loadFill = document.getElementById('loading-fill');
 const welcomeEl = document.getElementById('welcome');
@@ -87,7 +89,7 @@ async function boot() {
   const canvas = document.getElementById('gl');
   if (params.get('texbudget') !== '0') installTexBudget(canvas);   // ?texbudget=0: full-size model textures (4 GB)
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LIGHT ? 1 : 2.0));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
 
   const scene = new THREE.Scene();
@@ -427,12 +429,30 @@ async function boot() {
     hud.setMode(!freeDrive);
     if (freeDrive && !onBike) player.enterCar();
     else player.enterBike();
-    if (freeDrive && !AUTO_START && !MOBILE) hud.showToast('Tab — места и работа', 5);
+    if (freeDrive && !AUTO_START && !MOBILE && !BACK) hud.showToast(document.pointerLockElement || navigator.userActivation?.isActive ? 'Tab — места и работа' : 'Кликни — включатся звук и мышь. Tab — места и работа', 6);
     await audio.unlock({ camera, player, car, life, nav, signals, hud, delivery, dialogue, guide });
     if (!AUTO_START) {
       radio.start();
       safePointerLock();
     }
+  };
+
+  // the page was lost in the middle of a ride (comeback.js): the same place, vehicle and job
+  const comeBack = () => {
+    const [x, y, z, yaw] = BACK.pos;
+    if (![x, y, z, yaw].every(Number.isFinite)) return;
+    if (BACK.car) car.teleport(x, z, yaw, y);
+    else { bike.yaw = yaw; bike.speed = 0; bike.position.set(x, physics.groundHeight(x, z, y), z); }
+    player.camYaw = yaw + Math.PI; player._pivInit = false;
+    if (BACK.work) { hud.setMode(true); story.startWork(false); }
+    if (BACK.crashed) hud.showToast('Видеокарта перегрузилась. Едем дальше с того же места, картинка чуть легче', 7);
+  };
+  let rideT = 0;
+  const rideSave = (dt) => {
+    if (AUTO_START || (rideT -= dt) > 0 || player.fallen) return;
+    rideT = 2;
+    const v = player.driving ? car : bike, p = player.getFocusPosition(), at = player.driving || player.biking ? v.position : p;
+    remember({ pos: [at.x, at.y, at.z, player.driving || player.biking ? v.yaw : 0].map((n) => Math.round(n * 100) / 100), car: Boolean(player.driving), work: !story.freeDrive });
   };
 
   // T: put a stuck vehicle back on the nearest lane
@@ -478,7 +498,7 @@ async function boot() {
       { id: 'settings', label: 'Настройки', run: () => settings.toggle(true) },
       { id: 'help', label: 'Подсказки по клавишам', shown: () => !MOBILE, run: () => hud.toggleHelp(true) },
       { id: 'road', label: 'Застрял, на дорогу', shown: () => player.driving || player.biking, run: () => { recover(); pause.toggle(false); } },
-      { id: 'quit', label: 'На главный экран', sure: () => (story.freeDrive ? '' : 'Точно? Текущий заказ пропадёт'), run: () => window.location.reload() },
+      { id: 'quit', label: 'На главный экран', sure: () => (story.freeDrive ? '' : 'Точно? Текущий заказ пропадёт'), run: toTitle },
     ],
     canOpen: () => welcomeEl.classList.contains('hidden') && !settings.open && !hud.phoneOpen && !hud.helpOpen,
     status: () => { const p = player.getFocusPosition(); return `${tr(nearestStreet(p.x, p.z) || 'центр Бишкека')} · ${tr(eveningWanted ? 'вечер' : 'день')}`; },
@@ -500,6 +520,14 @@ async function boot() {
       radio.start();
     }
   };
+
+  // the game starts by itself, and a browser gives sound only after the first touch
+  const wake = () => {
+    if (AUTO_START || !welcomeEl.classList.contains('hidden') || pause.open) return;
+    if (audio.ctx?.state === 'suspended') audio.ctx.resume();
+    if (radio.enabled && !radio.playing) radio.start();
+  };
+  for (const ev of ['pointerup', 'touchend', 'keydown']) window.addEventListener(ev, wake);
 
   window.addEventListener('keydown', (e) => {
     if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
@@ -779,7 +807,7 @@ async function boot() {
   }
   progress(1.0, 'Готово!');
   if (CAM || AUTO_START) loadEl.classList.add('hidden');
-  else { loadEl.classList.add('ready'); stopCover = startCover(loadEl); }   // the pictures stay behind the start button
+  else loadEl.classList.add('ready');
   if (CAM) {
     // Deterministic frame: seeded traffic/peds warmed up with fixed steps, frozen clock, camera locked, then ready=true.
     const spx = sp.x, spz = sp.z;
@@ -840,6 +868,9 @@ async function boot() {
   }
   if (AUTO_START) {
     await startGame(FREE_DRIVE);
+  } else if (!TITLE) {
+    await startGame(true, !BACK?.car);      // loaded: straight into the city, no button
+    if (BACK) comeBack();
   } else {
     welcomeEl.classList.remove('hidden');
   }
@@ -889,7 +920,7 @@ async function boot() {
       free.update(dt);
       hud.blips.length = 0;
       police.update(dt);
-      wild.update(dt);
+      wild.update(dt); rideSave(dt);
       if (!pause.open && !hud.phoneOpen) ask.update(dt);
       for (const c of police.cops) hud.blips.push({ x: c.x, z: c.z, c: '#4b8cff' });
       guide.update(dt, shared.uTime.value);
