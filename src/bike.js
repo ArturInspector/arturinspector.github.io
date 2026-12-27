@@ -97,7 +97,21 @@ export class CourierBike {
     return this.speed * 3.6;
   }
 
+  // on its side after a crash (chaos.js): slides, scrapes and turns till it stops
+  _slide(dt) {
+    const c = this.crash, p = this.root.position; c.t += dt;
+    const h = this.physics.resolveCircle(p.x + c.vx * dt, p.z + c.vz * dt, 0.6, p.y);
+    if (h.hit) { const n = c.vx * h.nx + c.vz * h.nz; if (n < 0) { c.vx -= 1.4 * n * h.nx; c.vz -= 1.4 * n * h.nz; c.spin *= -0.6; } }
+    p.x = h.x; p.z = h.z;
+    const f = Math.exp(-2.6 * dt); c.vx *= f; c.vz *= f; c.spin *= Math.exp(-2.2 * dt);
+    this.yaw += c.spin * dt; this.root.rotation.y = this.yaw;
+    p.y = lerp(p.y, this.physics.surface(p.x, p.z, p.y), 1 - Math.exp(-18 * dt));
+    this.tilt.rotation.z = lerp(this.tilt.rotation.z, c.side * 1.38, 1 - Math.exp(-7 * dt));
+  }
+
   update(dt, keys) {
+    if (this.crash) { this._slide(dt); return; }
+    this.lastSpeed = Math.abs(this.speed);
     let thr = 0, brk = 0, steerIn = 0, sprint = false, hand = false;
     if (this.active) {
       thr = keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0;
@@ -137,6 +151,7 @@ export class CourierBike {
     let col = this.physics.resolveCircle(nx, nz, 0.56, this.root.position.y);
     if (this.life) {
       const dcol = this.life.resolveDynamic(col.x, col.z, 0.58, fx * this.speed, fz * this.speed, true, this.root.position.y);
+      if (dcol.knocked) this.speed *= 0.72 ** dcol.knocked;
       if (dcol.hit) {
         col.x = dcol.x; col.z = dcol.z;
         col.hit = true; col.nx = dcol.nx; col.nz = dcol.nz;

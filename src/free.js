@@ -9,7 +9,7 @@ export class FreeRide {
     this.seen = new Set();
     this.next = 0; this.fun = 16; this.push = 22; this.stand = 0; this.bump = 0;
     try { this.on = localStorage.getItem(KEY) !== 'off'; } catch { this.on = true; }
-    guide.onArrive = (g) => { this.seen.add(g.label); this.next = 8; };
+    guide.onArrive = (g) => { if (this.hold) return; this.seen.add(g.label); this.next = 8; };
     delivery.on('bump', (impact) => {
       if (!story.freeDrive || !this.on || impact < 4 || this.bump > 0) return;
       this.bump = 12; this.fun = Math.max(this.fun, 14);
@@ -36,7 +36,7 @@ export class FreeRide {
   visited(label) { this.seen.add(label); this.guide.goal = null; this.next = 6; }
 
   update(dt) {
-    if (!this.story.freeDrive || this.blocked()) return;
+    if (!this.story.freeDrive || this.blocked() || this.hold) return;   // hold: a wild job is on (wild.js)
     this.bump -= dt;
     if ((this.push -= dt) <= 0) {
       this.push = 70 + Math.random() * 40;

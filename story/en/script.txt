@@ -439,3 +439,105 @@ Zhanna: Final payment taken: {inst} som. Debt to "Beka Bakirovich": 0. We're hap
 - Zhanna: Rate us five stars, or we'll rate you.
 - Zhanna: We have a job! Low pay, high humiliation. Phone, "Work" tab.
 - Zhanna: This is a notification to remind you that we can send notifications.
+
+# ===== Mayhem: crashes, passers-by, police, crazy jobs (web-three: chaos.js, police.js, wild.js) =====
+== pool:say_fall
+- TriGIS: And he flies! Beautiful, like plov at a wedding!
+- TriGIS: Rice on the left, carrots on the right, courier in the middle.
+- Zhanna: Plov delivered. To the asphalt. We'll mark it as pickup.
+- TriGIS: You have reached the asphalt. With your face.
+- Zhanna: Five second rule, courier! Pick up the rice!
+- TriGIS: The moped lives. You too, I think. The plov, no.
+- Zhanna: The customer asked for no onions. There it lies, no onions. Well done.
+
+== pool:say_hit
+- Passer-by: Are you blind, you sheep?!
+- Passer-by: Aaah! I'll sue! My brother is in court! In the dock!
+- Passer-by: My kefir! You killed my kefir!
+- Passer-by: I just got out of the damn hospital!
+- Passer-by: I remember your plate! You have no plate! I remember it anyway!
+- Passer-by: Shame! Shame on you, kid! It's a pavement!
+- TriGIS: One pedestrian less. Your route is now clearer.
+- TriGIS: He threw himself at the wheel. TriGIS is a witness.
+
+== pool:say_up
+- Passer-by: I'm alive. My back stopped hurting, by the way. Thanks.
+- Passer-by: Right. Where's my other shoe?
+- Passer-by: It'll heal before the wedding. The wedding is tomorrow.
+
+== pool:say_dead
+- Soul: Hey, I haven't paid off my loan! Although… fine.
+- Soul: Shit, I just bought a fur coat!
+- Soul: Tell my wife the wifi password is on the fridge.
+- Soul: I see the light… Oh no, it's an advert.
+- Soul: Finally, no traffic.
+- Soul: Get proper horse sausage for my funeral! Not the cheap one!
+
+== pool:say_owner
+- Vendor: Heeey! What have you done! Three families live off this!
+- Vendor: I bought this stall on credit! Forty months!
+- Vendor: Pay up or eat it off the asphalt!
+- Vendor: Brother, the entrance is on the other side!
+
+== pool:say_broke
+- TriGIS: The city will put up a new one. In eight years.
+- TriGIS: This stood here since eighty-six. Stood.
+- TriGIS: Easier to break than to build. So we drive on.
+- TriGIS: City property. It was.
+
+== pool:say_money
+- TriGIS: The terminal gives change! First time in Kyrgyz history!
+- TriGIS: Zero percent fee. That's how you should always pay.
+
+== pool:cop_start
+- Sergeant: Moped! Pull over right! RIGHT, I said!
+- Sergeant: Unit two, I see plov on wheels, in pursuit!
+- Sergeant: Stop! I won't shoot, we pay for our own bullets!
+
+== pool:cop_chase
+- Sergeant: Stop, you sheep! I'll miss my lunch!
+- Sergeant: Brother, please stop, I have a quota!
+- Sergeant: I know your mother! I'll call her!
+- Sergeant: The petrol is state-owned, but have a conscience!
+- Sergeant: He's going through the yards! Damn, a barrier!
+
+== pool:cop_lost
+- Sergeant: Fine, he's gone. Write: it was a lamp post.
+- Sergeant: Lost him. So nothing happened. Shawarma?
+
+== pool:cop_ok
+- Sergeant: Safe travels, brother. I never saw you, you never saw me.
+- Sergeant: Now that's decent. Buy a helmet, a head is a head.
+
+== pool:cop_no
+- Sergeant: Are you bribing me?! Not enough! I mean… double fine!
+- Sergeant: The camera is on, idiot! Double fine!
+
+== pool:ram_talk
+- Ram: Baaaa!
+- Ram: Baa. Baa. (Slower, you bastard.)
+- Ram: Meeeh! (Not a goat. That's fear.)
+- Ram: Baa. (I saw the cauldron. I understand everything.)
+- Uncle Bolot: How is he? Don't upset him, the meat gets tough!
+
+== pool:ram_run
+- Uncle Bolot: YOU LOST HIM?! That's forty kilos of celebration!
+- TriGIS: The ram has left the chat. Catch him.
+- Ram: BAAAAAA! (FREEDOM!)
+
+== pool:ram_done
+- Uncle Bolot: Good man! Come to the party! The ram will be there too. Briefly.
+- Uncle Bolot: You brought him! Alive! Well, we'll fix that now.
+
+== pool:wed_talk
+- Host: We drive, we honk, we let nobody pass! It's tradition!
+- Groom: Brother, the ring! Closer! She's already looking!
+- Bride: Who's that guy on the moped? He's not bad.
+- Groom: If I arrive without the ring, my mother-in-law slaughters me, not the sheep!
+
+== pool:wed_done
+- Groom: You made it! You're the best man now! Catch the money!
+- Bride: Maybe I should ride with you instead. Kidding. Probably.
+
+== pool:wed_fail
+- Bride: No ring? Turn around. Mom was right.

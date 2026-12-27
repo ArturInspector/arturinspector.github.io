@@ -8,6 +8,11 @@ import { loadCarLibrary } from './cars.js';
 import { CityBuilder } from './builder.js';
 import { SignalsSystem } from './signals.js';
 import { StreetLife } from './life.js';
+import { Chaos } from './chaos.js';
+import { Ask } from './ask.js';
+import { Police } from './police.js';
+import { RoadCars } from './roadCars.js';
+import { WildJobs } from './wild.js';
 import { Crowd } from './peds.js';
 import { PlayerController } from './player.js';
 import { PlayerCar } from './car.js';
@@ -169,9 +174,11 @@ async function boot() {
   life.onHorn = (c, long) => audio?.play3d(long ? 'horn_long' : 'horn_short', c.node.position.x, c.node.position.z, -2, 0.88 + (c.vmax % 1) * 0.24);
   crowd.life = life;   // walkers wait for and step round the traffic
   if (!OLD_PEDS) await crowd.setup(data, 'summer');
+  let roads = null;   // police and the wedding
   const lifeResolve = life.resolveDynamic.bind(life);
   life.resolveDynamic = (x, z, r, vx = 0, vz = 0, isVehicle = false, y = 0) => {
     const res = lifeResolve(x, z, r, vx, vz, isVehicle, y);
+    if (roads && y > -1.2) roads.resolve(res, x, z, r, vx, vz);
     return isVehicle ? crowd.react(res, x, z, r, vx, vz, y) : res;
   };
 
@@ -197,6 +204,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
+  let ask = null, police = null, wild = null, chaos = null;   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -430,7 +438,7 @@ async function boot() {
   // T: put a stuck vehicle back on the nearest lane
   const recover = () => {
     const v = player.driving ? car : player.biking ? bike : null;
-    if (!v) return;
+    if (!v || player.fallen) return;
     const d = nav.closestDriveNode(v.position.x, v.position.z, v.position.y);
     v.yaw = d.yaw; v.speed = 0; v.vx = v.vz = v.angVel = 0; v.steer = 0;
     v.position.set(d.x, physics.groundHeight(d.x, d.z, d.y), d.z);
@@ -441,7 +449,7 @@ async function boot() {
   const watchStuck = (dt) => {
     const v = player.driving ? car : player.biking ? bike : null;
     const push = v && (keys.has('KeyW') || keys.has('ArrowUp') || keys.has('KeyS') || keys.has('ArrowDown'));
-    stuckT = push && Math.abs(v.speed) < 0.6 ? stuckT + dt : 0;
+    stuckT = push && !player.fallen && !police.asking && Math.abs(v.speed) < 0.6 ? stuckT + dt : 0;
     if (stuckT > 2) { hud.showToast('Застрял? T — вернуться на дорогу', 3.0); stuckT = -6; }
   };
 
@@ -757,6 +765,12 @@ async function boot() {
     applyWetness(0.75);
     look.setWetness(0.4);
   }
+  chaos = new Chaos({ scene, physics, player, bike, car, crowd, life, builder, audio, dialogue, delivery });
+  roads = new RoadCars({ scene, physics, nav, life, carLib });
+  ask = new Ask(); const menus = () => hud.phoneOpen || hud.helpOpen || settings.open;
+  police = new Police({ roads, chaos, player, nav, delivery, dialogue, ask, hud, sfx: chaos.sfx, busy: () => menus() || Boolean(ask.on) });
+  wild = new WildJobs({ scene, physics, nav, roads, chaos, player, bike, guide, free, story, delivery, dialogue, ask, hud, audio, blocked: () => menus() || police.stars > 0 });
+  Object.assign(window.__CHUY__.dbg, { chaos, police, wild, roads });
   if (!CAM && params.get('warm') !== '0') {
     // without this the shaders were built while driving: stalls of 0.2-0.5 s at the first tree, parked car or wire (?warm=0 = before)
     progress(0.96, 'Готовим шейдеры…');
@@ -844,7 +858,7 @@ async function boot() {
     // behind the title pictures nobody sees the city: a few seconds to warm it up, then two frames a second
     if (!welcomeEl.classList.contains('hidden') && now - titleSince > 3000 && now - last < 500) return;
     governor.frame(now - last);
-    const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000));
+    const dtReal = Math.min(0.1, Math.max(0.001, (now - last) / 1000)), dt = chaos.clock(dtReal);
     last = now;
     shared.uTime.value = (now - pausedMs) * 0.001;
 
@@ -852,6 +866,7 @@ async function boot() {
     physAccum += dt;
     let steps = 0;
     while (physAccum >= FIXED_DT && steps < 6) {
+      chaos.step(FIXED_DT);
       car.update(FIXED_DT, keys);
       bike.update(FIXED_DT, keys);
       player.update(FIXED_DT, keys);
@@ -865,12 +880,18 @@ async function boot() {
     signals.update(dt);
     life.update(dt);
     crowd.update(dt);
+    chaos.update(dt);
     if (welcomeEl.classList.contains('hidden')) {
       dialogue.update(dt);
       delivery.update(dt);
       story.update(dt);
       mom.update(dt);
       free.update(dt);
+      hud.blips.length = 0;
+      police.update(dt);
+      wild.update(dt);
+      if (!pause.open && !hud.phoneOpen) ask.update(dt);
+      for (const c of police.cops) hud.blips.push({ x: c.x, z: c.z, c: '#4b8cff' });
       guide.update(dt, shared.uTime.value);
       hud.update(dt);
       watchStuck(dt);

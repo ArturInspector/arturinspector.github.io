@@ -199,7 +199,7 @@ export class PhysicsWorld {
   // Returns { x, z, hit, nx, nz }
   resolveCircle(x, z, radius, y) {
     const low = y < -1.6;
-    let hit = false;
+    let hit = false, ref = null;   // ref: the box or circle touched last
     let hnx = 0, hnz = 0;
 
     // 1. Building polygon edges (exact wall sliding + inside push-out)
@@ -278,7 +278,7 @@ export class PhysicsWorld {
         const nz = -nlx * b.sin + nlz * b.cos;
         x += nx * push;
         z += nz * push;
-        hit = true; hnx = nx; hnz = nz;
+        hit = true; hnx = nx; hnz = nz; ref = b;
       }
     }
 
@@ -297,11 +297,11 @@ export class PhysicsWorld {
         const push = minD - d;
         x += nx * push;
         z += nz * push;
-        hit = true; hnx = nx; hnz = nz;
+        hit = true; hnx = nx; hnz = nz; ref = c;
       }
     }
 
-    return { x, z, hit, nx: hnx, nz: hnz };
+    return { x, z, hit, nx: hnx, nz: hnz, ref };
   }
 
   // Returns true if point (x, z) is inside any building footprint (for _snap_targets_outside)

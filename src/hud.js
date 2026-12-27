@@ -47,6 +47,7 @@ export class HudSystem {
     this._navTimer = 0;
     this._toastTimer = 0;
     this.phoneTaken = false;
+    this.blips = [];
     this._mapTimer = 0;
     this._fpsFrames = 0;
     this._fpsAccum = 0;
@@ -589,6 +590,14 @@ export class HudSystem {
         ctx.fillRect(cx - 5.5, cy - 5.5, 11, 11);
         ctx.strokeRect(cx - 5.5, cy - 5.5, 11, 11);
       }
+    }
+
+    // police, the wedding, the runaway ram
+    for (const b of this.blips) {
+      const [bx, by] = toPx(b.x, b.z);
+      if (Math.hypot(bx - W / 2, by - H / 2) > W / 2 - 8) continue;
+      ctx.fillStyle = b.c; ctx.strokeStyle = '#111'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(bx, by, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
 
     // Active target marker (clamped to radar edge if off-screen!)

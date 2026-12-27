@@ -1345,6 +1345,7 @@ if (uSnow > 0.01) {
         const g = await this.gltfLoader.loadAsync(url);
         for (const [px, pz, pyaw, sc = 1.0] of list) {
           const m = g.scene.clone(true);
+          m.userData.prop = url;
           m.position.set(px, SIDEWALK_Y, pz);
           m.rotation.y = pyaw;
           if (sc !== 1.0) m.scale.setScalar(sc);
@@ -1373,6 +1374,7 @@ if (uSnow > 0.01) {
         const g = await phLoader.loadAsync(`/web-assets/props_ph/${slug}.glb?v=1`);
         for (const [px, pz, pyaw, sc = 1.0] of list) {
           const m = g.scene.clone(true);
+          if (yOff > 0) m.userData.prop = slug;
           m.position.set(px, yOff, pz);
           m.rotation.y = pyaw;
           if (sc !== 1.0) m.scale.setScalar(sc);

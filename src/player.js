@@ -528,7 +528,7 @@ export class PlayerController {
   }
 
   exitBike() {
-    if (!this.bike || !this.biking) return;
+    if (!this.bike || !this.biking || this.fallen) return;
     this.biking = false;
     this.bike.setActive(false);
     const sx = -Math.cos(this.bike.yaw);
@@ -581,6 +581,10 @@ export class PlayerController {
   update(dt, keys) {
     if (this.driving && this.car) {
       this.root.position.copy(this.car.position);
+      this._updateCamera(dt);
+      return;
+    }
+    if (this.fallen) {   // chaos.js has the bones
       this._updateCamera(dt);
       return;
     }
@@ -702,7 +706,7 @@ export class PlayerController {
       dampRate = 9.5;
     } else if (this.biking && this.bike) {
       const spd = Math.abs(this.bike.speed);
-      if (now - this._mouseMovedAt > 1000 && spd > 0.8) {
+      if (!this.fallen && now - this._mouseMovedAt > 1000 && spd > 0.8) {
         this.camYaw = lerpAngle(this.camYaw, this.bike.yaw + Math.PI, 1 - Math.exp(-3.8 * dt));
       }
       const ahead = clamp(spd * 0.10, 0.0, 1.3);
@@ -711,6 +715,7 @@ export class PlayerController {
       tgtZ = this.bike.position.z + Math.cos(this.bike.yaw) * ahead;
       pitch = clamp(this.camPitch, -0.42, 0.16) - 0.02;
       targetDist = clamp(PLAYER_CFG.camSpringBike + this._zoomOffset, 3.2, 6.8);
+      if (this.fallen && this.fallAt) { tgtX = this.fallAt.x; tgtY = this.fallAt.y + 0.75; tgtZ = this.fallAt.z; pitch = clamp(this.camPitch, -0.5, 0.1) - 0.1; targetDist = 5; }
       targetFov = PLAYER_CFG.camFov + clamp(spd * 0.65, 0, 10.0);
       dampRate = 10.5;
     } else {

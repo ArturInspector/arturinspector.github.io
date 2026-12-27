@@ -948,6 +948,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
 
   _setModel(p, m) {
     if (!m || m === p.m) return;
+    if (p.rag) this.chaos.release(p);
     if (p.near) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
     p.m = m;
     if (m.def.rb) { p.hat.w = 0; p.puff = 0; }
@@ -966,6 +967,21 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       if (dx * dx + dz * dz < m2) return true;
     }
     return false;
+  }
+
+  // someone who got up after a crash finds the nearest pavement and walks on
+  _homeEdge(p) {
+    let best = null, bd = 30;
+    for (let k = 0; k < 60; k++) {
+      const e = this._pickSeg()?.e;
+      if (!e || e.road || e.low) continue;
+      const dx = e.b.x - e.a.x, dz = e.b.z - e.a.z, t = Math.max(0, Math.min(1, ((p.x - e.a.x) * dx + (p.z - e.a.z) * dz) / (dx * dx + dz * dz || 1)));
+      const d = Math.hypot(p.x - e.a.x - dx * t, p.z - e.a.z - dz * t);
+      if (d < bd) { bd = d; best = [e, t]; }
+    }
+    if (!best) { p.sore = 3; return; }
+    if (bd > 6 && p.vis) { p.sore = 2; return; }
+    this._putOnEdge(p, best[0], best[1]); p.mode = 'walk';
   }
 
   _separateNear(dt) {
@@ -1048,7 +1064,17 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     return this._frustum.containsPoint(this._p) || dx * dx + dz * dz < 4;
   }
 
+  // an unposed copy of the person, for the soul (chaos.js)
+  cloneBody(p) {
+    const root = SkeletonUtils.clone(p.m.root);
+    root.scale.setScalar(p.m.norm); root.position.y = -p.m.minY * p.m.norm;
+    const g = new THREE.Group(); g.add(root);
+    if (p.m.clips.idle) { const x = new THREE.AnimationMixer(root); x.clipAction(p.m.clips.idle).play(); x.update(0.1); }
+    return g;
+  }
+
   _spawn(p, cx, cz, initial) {
+    if (p.rag) this.chaos.release(p);
     p.follow = null;
     if (p.near) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
     if (p.bench) { p.bench.used--; p.bench = null; }
@@ -1134,6 +1160,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
 
   // ---------------------------------------------------------------- per frame
   update(dt) {
+    this._now = (this._now || 0) + dt;
     if (!this.peds.length) return;
     const camObj = this.camera;
     camObj.updateMatrixWorld();
@@ -1159,6 +1186,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
         if (p.idleT <= 0 && p.e) p.mode = 'walk';
         this._place(p, p.bx, p.bz);
       }
+      if (p.sore > 0 && (p.sore -= dt) <= 0) this._homeEdge(p);
       if (p.dodgeT > 0) {
         p.dodgeT -= dt;
         const dec = Math.exp(-2.2 * dt);
@@ -1167,8 +1195,8 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       const dx = p.x - cx, dz = p.z - cz;
       p.d = Math.sqrt(dx * dx + dz * dz);
       if (p.d > RECYCLE_FAR) this._spawn(p, cx, cz, false);
-      p.vis = this._inView(p.x, p.z, cam);
-      if (this.realModels.length && p.mode !== 'sit') {
+      p.vis = Boolean(p.rag) || this._inView(p.x, p.z, cam);
+      if (this.realModels.length && p.mode !== 'sit' && !p.rag) {
         if (!p.m.def.tex && p.d < SWAP_IN && (!p.vis || p.d < NEAR_R + 3)) this._setModel(p, this._pickReal(p));
         else if (p.m.def.tex && p.d > SWAP_OUT && !p.vis && this.lowModels.length) this._setModel(p, this.lowModels[this.rng.int(0, this.lowModels.length - 1)]);
       }
@@ -1178,7 +1206,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     this._fillRing(cx, cz, cam);
 
     // nearest visible ones get a real skeleton
-    const want = this.peds.filter((p) => p.vis && p.d < NEAR_R).sort((a, b) => a.d - b.d).slice(0, NEAR_MAX);
+    const want = this.peds.filter((p) => p.rag || (p.vis && p.d < NEAR_R)).sort((a, b) => (a.rag ? -1 : a.d) - (b.rag ? -1 : b.d)).slice(0, NEAR_MAX);
     const wantSet = new Set(want);
     for (const p of this.peds) {
       if (p.near && !wantSet.has(p)) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
@@ -1198,6 +1226,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
         near++;
         const s = p.near;
         s.holder.visible = true;
+        if (p.rag) { s.body.castShadow = true; continue; }   // chaos.js moves the bones
         s.holder.position.set(x, p.y, z);
         s.holder.rotation.y = p.yaw;
         s.holder.scale.setScalar(sc);
@@ -1340,8 +1369,14 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       if (p.d > 60 || Math.abs(p.y - y) > 2) continue;
       const dx = p.x - x, dz = p.z - z;
       const d2 = dx * dx + dz * dz;
-      if (d2 > 3.4 * 3.4 || d2 < 0.01) continue;
+      if (d2 > 3.4 * 3.4 || d2 < 0.01 || p.rag) continue;
       const d = Math.sqrt(d2);
+      if (this.chaos && spd > 4.2) {
+        // some jump aside in time, the others stare at the headlight
+        if (!(p.seenT > this._now)) { p.seenT = this._now + 3; p.slowpoke = p.mode === 'sit' || Math.random() < 0.6; }
+        if (d < r + 0.5) { if (this.chaos.knock(p, vx, vz, spd)) { res.knocked = (res.knocked || 0) + 1; continue; } }
+        if (p.slowpoke) { p.pauseT = Math.max(p.pauseT, 0.6); continue; }
+      }
       const push = d < 1.3 ? 1.8 : 0.85;
       p.dodgeX += (dx / d) * push;
       p.dodgeZ += (dz / d) * push;
