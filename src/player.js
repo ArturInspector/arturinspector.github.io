@@ -150,6 +150,9 @@ function buildThermalBackpack() {
   bag.add(handle);
   return bag;
 }
+// where the wrists are when the hands lie on the grips of the scooter, metres from its middle
+const GRIP = { x: 0.39, y: 1.15, z: 0.215 };
+
 export class PlayerController {
   constructor(scene, camera, physics) {
     this.scene = scene;
@@ -384,6 +387,37 @@ export class PlayerController {
     bone.updateMatrixWorld(true);
   }
 
+  // An arm that ends on the grip of the handlebar: the elbow bends as far as it has to, the fingers close round the bar.
+  // side: 1 the left hand (+x of the avatar), -1 the right one
+  _holdBar(arm, fore, hand, side) {
+    if (!arm || !fore || !hand) return;
+    const T = (this._bar ??= { m: new THREE.Matrix4(), s: new THREE.Vector3(), e: new THREE.Vector3(), w: new THREE.Vector3(), t: new THREE.Vector3(), d: new THREE.Vector3(), n: new THREE.Vector3(), a: new THREE.Vector3(), c: new THREE.Vector3(), x: new THREE.Vector3(), q: new THREE.Quaternion(), p: new THREE.Quaternion(), m1: new THREE.Matrix4(), m2: new THREE.Matrix4() });
+    this.avatarYaw.updateWorldMatrix(true, false); T.m.copy(this.avatarYaw.matrixWorld).invert();
+    const at = (o, v) => o.getWorldPosition(v).applyMatrix4(T.m);
+    at(arm, T.s); at(fore, T.e); at(hand, T.w);
+    const l1 = T.s.distanceTo(T.e), l2 = T.e.distanceTo(T.w);
+    T.t.set(side * GRIP.x, GRIP.y, GRIP.z); T.d.subVectors(T.t, T.s);
+    const d = Math.min(T.d.length(), (l1 + l2) * 0.995), k = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - k * k));
+    T.d.normalize(); T.n.set(side * 0.55, -0.8, -0.2); T.n.addScaledVector(T.d, -T.n.dot(T.d)).normalize();      // elbows out and down
+    this._aimBone(arm, fore, T.a.copy(T.d).multiplyScalar(k).addScaledVector(T.n, h).normalize());
+    at(fore, T.e); this._aimBone(fore, hand, T.a.subVectors(T.t, T.e).normalize());
+    const f = (hand.userData.fingers ??= this._fingers(hand)); if (!f) return;
+    // the palm lies on the bar: knuckles along it, fingers forward
+    const basis = (m, z, x) => { z.normalize(); x.addScaledVector(z, -x.dot(z)).normalize(); return m.makeBasis(x, T.c.crossVectors(z, x), z); };
+    at(hand, T.w); at(f[2][0], T.a).sub(T.w); at(f[4][0], T.x).sub(at(f[1][0], T.n)); basis(T.m1, T.a, T.x);
+    basis(T.m2, T.a.set(0, -0.22, 0.97), T.x.set(side, -0.08, 0.12));
+    T.q.setFromRotationMatrix(T.m2.multiply(T.m1.transpose())); this.avatarYaw.getWorldQuaternion(T.p);
+    T.q.premultiply(T.p).multiply(T.p.invert());
+    hand.quaternion.copy(hand.parent.getWorldQuaternion(this._tmpQ4).invert().multiply(T.q.multiply(hand.getWorldQuaternion(this._tmpQ3)))); hand.updateMatrixWorld(true);
+    for (let i = 1; i < 5; i++) { this._aimBone(f[i][0], f[i][1], T.a.set(0, -0.72, 0.69)); this._aimBone(f[i][1], f[i][2], T.a.set(0, -0.8, -0.6)); f[i][2].quaternion.copy(f[i][1].quaternion); }
+    this._aimBone(f[0][0], f[0][1], T.a.set(-side * 0.45, -0.55, 0.7)); this._aimBone(f[0][1], f[0][2], T.a.set(side * 0.25, -0.75, 0.6));
+  }
+
+  _fingers(hand) {
+    const by = {}; hand.traverse((o) => { const m = /Finger(\d)(\d?)$/.exec(o.name); if (m) (by[m[1]] ??= [])[Number(m[2] || 0)] = o; });
+    return [0, 1, 2, 3, 4].every((i) => by[i]?.[2]) && by;
+  }
+
   _applyPedRidePose() {
     const e = this._skinEntry;
     if (!e || !this.avatarYaw) return;
@@ -398,18 +432,16 @@ export class PlayerController {
       this._aimBone(b.lLeg, b.lFoot, new THREE.Vector3(-0.02, -0.96, -0.26).normalize());
       this._aimBone(b.rUpLeg, b.rLeg, new THREE.Vector3(-0.22, -0.45, 0.86).normalize());
       this._aimBone(b.rLeg, b.rFoot, new THREE.Vector3(0.02, -0.96, -0.26).normalize());
-      this._aimBone(b.lArm, b.lFore, new THREE.Vector3(0.32, -0.48, 0.81).normalize());
-      this._aimBone(b.lFore, b.lHand, new THREE.Vector3(0.08, -0.18, 0.98).normalize());
-      this._aimBone(b.rArm, b.rFore, new THREE.Vector3(-0.32, -0.48, 0.81).normalize());
-      this._aimBone(b.rFore, b.rHand, new THREE.Vector3(-0.08, -0.18, 0.98).normalize());
+      this._holdBar(b.lArm, b.lFore, b.lHand, 1);
+      this._holdBar(b.rArm, b.rFore, b.rHand, -1);
       return;
     }
     if (e.def.rig !== 'ped') return;
     e.root.position.set(e.baseX, e.baseY - 0.04, e.baseZ - 0.05);
     this.avatarYaw.updateMatrixWorld(true);
     this._aimBone(b.spine, b.neck, new THREE.Vector3(0.0, 0.985, 0.17).normalize());
-    this._aimBone(b.lFore, b.lHand, new THREE.Vector3(0.10, -0.58, 0.81).normalize());
-    this._aimBone(b.rFore, b.rHand, new THREE.Vector3(-0.10, -0.58, 0.81).normalize());
+    this._holdBar(b.lArm, b.lFore, b.lHand, 1);
+    this._holdBar(b.rArm, b.rFore, b.rHand, -1);
   }
 
   async setup(spawn, initialSkin = 'rb_male_17') {
