@@ -321,6 +321,7 @@ async function boot() {
     if (roses) roses.count = winter ? 0 : roses.instanceMatrix.count;   // its own LOD drives .visible
     look.setSeason(season);
     crowd.setSeason(season);
+    if (street) street.summer.visible = !winter;   // tables on the pavement are put away for the winter
     applySnow(winter ? 0.92 : 0.0);
     applySmog(weather === 'smog' ? 0.95 : 0.0);
     applyWetness(precip && !winter ? 0.85 : season === 'summer' ? 0.12 : 0.28);

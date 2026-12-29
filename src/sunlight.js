@@ -18,7 +18,7 @@ export function patchSunlight(cascade) {
   // shadows of drifting clouds. No uniform reaches every material, so the far light carries it in its unused shadow strength:
   // whole part = drift in decimetres, fraction = how dark
   C.shadowmap_pars_fragment += `
-float cloudHash( vec2 p ) { p = mod( p, 32.0 ); return fract( sin( p.x * 12.99 + p.y * 78.23 ) * 4375.85 ); }
+float cloudHash( vec2 p ) { p = fract( mod( p, 32.0 ) * vec2( 0.1031, 0.1137 ) ); p += dot( p, p.yx + 33.33 ); return fract( ( p.x + p.y ) * p.x * 7.13 ); }
 float cloudNoise( vec2 p ) { vec2 i = floor( p ), f = p - i; f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( cloudHash( i ), cloudHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( cloudHash( i + vec2( 0.0, 1.0 ) ), cloudHash( i + 1.0 ), f.x ), f.y ); }
 float cloudShade( vec2 p, float k ) { float a = fract( k ); if ( a < 0.02 ) return 1.0; p = ( p + vec2( floor( k ) * 0.1, floor( k ) * 0.05 ) ) / 256.0; return 1.0 - a * smoothstep( 0.50, 0.72, cloudNoise( p ) * 0.72 + cloudNoise( p * 2.0 + 7.0 ) * 0.28 ); }
 `;
@@ -40,7 +40,7 @@ float cloudShade( vec2 p, float k ) { float a = fract( k ); if ( a < 0.02 ) retu
 		_sh = 0.30 + 0.70 * _sh;   // a crown is not a solid body: some light always gets through the leaves
 		#endif
 		#if NUM_DIR_LIGHT_SHADOWS > 1
-		_sh *= cloudShade( (vec4( - vViewPosition, 0.0 ) * viewMatrix).xz + cameraPosition.xz, directionalLightShadows[ 1 ].shadowIntensity );
+		if ( _sh > 0.01 ) _sh *= cloudShade( (vec4( - vViewPosition, 0.0 ) * viewMatrix).xz + cameraPosition.xz, directionalLightShadows[ 1 ].shadowIntensity );
 		#endif
 		directLight.color *= _sh;
 	}

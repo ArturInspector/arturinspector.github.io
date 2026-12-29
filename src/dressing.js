@@ -143,14 +143,14 @@ const STALLS = [
 const RATE = { primary: 25, secondary: 28, tertiary: 42, residential: 90, living_street: 90, unclassified: 80 };
 
 export class Dressing {
-  constructor({ scene, physics, data, builder, shared, loader }) { Object.assign(this, { physics, data, builder, shared, loader }); this.root = new THREE.Group(); this.root.name = 'Dressing'; scene.add(this.root); this.stats = {}; }
+  constructor({ scene, physics, data, builder, shared, loader }) { Object.assign(this, { physics, data, builder, shared, loader }); this.root = new THREE.Group(); this.root.name = 'Dressing'; scene.add(this.root); this.summer = new THREE.Group(); this.root.add(this.summer); this.stats = {}; }
 
   async build() {
     const lists = this._set(), F = (name, parts, list, far, tall = 60) => {
       if (!list.length) return;
       const M = new Float32Array(list.length * 16), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1);
       list.forEach(([x, z, yaw], i) => m.compose(p.set(x, SIDEWALK_Y, z), q.setFromAxisAngle(up, yaw), s).toArray(M, i * 16));
-      this.builder.lodSets.push(new Field(this.root, name, M, [{ parts: parts[0], maxDist: tall, castShadow: true }, { parts: parts[1] || parts[0], maxDist: far }], { step: 6 }));
+      this.builder.lodSets.push(new Field(/terrace/.test(name) ? this.summer : this.root, name, M, [{ parts: parts[0], maxDist: tall, castShadow: true }, { parts: parts[1] || parts[0], maxDist: far }], { step: 6 }));
       this.stats[name] = list.length;
     };
     const mat = vertexMat(), one = (g) => [[{ geometry: g, material: mat }]];

@@ -1688,7 +1688,7 @@ if (uSnow > 0.01) {
             for (const m of [o.material].flat()) if (/^shop_interior/.test(m?.name || '')) shopInterior(m, this.shared);
             if (/glass/.test(o.material?.name || '') && !/stained|panel/.test(o.material.name) && !o.material.map && !LITE_GLASS) {
               const own = root === node || root.parent;   // a detailed copy that comes later is not in the scene yet
-              o.updateWorldMatrix(true, false); if (windowRooms(o, own ? 1 : sc, own ? node.position.y : 0)) windowGlass(o.material, this.shared);
+              o.updateWorldMatrix(true, false); if (windowRooms(o, own ? 1 : sc, own ? node.position.y : 0)) windowGlass(o.material, this.shared, !/opera|drama|krsu|museum|white_house|cinema/.test(lm.name));
             }
             if (!LITE_GLASS) for (const m of [o.material].flat()) if (m && !/glass|screen|sign|shop_interior/i.test(m.name || '')) weathered(m, node.position.y);
             if (lm.name === 'tsum_aichurek') {

@@ -80,10 +80,10 @@ export function windowRooms(mesh, scale = 1, low = 0) {
   g.setAttribute('aWin', new THREE.BufferAttribute(win, 4)); g.setAttribute('aWinId', new THREE.BufferAttribute(id, 2)); mesh.geometry = g; return true;
 }
 
-export function windowGlass(mat, shared) {
+export function windowGlass(mat, shared, trade = true) {   // trade: wide panes below are shops; theatres, museums and a university have none
   if (mat.userData.room) return; mat.userData.room = true; tex ??= goods();
   mat.map = null; mat.color.set(0x0b0d0f); mat.roughness = 0.07; mat.metalness = 0; mat.envMapIntensity = 1.5;
-  mat.customProgramCacheKey = () => 'window-room';
+  mat.customProgramCacheKey = () => `window-room-${trade}`;
   mat.onBeforeCompile = (s) => {
     s.uniforms.tGoods = { value: tex }; s.uniforms.uNight = shared.uNight;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aWin; attribute vec2 aWinId; varying vec4 vWin; varying vec2 vWinId; varying vec3 vRoomP; varying vec3 vRoomN;')
@@ -93,7 +93,7 @@ uniform sampler2D tGoods; uniform float uNight; varying vec4 vWin; varying vec2 
 float wh(float a) { return fract(sin(a * 12.9898 + 4.1) * 43758.5453); }
 vec4 winLook() {                                                   // colour of what is behind the pane; w: share of the frame
   float id = floor(vWinId.x + 0.5), base = vWinId.y, W = vWin.z, H = vWin.w; if (id < 0.5) return vec4(0.02, 0.022, 0.025, 0.0);
-  vec2 px = fwidth(vWin.xy) + 1e-5; bool shop = W > 1.9 && H > 1.5 && base < 1.6;
+  vec2 px = fwidth(vWin.xy) + 1e-5; bool shop = ${trade} && W > 1.9 && H > 1.5 && base < 1.6;
   float n = max(1.0, floor(W / (shop ? 2.1 : 0.95) + 0.5)), cw = W / n, bar = shop ? 0.035 : 0.045, cx = abs(fract(vWin.x / cw + 0.5) - 0.5) * cw;
   float fr = 1.0 - smoothstep(bar - px.x * 0.5, bar + px.x, cx); float ey = min(vWin.y, H - vWin.y);
   fr = max(fr, 1.0 - smoothstep(bar * 1.4 - px.y * 0.5, bar * 1.4 + px.y, ey));
@@ -126,7 +126,7 @@ vec4 winLook() {                                                   // colour of 
   }
   return vec4(c, clamp(fr, 0.0, 1.0));
 }`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\nvec4 winC = winLook(); diffuseColor.rgb = mix(diffuseColor.rgb, vWin.z > 1.9 && vWin.w > 1.5 && vWinId.y < 1.6 ? vec3(0.09, 0.095, 0.10) : vec3(0.62, 0.61, 0.58), winC.a);')
+      .replace('#include <color_fragment>', `#include <color_fragment>\nvec4 winC = winLook(); diffuseColor.rgb = mix(diffuseColor.rgb, ${trade} && vWin.z > 1.9 && vWin.w > 1.5 && vWinId.y < 1.6 ? vec3(0.09, 0.095, 0.10) : vec3(0.62, 0.61, 0.58), winC.a);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, winC.a);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += winC.rgb * (1.0 - winC.a) * (1.0 - 0.7 * pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 4.0));');
   };
