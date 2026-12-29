@@ -8,6 +8,7 @@ import { SKYLINE, buildFoothills, buildSites } from './skyline.js';
 import { buildMuseum } from './museum.js';
 import { NightLamps } from './nightLamps.js';
 import * as THREE from 'three';
+import { treePits, rootFlare, rightSide } from './treePits.js';
 import { wallBands, WallKits, acGeometry, paintedMaterial } from './facadeRelief.js';
 import { hedgeField } from './hedge.js';
 import { buildMountains } from './mountains.js';
@@ -180,6 +181,7 @@ const LANDMARK_R = 1300;     // m
 const CAM_SHOT = new URLSearchParams(globalThis.location?.search).has('cam');
 const START_R = 450;         // m: models without a light far version: the near ones are there before the start button, the others come one by one right after
 
+const LITE_TREES = new URLSearchParams(location.search).get('lite') === '1';
 const RELIEF = new URLSearchParams(location.search).get('relief') !== '0';   // cornices, sills, pipes: facadeRelief.js
 
 export class CityBuilder {
@@ -914,21 +916,24 @@ export class CityBuilder {
         return { m, minY: m.geometry.boundingBox?.min.y ?? 0 };
       }).sort((a, b) => a.minY - b.minY);
       return {
-        barkGeo: prep(sorted[0].m),
+        barkGeo: rightSide(prep(sorted[0].m)),
         leafGeo: sorted[1] ? prep(sorted[1].m) : null,
       };
     };
 
     const lod1Models = [];
-    const lod2Models = [];
+    const lod2Models = [], lod0Models = [];   // lod0: a few paces round the camera
     await Promise.all(kinds.map(async (kname, idx) => {
       try {
-        const [g1, g2] = await Promise.all([
+        const [g1, g2, g0] = await Promise.all([
           this.gltfLoader.loadAsync(`/web-assets/trees/${kname}_lod1.glb`),
           this.gltfLoader.loadAsync(`/web-assets/trees/${kname}_lod2.glb`),
+          RELIEF && !LITE_TREES ? this.gltfLoader.loadAsync(`/web-assets/trees/${kname}_lod0.glb`) : null,
         ]);
         lod1Models[idx] = extractTreePrim(g1.scene);
         lod2Models[idx] = extractTreePrim(g2.scene);
+        if (g0) lod0Models[idx] = extractTreePrim(g0.scene);
+        if (RELIEF) for (const q of [lod0Models[idx], lod1Models[idx]]) if (q) q.barkGeo = rootFlare(q.barkGeo, trunkR[idx]);
       } catch (e) {
         console.warn('Tree GLB load failed', kname, e);
       }
@@ -1067,6 +1072,7 @@ if (uSnow > 0.01) {
       if (!near.length) continue;
       const far = imp(kk);
       const levels = [
+        ...(lod0Models[kk] ? [{ parts: treeParts(lod0Models[kk]), maxDist: 20, castShadow: true, cell: 120 }] : []),
         { parts: near, maxDist: 45, castShadow: true, cell: 120 },
         { parts: mid, maxDist: TREE_MID, castShadow: false, cell: 120 },
       ];
@@ -1082,6 +1088,7 @@ if (uSnow > 0.01) {
       });
     }
 
+    if (RELIEF && this.renderer) treePits(this.renderer, holder, this.data.trees || [], this.groundTex.splat, this.blockRect, this.groundTex.dirtAlbedo, SIDEWALK_Y, this.lodSets);
     const ctx = [];
     for (const t of this.data.ctx_trees || []) {
       const s2 = t[2] / 16.0;
@@ -2309,7 +2316,7 @@ if (uSnow > 0.01) {
     this._dry = dry; this._thaw = thaw;
     const twins = this.matteTwins ??= new Map();
     for (const [o, full] of this.groundMeshes) {
-      if (!twins.has(full)) twins.set(full, matte(full, /asphalt/.test(full.customProgramCacheKey()) ? 0.34 : 0.10));
+      if (!twins.has(full)) twins.set(full, matte(full, /asphalt/.test(full.customProgramCacheKey()) ? 0.11 : 0.07));
       o.material = dry && !(thaw && /asphalt/.test(full.customProgramCacheKey())) ? twins.get(full) : full;
     }
   }

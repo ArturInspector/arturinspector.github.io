@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeRng } from './config.js';
+import { msUniforms, MS_PARS } from './weather.js';
 
 // Shop windows with a room behind them (interior mapping): the pane is flat, the ray of the eye goes on through it and meets
 // shelves, a floor and a ceiling with lamps. Four kinds of shop: groceries, clothes, a cafe, household goods.
@@ -139,8 +140,11 @@ export function weathered(mat, ground) {
   if (mat.userData.aged || mat.onBeforeCompile !== plain || !mat.isMeshStandardMaterial || mat.transparent || mat.emissiveMap || mat.metalness > 0.5 || (mat.emissive?.getHex() && mat.emissiveIntensity > 0)) return; mat.userData.aged = true;
   const key = `aged-${ground.toFixed(1)}`; mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = (s) => {
+    msUniforms(s.uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAgeP; varying vec3 vAgeN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAgeP = (modelMatrix * vec4(position, 1.0)).xyz; vAgeN = mat3(modelMatrix) * objectNormal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+${MS_PARS}
+vec3 gAgeN = vec3(0.0);
 varying vec3 vAgeP; varying vec3 vAgeN;
 float ageH(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
 float ageV(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ageH(i), ageH(i + vec2(1, 0)), f.x), mix(ageH(i + vec2(0, 1)), ageH(i + vec2(1, 1)), f.x), f.y); }`)
@@ -150,7 +154,13 @@ float ageV(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f
   float tone = ageV(vec2(a, h) * 0.23) * 0.6 + ageV(vec2(a, h) * 0.9 + 7.0) * 0.4;
   float drip = smoothstep(0.52, 0.95, ageV(vec2(a * 3.1, h * 0.16)) * 0.65 + ageV(vec2(a * 9.0, h * 0.35 + 3.0)) * 0.35) * smoothstep(0.35, 0.75, ageV(vec2(a * 0.21, h * 0.12) + 19.0));
   float splash = smoothstep(1.3, 0.0, h + 0.7 * ageV(vec2(a * 1.7, h * 1.2)) - 0.25);
-  vec3 c = diffuseColor.rgb; c *= mix(1.0, 0.86 + 0.24 * tone, side); c = mix(c, c * vec3(0.60, 0.56, 0.50), drip * 0.55 * side * (0.4 + 0.6 * far)); c = mix(c, c * vec3(0.55, 0.50, 0.43), splash * 0.62 * side); diffuseColor.rgb = c; }`);
+  vec3 c = diffuseColor.rgb; c *= mix(1.0, 0.86 + 0.24 * tone, side); c = mix(c, c * vec3(0.60, 0.56, 0.50), drip * 0.55 * side * (0.4 + 0.6 * far)); c = mix(c, c * vec3(0.55, 0.50, 0.43), splash * 0.62 * side);
+  // trowelled plaster: grain and waves that the light catches at a flat angle, rain streaks and soot as on every other wall of the city
+  if (side > 0.5) { vec2 ap = vec2(a, h); vec3 grain = vec3(0.0, 0.0, 1.0), at = normalize(vec3(-an.z, 0.0, an.x)); if (abs(an.x) <= abs(an.z)) at *= -sign(an.z); else at *= sign(an.x);
+    msConcrete(c, grain, ap * 1.15, 0.55); vec2 w0 = vec2(ageV(ap * 1.3 + 0.12) - ageV(ap * 1.3 - vec2(0.12, -0.12)), ageV(ap * 1.3 + 0.12) - ageV(ap * 1.3 + vec2(0.12, -0.12)));
+    msAge(c, ap, h, 0.55); gAgeN = (at * (grain.x + w0.x * 0.35) + vec3(0.0, 1.0, 0.0) * (grain.y + w0.y * 0.35)) * far; }
+  diffuseColor.rgb = c; }`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(gAgeN, 0.0)).xyz * 0.8);');
   };
   mat.needsUpdate = true;
 }

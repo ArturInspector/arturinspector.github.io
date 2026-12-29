@@ -165,7 +165,7 @@ export function matte(m, sheen) {
     m.onBeforeCompile(shader, renderer);
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
 #ifdef USE_FOG
-  outgoingLight += fogColor * ${sheen.toFixed(2)} * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+  outgoingLight += mix(vec3(dot(fogColor, vec3(0.333))), fogColor, 0.35) * ${sheen.toFixed(2)} * (0.35 + 0.65 * smoothstep(0.02, 0.12, diffuseColor.g)) * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
 #endif
 #include <opaque_fragment>`);
   };
@@ -340,6 +340,14 @@ if (_inside && _w_pave < 1.0) {
 }
 
 vec2 _puv = vec2(_p.x, -_p.y) / 2.2;
+// bricks stand above their joints: the picture slides with the eye, the higher edge shades the joint behind it
+float _brk = 1.0 - smoothstep(9.0, 20.0, distance(vWPos, cameraPosition)), _bsh = 0.0;
+if (_brk > 0.0) {
+  vec3 _ev = normalize(cameraPosition - vWPos); vec2 _es = vec2(_ev.x, -_ev.z) / max(_ev.y, 0.22) * (0.016 / 2.2) * _brk;
+  float _h1 = texture2D(pave_arm, _puv).r; _puv -= _es * (1.0 - _h1);
+  float _h2 = texture2D(pave_arm, _puv).r, _h3 = texture2D(pave_arm, _puv + vec2(uSunDir.x, -uSunDir.z) / max(uSunDir.y, 0.25) * (0.012 / 2.2)).r;
+  _bsh = clamp((_h3 - _h2) * 2.2, 0.0, 1.0) * _brk * (1.0 - uNight);
+}
 vec3 _pave = texture2D(pave_albedo, _puv).rgb;
 vec3 _parm = texture2D(pave_arm, _puv).rgb;
 vec3 _pnrm = texture2D(pave_normal, _puv).rgb;
@@ -348,6 +356,7 @@ float _th = h21(_tile);
 // Authentic warm red-brown/tan Bishkek interlocking street brick (брусчатка)
 _pave = mix(vec3(dot(_pave, vec3(0.3, 0.55, 0.15))), _pave, 0.68) * vec3(0.86, 0.84, 0.80);
 _pave *= 0.88 + 0.22 * h21(_tile + 11.0);
+_pave *= (1.0 - 0.45 * _bsh) * mix(1.0, 0.55 + 0.45 * _parm.r, 0.8);
 float _missing = 0.0;   // as on the asphalt: noise only where it shows
 if (_w_pave > 0.0) {
   _pave = mix(_pave, _pave * vec3(0.92, 0.89, 0.83), smoothstep(0.4, 0.8, fbm(_p * 0.25)));
@@ -420,7 +429,8 @@ _col = mix(_col, _asph, _w_asph * (1.0 - _asph_hole));
 _rough = mix(_rough, 0.82, _w_asph * (1.0 - _asph_hole));
 _col = mix(_col, _grass, _w_grass * (1.0 - _w_pave));
 _rough = mix(_rough, 0.95, _w_grass * (1.0 - _w_pave));
-float _pave_w = _w_pave * (1.0 - _missing);
+float _joint = clamp(1.0 - _parm.r, 0.0, 1.0);   // at its edge the paving is lost brick by brick: earth fills the joints first
+float _pave_w = (_w_gran > 0.5 || _sq > 0.5 ? _w_pave : smoothstep(0.0, 0.22, _w_pave * 1.25 - _joint * 0.8 - 0.30 * h21(floor(_puv * vec2(9.0, 20.0))) * step(_w_pave, 0.98))) * (1.0 - _missing);
 _col = mix(_col, _pave, _pave_w);
 _rough = mix(_rough, _parm.g * 0.95, _pave_w);
 _nrm = mix(_nrm, _pnrm, _pave_w);
@@ -479,7 +489,8 @@ diffuseColor.rgb = _col;
 `,
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(_rough, 0.02, 1.0);')
-      .replace('#include <normal_fragment_maps>', 'normal = horizNormalToView(_nrm);')
+      .replace('#include <normal_fragment_maps>', '_nrm.xy = 0.5 + (_nrm.xy - 0.5) * mix(1.0, 1.35, _pave_w * (1.0 - _puddle));\nnormal = horizNormalToView(_nrm);')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectSpecular *= mix(0.30, 1.0, max(max(_puddle, _damp), uSnow));')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);\ngl_FragColor.a = 1.0 - smoothstep(0.35, 0.6, uWetness) * (1.0 - uSnow) * mix(0.34 * (1.0 - _w_grass), 1.0, _puddle);   // for src/wet.js');
   };
   return mat;
@@ -610,7 +621,7 @@ _base *= mix(vec3(1.0), vec3(1.06, 0.95, 0.86), smoothstep(190.0, 110.0, abs(_p.
 float _tw = exp(-pow((_d_lane - 0.85) / 0.36, 2.0)) * smoothstep(2.4, 1.8, _d_lane);
 // noise is counted only where its mask lets it show (the same picture, a good part of the work gone); textures stay outside the branches
 float _coil = exp(-pow(_d_lane / 0.22, 2.0)); if (_coil > 0.002) _coil *= 0.6 + 0.4 * fbm3(_p * 0.4); else _coil = 0.0;
-_base = mix(_base, _base * 0.82, _tw * 0.50);
+_base = mix(_base, _base * 0.74, _tw * 0.70);
 // Keep wheel tracks subtle & matte on dry roads so low evening sun never creates neon pink stripes
 _rgh = mix(_rgh, max(_rgh * 0.90, 0.58), _tw);
 _base = mix(_base, _base * vec3(0.58, 0.58, 0.56), _coil * 0.45);
@@ -621,17 +632,17 @@ vec2 _fc = fract(_p / vec2(7.0, 4.5));
 float _ph = h21(_cell);
 vec2 _lo = h22(_cell) * 0.35;
 vec2 _hi = 0.6 + h22(_cell + 5.0) * 0.4;
-float _pm = step(0.93, _ph) * step(_lo.x, _fc.x) * step(_fc.x, _hi.x) * step(_lo.y, _fc.y) * step(_fc.y, _hi.y);
-_base = mix(_base, mix(_base, _fresh * 0.85, 0.55), _pm);
+float _pm = step(0.86, _ph) * step(_lo.x, _fc.x) * step(_fc.x, _hi.x) * step(_lo.y, _fc.y) * step(_fc.y, _hi.y);
+_base = mix(_base, _base * (h21(_cell + 3.0) < 0.6 ? 0.66 : 1.28), _pm);   // new patches are black, old ones have gone grey
 float _seam = _pm * (1.0 - smoothstep(0.0, 0.015, min(min(_fc.x - _lo.x, _hi.x - _fc.x), min(_fc.y - _lo.y, _hi.y - _fc.y))));
 _base = mix(_base, vec3(0.06), _seam);
 
 float _crack = smoothstep(0.56, 0.74, fbm3(_p * 0.2 + 9.0)); if (_crack > 0.0) _crack *= smoothstep(0.014, 0.0, abs(fbm3(_p * 0.65 + 4.0) - 0.5));
 float _lcrack = smoothstep(0.62, 0.76, fbm3(_p * 0.07)); if (_lcrack > 0.0) _lcrack *= smoothstep(0.009, 0.0, abs(fbm3(_p * vec2(0.15, 0.8)) - 0.5));
-_base = mix(_base, _base * 0.42, max(_crack, _lcrack) * 0.7 * (1.0 - _pm));
+_base = mix(_base, _base * 0.42, max(_crack, _lcrack) * 0.9 * (1.0 - _pm));
 
 float _seal = smoothstep(0.60, 0.67, fbm3(_p * 0.09 + 55.0)); if (_seal > 0.0) _seal *= smoothstep(0.008, 0.002, abs(fbm3(_p * 0.45 + 21.0) - 0.5));
-_base = mix(_base, _base * 0.54, _seal * 0.45 * (1.0 - _pm));
+_base = mix(_base, _base * 0.42, _seal * 0.8 * (1.0 - _pm));
 float _oil = smoothstep(1.2, 2.5, _d_in); if (_oil > 0.0) _oil *= smoothstep(0.72, 0.8, fbm3(_p * 0.9 + 31.0));
 _base = mix(_base, _base * 0.55, _oil * 0.6);
 
@@ -722,7 +733,7 @@ _yc = mix(_yc, vec3(0.225, 0.190, 0.140) * (0.75 + 0.5 * vnoise(_p * 13.0)), _du
 _yc = mix(_yc, vec3(0.045), smoothstep(0.75, 0.85, fbm3(_p * 1.4 + 31.0)) * 0.7 * (1.0 - _dust));
 if (_dust > 0.0) { vec2 _lt = voronoiFast(_p * 9.0);
 _yc = mix(_yc, mix(vec3(0.20, 0.13, 0.05), vec3(0.24, 0.21, 0.08), fract(_lt.y * 9.1)), smoothstep(0.32, 0.2, _lt.x) * step(1.0 - _dust * 0.28, _lt.y)); } }
-_rough = max(_rough, 0.8 * _dust);` : 'vec3 _yc = _col * 0.34;'}
+_rough = max(_rough, 0.8 * _dust);` : 'vec3 _yc = _col * 0.46;'}
 ${'if (inApron(vWPos.xz)) _col = mix(_col, vec3(dot(_col, vec3(0.333))) * vec3(1.10, 1.02, 0.95), 0.6);'}
 float _nrA = 1.0 - smoothstep(3.0, 22.0, length(vWPos - cameraPosition));
 if (_nrA > 0.0 && uSnow < 0.5) {   // stones of the mix, a few paces round the camera: light chips and dark binder between them
@@ -740,6 +751,8 @@ diffuseColor.rgb = mix(_yc, _col, clamp(uSnow * 1.15, 0.0, 1.0));
 }
 #include <opaque_fragment>`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(_rough, 0.02, 1.0);')
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+reflectedLight.indirectSpecular *= mix(0.22, 1.0, max(max(_water, _damp), step(0.01, uSnow)));   // rough stone: at a flat angle the chips hide the sky from each other`)
       .replace('#include <normal_fragment_maps>', 'if (uSnow < 0.5) _nrm.xy = 0.5 + (_nrm.xy - 0.5) * 0.55;   // a road is rolled flat: full bumps read as creased leather in low sun\nnormal = horizNormalToView(_nrm);')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);\ngl_FragColor.a = 1.0 - smoothstep(0.35, 0.6, uWetness) * (1.0 - uSnow) * mix(0.55, 1.0, _water);   // for src/wet.js');
   };
@@ -1622,6 +1635,11 @@ vWPos = (modelMatrix * _lwp).xyz;
         `#include <map_fragment>
 vec4 _t = texture2D(leaf_tex, vLUv);
 if (_t.a < alpha_cut) discard;
+float _cd = length(vViewPosition);
+if (_cd < 60.0) {   // a card seen from its edge is a smear of stretched leaves
+  vec3 _cn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+  if (abs(dot(_cn, vViewPosition / _cd)) < 0.10 + 0.16 * h21(floor(vLUv * 46.0) + 2.0)) discard;
+}
 vec3 _c = _t.rgb;
 _c *= mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.04, 0.98), vTint) * (0.86 + vCrand * 0.26);
 float _lum = dot(_c, vec3(0.3, 0.55, 0.15));
@@ -1631,7 +1649,7 @@ vec3 _orange = vec3(0.56, 0.28, 0.07) * (0.6 + _lum * 2.0);
 _c = mix(_c, mix(_yellow, _orange, step(0.7, vTint)), _a);
 float _dz = dust * (0.5 + 0.5 * h21(floor(vLUv * 37.0) + vTint)) * (1.0 - clamp(vHgt / 16.0, 0.0, 1.0) * 0.6);
 _c = mix(_c, vec3(0.34, 0.33, 0.27) * (0.6 + _lum * 1.6), _dz * 0.5);
-float _occ = mix(${real ? '0.74' : '0.56'}, 1.0, vAo);
+float _occ = mix(${real ? '0.56' : '0.56'}, 1.0, vAo);
 _c *= _occ;
 vec2 _lc = floor(vLUv * 46.0);   // about one leaf of the atlas
 float _lh = h21(_lc + vTint * 7.0), _lnear = 1.0 - smoothstep(0.35, 1.3, fwidth(vLUv.x * 46.0) + fwidth(vLUv.y * 46.0));
@@ -1724,11 +1742,13 @@ vBUv = uv;`,
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-vec3 _b = diffuseColor.rgb * vec3(${FX_CFG.yard ? '1.45, 1.36, 1.22' : '0.68, 0.64, 0.59'});
+vec3 _b = mix(vec3(dot(diffuseColor.rgb, vec3(0.35, 0.5, 0.15))), diffuseColor.rgb, 0.42) * vec3(0.98, 0.92, 0.84);   // karagach bark is grey, warm only in the furrows
+_b *= 0.72 + 0.5 * vnoise(vec2(vBUv.x * 22.0, vWy * 1.7 + vTid * 9.0));
 float _edge = 1.1 + vTid * 0.28 + (vnoise(vec2(vBUv.x * 9.0, vTid * 10.0)) - 0.5) * 0.14;
 float _lime = (1.0 - smoothstep(_edge - 0.04, _edge + 0.04, vWy)) * step(0.15, vTid) * (0.62 + 0.38 * vTid) * vLime;
 float _worn = vnoise(vBUv * vec2(14.0, 26.0) + vTid * 5.0);
 vec3 _white = mix(vec3(0.66, 0.66, 0.62), vec3(0.46, 0.44, 0.40), _worn * 0.6 + smoothstep(0.35, 0.0, vWy) * 0.45);
+_white *= mix(vec3(1.0), vec3(0.60, 0.54, 0.46), smoothstep(0.34, 0.0, vWy + 0.10 * vnoise(vBUv * vec2(18.0, 3.0))) * 0.75) * (0.86 + 0.20 * vnoise(vec2(vBUv.x * 40.0, vWy * 2.0)));
 vec3 _bc = mix(_b, _white, _lime * smoothstep(0.18, 0.52, _worn + 0.25));
 _bc = mix(_bc, vec3(0.78, 0.82, 0.88), uSnow * smoothstep(2.5, 6.0, vWy) * 0.28 * ${FX_CFG.yard ? '0.0' : '1.0'});${FX_CFG.yard ? ' _bc *= mix(1.0, mix(0.42, 0.95, _lime), uSnow);' : ''}
 diffuseColor.rgb = _bc;`,

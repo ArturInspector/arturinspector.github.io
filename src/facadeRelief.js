@@ -8,6 +8,7 @@ import { MARGIN, BAY, WIN_SIZE } from './config.js';
 //   bands: cornice, string course, plinth. Same buffer and material as the wall, no extra draw calls.
 //   kits:  window sills and surrounds, air conditioners with a fan and a hose, vents of the cellar, yellow gas pipes.
 
+const AWN = [[0.42, 0.05, 0.04], [0.04, 0.17, 0.10], [0.05, 0.10, 0.28], [0.48, 0.22, 0.04], [0.22, 0.05, 0.09]];
 const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 
 // a corner pushed out so that the bands of two walls meet in a mitre
@@ -70,7 +71,7 @@ export function acGeometry() {   // same body as before (0.80 x 0.56 x 0.30), no
 export const paintedMaterial = (o) => new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, ...o });
 
 export class WallKits {
-  constructor() { this.win = new Map(); this.vents = []; this.pipe = []; }
+  constructor() { this.win = new Map(); this.vents = []; this.pipe = []; this.shop = []; this.awn = { m: [], c: [] }; }
 
   add(ring, base, top, fh, plinth, tid, shops, seed, rgb, taken) {
     const H = top - base, ws = WIN_SIZE[tid], levels = Math.max(1, Math.floor((H - plinth) / fh + 0.05)), sill = (1 - ws[1]) * 0.55;
@@ -89,6 +90,14 @@ export class WallKits {
         }
         if (plinth > 0.45 && !shops && i % 2 === 0) { const c = at(u + bw * 0.5 * (hash(seed, i + k) < 0.5 ? 0 : 0.6), plinth * 0.55, 0.055); this.vents.push(-t[0], 0, -t[1], 0, 0, 1, 0, 0, n[0], 0, n[1], 0, c[0], c[1], c[2], 1); }
       }
+      if (shops) {   // aluminium frames of the shop windows, an awning over every third or so (the opening is 0.07..0.93 of a bay, see f_layout)
+        const top3 = 0.35 + (plinth + fh - 0.35) * 0.70, g = Math.floor(hash(seed, k + 40) * AWN.length);
+        for (let i = 0; i < nb; i++) {
+          const u = MARGIN + (i + 0.5) * bw, c = at(u, 0.35, 0);
+          this.shop.push(-t[0] * bw * 0.86, 0, -t[1] * bw * 0.86, 0, 0, top3 - 0.35, 0, 0, n[0], 0, n[1], 0, c[0], c[1], c[2], 1);
+          if (L > 7 && hash(seed * 3 + Math.floor(i / 3), k + 9) < 0.36) { const e = at(u, top3 + 0.03, 0.02); this.awn.m.push(-t[0] * bw * 0.98, 0, -t[1] * bw * 0.98, 0, 0, 1, 0, 0, n[0], 0, n[1], 0, e[0], e[1], e[2], 1); this.awn.c.push(...AWN[(g + Math.floor(i / 3)) % AWN.length]); }
+        }
+      }
       if (gas && L > 9 && plinth + fh * 0.9 < H - 0.6) {   // the gas main runs above the ground floor windows, a riser every few flats
         const y = plinth + fh * 0.885, run = (a, b) => this.pipe.push([a, b]);
         run(at(0.25, y, 0.14), at(L - 0.25, y, 0.14));
@@ -101,6 +110,27 @@ export class WallKits {
   build(holder, sets) {
     const mat = paintedMaterial({ roughness: 0.75 });
     for (const [tid, s] of this.win) sets.push(new Field(holder, 'WinKit' + tid, new Float32Array(s.m), [{ parts: [{ geometry: windowKit(tid, WIN_SIZE[tid][0] * BAY[tid], WIN_SIZE[tid][1] * 3), material: mat }], maxDist: 130, castShadow: true }], { colors: new Float32Array(s.c), tintAll: true, step: 8 }));
+    if (this.shop.length) {
+      const D = 0x3a3d40, g = join([box(0.03, 1, 0.09, -0.5, 0.5, 0.02, D), box(0.03, 1, 0.09, 0.5, 0.5, 0.02, D), box(0.016, 1, 0.06, 0, 0.5, 0.02, D), box(1.02, 0.03, 0.11, 0, 1, 0.03, D), box(1.0, 0.012, 0.05, 0, 0.76, 0.02, D), box(1.04, 0.045, 0.20, 0, -0.01, 0.07, 0x8b8a86)]);
+      sets.push(new Field(holder, 'ShopFrames', new Float32Array(this.shop), [{ parts: [{ geometry: g, material: mat }], maxDist: 110, castShadow: true }], { step: 8 }));
+    }
+    if (this.awn.m.length) {   // canvas on two arms, white stripes, scalloped valance
+      const a = [], N = 8, drop = 0.42, out = 1.15;
+      for (let i = 0; i < N; i++) {
+        const x = -0.5 + (i + 0.5) / N, c = i % 2 ? 0xffffff : 0x000000, w = 1 / N;   // black = takes the instance colour, see below
+        const top = new THREE.PlaneGeometry(w, Math.hypot(out, drop)).rotateX(-Math.PI / 2 + Math.atan2(drop, out)).translate(x, -drop / 2, out / 2), v = new THREE.PlaneGeometry(w, 0.2).translate(x, -drop - 0.1 - (i % 2) * 0.03, out);
+        a.push(paint(top, c), paint(v, c));
+      }
+      const g = join(a), arms = join([box(0.012, 0.03, out, -0.46, -drop, out / 2, 0x54575a), box(0.012, 0.03, out, 0.46, -drop, out / 2, 0x54575a)]);
+      const cloth = paintedMaterial({ roughness: 0.9, side: THREE.DoubleSide });
+      cloth.customProgramCacheKey = () => 'chuy-awning';
+      cloth.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+#ifdef USE_INSTANCING_COLOR
+vColor.rgb = mix( instanceColor.rgb, vec3( 0.80, 0.78, 0.73 ), color.r );
+#endif`); };
+      sets.push(new Field(holder, 'ShopAwnings', new Float32Array(this.awn.m), [{ parts: [{ geometry: g, material: cloth }], maxDist: 160, castShadow: true }], { colors: new Float32Array(this.awn.c), tintAll: true, step: 8 }));
+      sets.push(new Field(holder, 'AwningArms', new Float32Array(this.awn.m), [{ parts: [{ geometry: arms, material: mat }], maxDist: 60 }], { step: 8 }));
+    }
     if (this.vents.length) {
       const g = join([box(0.34, 0.20, 0.02, 0, 0, 0, 0x15171a), box(0.42, 0.04, 0.05, 0, 0.115, 0.005, 0x8a8781), box(0.42, 0.04, 0.05, 0, -0.115, 0.005, 0x8a8781), ...[-0.12, -0.04, 0.04, 0.12].map((x) => box(0.012, 0.2, 0.02, x, 0, 0.012, 0x55575a))]);
       sets.push(new Field(holder, 'CellarVents', new Float32Array(this.vents), [{ parts: [{ geometry: g, material: mat }], maxDist: 70 }], { step: 8 }));
