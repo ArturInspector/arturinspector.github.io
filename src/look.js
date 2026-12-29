@@ -607,7 +607,7 @@ export class LookSystem {
     const sunDim = overcast ? 0.22 : 1.0;   // rain, snowfall: overcast, the sun barely gets through
     const smogDim = 1.0 - this.smog * 0.14;
     this.renderer.toneMappingExposure = cfg.exposure * (golden ? 1.0 : frost ? 1.0 + this.snow * 0.06 : 1.0 - this.snow * (this.snowfall ? 0.10 : 0.30));
-    this._sunVec = sunDir(cfg.sunAzDeg, cfg.sunElDeg);
+    this._sunVec = sunDir(cfg.sunAzDeg, cfg.sunElDeg); this.dull = overcast || (evening && !golden) || this.smog > 1.2;
     if (this.shared?.uSunDir) this.shared.uSunDir.value.copy(this._sunVec);
     // Seasonal sun color (crisp cool winter / golden amber autumn / neutral summer)
     let sr = cfg.sunColor[0], sg = cfg.sunColor[1], sb = cfg.sunColor[2];
@@ -727,7 +727,7 @@ export class LookSystem {
     this._sharedTime.value += dt;
     // mountain air: the higher the camera, the further one sees
     this.fog.density = this._fogBase * (1 - 0.62 * Math.min(1, Math.max(0, camHeight() - 190 + this.camera.position.y * 0.5) / 260));
-    this.sunExtra.follow(focusPos.x, focusPos.z, this._sunVec);
+    this.sunExtra.follow(focusPos.x, focusPos.z, this._sunVec); this.sunExtra.drift(this.dull ? 0 : this.season === 'winter' ? 0.3 : 0.42);
     // Snap shadow target to exact shadow-map texel step so edges NEVER swim or shimmer!
     const frustumW = this.sun.shadow.camera.right - this.sun.shadow.camera.left;
     const texelStep = Math.max(0.05, frustumW / this.sun.shadow.mapSize.x) * 8;

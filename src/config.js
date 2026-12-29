@@ -183,6 +183,7 @@ export const FX_CFG = {
   hdri: _flag('hdri', false),    // urban street HDRI for lighting / reflections only (background stays)
   fx: _flag('fx', true),         // N8AO instead of GTAO (fixes the dark shards on foliage cards, half the draws), height fog, grain
   yard: _flag('yard', true),     // reference yard: blade grass, aryk, leaf-shaped shadows, precise ground noise (src/realYard.js)
+  lens: _flag('lens', true),     // eye adaptation, sun shafts and flare, blur at speed (src/lens.js)
   wet: _flag('wet', false),      // wet streets after rain (no rain particles)
   grain: 0.015,
   heightFog: { density: 0.0005, falloff: 0.035 },   // extra fog per metre at y = 0, e-folding 1/falloff m

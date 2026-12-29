@@ -166,7 +166,7 @@ export class Dressing {
     };
     const far = (parts, k) => parts.map((p) => ({ geometry: lighter(p.geometry, k, 0.03, 0.3), material: p.material }));
     await Promise.allSettled([
-      ...STALLS.map(async ([name, file], i) => { if (!lists.stall[i].length) return; const p = await get(`/assets/ready/${file}.glb`); p.forEach((q) => { q.material.roughness = 0.75; }); const k = name.slice(3), b = BOARDS[k] ? [board(k, this.shared)] : []; F(name, [[...p, ...b], [...far(p, 0.3), ...b]], lists.stall[i], 230, 45); }),
+      ...STALLS.map(async ([name, file], i) => { if (!lists.stall[i].length) return; const p = await get(`/assets/ready/${file}.glb`); p.forEach((q) => { q.material.roughness = 0.75; }); const k = name.slice(3), b = BOARDS[k] ? [board(k, this.shared)] : []; if (k === 'coffee') b.push({ geometry: b[0].geometry.clone().rotateY(PI), material: b[0].material }); F(name, [[...p, ...b], [...far(p, 0.3), ...b]], lists.stall[i], 230, 45); }),
       (async () => { const p = await get('/assets/blender/aged_park_bench.glb'); F('SL_bench', [p, far(p, 0.4)], lists.bench, 130, 40); })(),
     ]);
     const bin = mergeGeometries([paint(new THREE.CylinderGeometry(0.18, 0.21, 0.14, 12).translate(0, 0.07, 0), 0x24282a, 0.5, 0.5), paint(new THREE.CylinderGeometry(0.2, 0.15, 0.56, 12).translate(0, 0.42, 0), 0x24282a, 0.5, 0.5), paint(new THREE.TorusGeometry(0.19, 0.025, 6, 14).rotateX(PI / 2).translate(0, 0.7, 0), 0x50555a, 0.4, 0.6)]);

@@ -1010,6 +1010,7 @@ async function boot() {
     }
 
     const focus = welcomeEl.classList.contains('hidden') ? player.getFocusPosition() : tour(dt);
+    { const v = player.driving ? Math.abs(car.speed) / 34 : player.biking ? Math.abs(bike.speed) / 20 : 0; look.rush ||= 0; look.rush += (Math.min(1.2, Math.max(0, (v - 0.35) / 0.65)) - look.rush) * (1 - Math.exp(-3 * dt)); }
     look.update(dt, focus);
     builder.updateLod(camera.position);   // no-op until the camera moved 3 m
     nightTick -= dt;

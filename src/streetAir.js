@@ -123,7 +123,7 @@ if (aPart.x == 0.0 && position.y < 0.075) transformed.y = mix(transformed.y, 0.1
 
 // ---------------------------------------------------------------- leaves, paper, bags
 const LITTER = 170, REACH = 42;
-const KINDS = [{ s: [0.05, 0.085], c: [0xb98a2e, 0x9a5b22, 0xc7a640, 0x7d6a2a, 0x8a3f1c], w: 1, n: 0.74 }, { s: [0.06, 0.13], c: [0xe9e6dc, 0xd8d2c0, 0xf2f2ee], w: 0.8, n: 0.18 }, { s: [0.15, 0.22], c: [0xf4f6f8, 0x9ec7e8, 0xf0d27a], w: 1.5, n: 0.08 }];
+const KINDS = [{ s: [0.026, 0.05], c: [0xb98a2e, 0x9a5b22, 0xc7a640, 0x7d6a2a, 0x8a3f1c], w: 1, n: 0.74 }, { s: [0.045, 0.09], c: [0xe9e6dc, 0xd8d2c0, 0xf2f2ee], w: 0.8, n: 0.18 }, { s: [0.11, 0.17], c: [0xf4f6f8, 0x9ec7e8, 0xf0d27a], w: 1.5, n: 0.08 }];
 
 class Litter {
   constructor(scene, physics) {

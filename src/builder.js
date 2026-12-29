@@ -30,6 +30,7 @@ import { seat } from './chassis.js';
 import { InstanceLodSet, makeImpostor, makeCarProxy } from './instanceLod.js';
 import { buildTypicalHouses } from './typicalHouses.js';
 import { loadPbrPack } from './pbr.js';
+import { shopInterior } from './shopGlass.js';
 import { loadMs } from './weather.js';
 import { buildSovietHouses } from './sovietHouses.js';
 
@@ -1682,6 +1683,7 @@ if (uSnow > 0.01) {
             if (!o.isMesh) return;
             o.castShadow = true;
             o.receiveShadow = true;
+            for (const m of [o.material].flat()) if (/^shop_interior/.test(m?.name || '')) shopInterior(m, this.shared);
             if (lm.name === 'tsum_aichurek') {
               this._hasTsumHero = true;
               this._scrMat ||= createLedScreenMaterial(this.shared);
