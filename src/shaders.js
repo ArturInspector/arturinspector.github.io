@@ -1500,6 +1500,7 @@ export function createFoliageMaterial(leafTex, shared) {
     side: THREE.DoubleSide,
   });
   const real = FX_CFG.yard;
+  mat.defines = { LEAF_LIGHT: '' };   // sunlight.js
   mat.customProgramCacheKey = () => (real ? 'chuy-foliage-real' : 'chuy-foliage-v3');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
@@ -1580,10 +1581,15 @@ diffuseColor.a = 1.0;
       .replace('#include <normal_fragment_begin>', real
         ? '#include <normal_fragment_begin>\nnormal = normalize(normalize(vNormal) + (viewMatrix * vec4(0.0, 0.30, 0.0, 0.0)).xyz);\nnonPerturbedNormal = normal;'
         : '#include <normal_fragment_begin>\nnormal = normalize(normal + (viewMatrix * vec4(0.0, 0.55, 0.0, 0.0)).xyz);')
+      // a leaf is lit round the edge and lets a third of the light through, yellow-green: no black half on a crown
+      .replace('#include <lights_lambert_pars_fragment>', () => THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
+        /float dotNL = saturate\([^;]*;\s*vec3 irradiance = dotNL \* directLight\.color;/,
+        `float _nl = dot( geometryNormal, directLight.direction );
+	vec3 irradiance = directLight.color * ( saturate( _nl * 0.72 + 0.28 ) + vec3( 1.05, 1.15, 0.35 ) * 0.42 * saturate( 0.45 - _nl * 0.75 ) );`))
       // sun through the leaves when looking towards it
       .replace('#include <emissivemap_fragment>', real
         ? `float _thru = pow(max(dot(normalize(vViewPosition), -normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz)), 0.0), 2.0) * (1.0 - uNight) * (1.0 - uSmog);
-totalEmissiveRadiance = _c * (0.03 + 0.13 * (1.0 - uNight) + vec3(1.0, 1.05, 0.45) * _thru * 0.75 * vAo);`
+totalEmissiveRadiance = _c * (0.03 + 0.05 * (1.0 - uNight) + vec3(1.0, 1.05, 0.45) * _thru * 0.75 * vAo);`
         : 'totalEmissiveRadiance = _c * 0.03;')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);');
   };

@@ -14,6 +14,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { LOOK_CFG, FX_CFG, clamp, lerp } from './config.js';
 import { winterSky } from './winterSky.js';
 import { goldenSky } from './goldenSky.js';
+import { SunExtra } from './sunlight.js';
 
 // Clamped 5-tap AMD Contrast-Adaptive Sharpening (CAS lite) — keeps road/facade/sign detail crisp with zero ringing
 const CAS_SHADER = {
@@ -145,6 +146,26 @@ async function loadEnvTex(exrUrl, hdrUrl) {
   }
 }
 
+// The day sky as the eye sees it: ACES turns a pure blue into violet, and the HDRI has its own cloudy horizon that ends in a
+// line above the haze. So the blue goes a little towards cyan and the lowest degrees melt into the fog colour.
+function gradeSky(tex, fog) {
+  const { data, width: W, height: H } = tex.image;
+  if (!(data instanceof Uint16Array)) return tex;
+  const rd = THREE.DataUtils.fromHalfFloat, wr = THREE.DataUtils.toHalfFloat, n = data.length / (W * H), up = tex.flipY ? 1 : -1;
+  for (let j = 0; j < H; j++) {
+    const el = up * ((j + 0.5) / H - 0.5) * -180, t = clamp((9 - el) / 9, 0, 1), haze = t * t * (3 - 2 * t);
+    for (let i = 0; i < W; i++) {
+      const q = (j * W + i) * n;
+      let r = rd(data[q]), g = rd(data[q + 1]), b = rd(data[q + 2]);
+      const blue = clamp((b - r) / Math.max(b, 1e-4) * 1.4 - 0.15, 0, 1), l = 0.25 * r + 0.6 * g + 0.15 * b;
+      r = lerp(r, r * 0.80 + l * 0.08, blue); g = lerp(g, g * 1.10 + l * 0.04, blue); b = lerp(b, b * 0.93, blue);
+      data[q] = wr(lerp(r, fog[0], haze)); data[q + 1] = wr(lerp(g, fog[1], haze)); data[q + 2] = wr(lerp(b, fog[2], haze));
+    }
+  }
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export class LookSystem {
   constructor(renderer, scene, camera, sharedUniforms = null) {
     this.renderer = renderer;
@@ -187,6 +208,8 @@ export class LookSystem {
     this.sun.shadow.normalBias = 0.035;
     scene.add(this.sun);
     scene.add(this.sun.target);
+    this.sun.shadow.autoUpdate = false;                  // render() says when
+    this.sunExtra = new SunExtra(this);                  // strength of the sky light, shadows of the distance
 
     // Cool zenith sky fill vs warm dusty Bishkek ground bounce (crisp warm-key / cool-shade separation, never flat!)
     this.hemi = new THREE.HemisphereLight(0x8ab0e2, 0x5c4f40, 0.38);
@@ -311,8 +334,8 @@ export class LookSystem {
       '/assets/hdri/kloppenheim_06_puresky_2k.exr',
       '/assets/hdri/kloofendal_48d_partly_cloudy_puresky_2k.hdr',
     );
-    this.skyDay = dayTex;
     this.envDay = this.pmrem.fromEquirectangular(dayTex).texture;
+    this.skyDay = gradeSky(dayTex, LOOK_CFG.day.fogColor);
     this.apply(this.evening);
   }
 
@@ -593,13 +616,18 @@ export class LookSystem {
       if (this.season === 'autumn') { sr = Math.min(1, sr * 1.04); sg *= 0.94; sb *= 0.80; }
       else if (this.season === 'winter') { sr *= 0.94; sg *= 0.97; sb = Math.min(1, sb * 1.06); }
     }
+    // a clear day: the sun is about five times the open shade. Clouds and smog bring the even light back
+    const clear = evening || golden || frost || overcast ? 0 : 1 - Math.min(1, this.smog), C = LOOK_CFG.day.clear;
+    this.renderer.toneMappingExposure *= lerp(1, C.exposure / LOOK_CFG.day.exposure, clear);
+    this.sunExtra.fill([0, 1, 2].map((i) => lerp((cfg.fill || [1, 1, 1])[i], C.fill[i], clear)));
     this.sun.color.setRGB(sr, sg, sb);
-    this.sun.intensity = cfg.sunEnergy * rainDim * smogDim * sunDim;
+    this.sun.intensity = lerp(cfg.sunEnergy, C.sunEnergy, clear) * rainDim * smogDim * sunDim;
     this.hemi.color.setHex(evening ? 0x324166 : (this.snow > 0.35 ? 0xd0dae6 : (rainDim < 1 ? 0x94a8c0 : 0x8ab0e2)));
     this.hemi.groundColor.setHex(evening ? 0x161412 : (this.snow > 0.35 ? 0x929cac : 0x5c4f40));
     this.hemi.intensity = evening ? 0.24 : (this.snow > 0.35 ? 0.44 : 0.38);
     if (frost) { this.hemi.color.setHex(0xd2d2d0); this.hemi.groundColor.setHex(0x9c948a); this.hemi.intensity = 0.95; }
     if (golden) { this.hemi.color.setHex(0x9fb0cc); this.hemi.groundColor.setHex(this.snow > 0.35 ? 0x8d8780 : 0x5c4f40); this.hemi.intensity = 0.55; }
+    this.hemi.intensity *= lerp(1, C.hemi, clear);
     const smogFog = golden ? 0 : this.smog;                                  // the golden haze is smog already
     if (this.shared?.uSmog) this.shared.uSmog.value = smogFog;
     const fr = lerp(cfg.fogColor[0] * rainDim, 0.41, smogFog * 0.90);
@@ -636,6 +664,7 @@ export class LookSystem {
     const d = golden ? 120 : frost ? 100 : this.highQuality ? 66 : 52, sc = this.sun.shadow.camera;   // low sun: long shadows need a wider box
     if (sc.right !== d) { sc.left = sc.bottom = -d; sc.right = sc.top = d; sc.updateProjectionMatrix(); }
     this._lastSunX = 1e9;
+    this.sunExtra.reset();
     if (this._dustOpacity) this._dustOpacity.value = evening ? 0.04 : 0.16;
   }
 
@@ -694,6 +723,7 @@ export class LookSystem {
     this._sharedTime.value += dt;
     // mountain air: the higher the camera, the further one sees
     this.fog.density = this._fogBase * (1 - 0.62 * Math.min(1, Math.max(0, camHeight() - 190 + this.camera.position.y * 0.5) / 260));
+    this.sunExtra.follow(focusPos.x, focusPos.z, this._sunVec);
     // Snap shadow target to exact shadow-map texel step so edges NEVER swim or shimmer!
     const frustumW = this.sun.shadow.camera.right - this.sun.shadow.camera.left;
     const texelStep = Math.max(0.05, frustumW / this.sun.shadow.mapSize.x) * 8;
@@ -742,8 +772,12 @@ export class LookSystem {
     this._shadowTick = !this._shadowTick;
     const sm = this.renderer.shadowMap;
     sm.autoUpdate = false;
-    if (this._shadowTick || this.shadowEveryFrame) sm.needsUpdate = true;
+    const near = this.sun.shadow.needsUpdate = this._shadowTick || Boolean(this.shadowEveryFrame);
+    const far = (!this._shadowTick || !this._farOnce) && this.sunExtra.begin();   // the city-wide map: rarely, and in a frame when the near one rests
+    if (far) this._farOnce = true;
+    if (near || far) sm.needsUpdate = true;
     this.composer.render();
+    if (far) this.sunExtra.end();
     this.perf.totalDraws = this.renderer.info.render.calls;
     this.perf.totalTris = this.renderer.info.render.triangles;
     this.perf.geometries = this.renderer.info.memory.geometries;

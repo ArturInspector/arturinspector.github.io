@@ -31,6 +31,7 @@ import { SegmentLayouts } from './layouts.js';
 import { SmallCull } from './smallCull.js';
 import { FX_CFG } from './config.js';
 import { patchHeightFog, installHdri, installFx } from './fx.js';
+import { patchSunlight } from './sunlight.js';
 import { EdgeDressing } from './edges.js';
 import { installWet } from './wet.js';
 import { Pause } from './pause.js';
@@ -91,6 +92,7 @@ async function boot() {
   if (small) THREE.DefaultLoadingManager.setURLModifier((u) => { const [p, q] = u.split('?'); return small.has(p) ? p.replace(/\.(\w+)$/, '.m.$1') + (q ? `?${q}` : '') : u; });
   installEarlyPictures();
   patchHeightFog();   // ?fx=1: before any material compiles
+  patchSunlight(!LITE);   // sun / shade balance, shadows of the whole district; same rule
   if (!LITE && params.get('uptown') !== '0') patchTerrain();   // hills (src/terrain.js)
   const canvas = document.getElementById('gl');
   if (params.get('texbudget') !== '0') installTexBudget(canvas);   // ?texbudget=0: full-size model textures (4 GB)
@@ -144,6 +146,7 @@ async function boot() {
   const at0 = (CAM && (params.get('cpos') || params.get('campos'))?.split(',').map(Number)) || BACK?.pos || [data.spawn.x, 0, data.spawn.z];
   data.start = { x: at0[0], z: at0[2] };   // what is near it is loaded first, the rest on approach
   await builder.build(data, progress);
+  look.sunExtra.leaf = builder.mats.leafDepth;
   if (uptown) {
     progress(0.8, 'Строим город выше Чуя: Политех, вокзал, микрорайоны…');
     await uptown.build(builder, data);

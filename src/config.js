@@ -112,6 +112,8 @@ export const LOOK_CFG = {
     bloomStrength: 0.04,
     bloomThreshold: 2.2,
     bloomRadius: 0.22,
+    // no clouds, no smog (look.js): fill = tint of the diffuse sky light, hemi = factor of the hemisphere light
+    clear: { sunEnergy: 5.2, exposure: 0.82, hemi: 0.45, fill: [0.43, 0.41, 0.385] },
   },
   // clear frosty afternoon (reference photo of the 12th microdistrict): yards lie in blue shade, the upper floors glow
   winter: {

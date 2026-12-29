@@ -1,0 +1,103 @@
+import * as THREE from 'three';
+
+// Sunlight of the city: how strong the sky is against the sun, and sun shadows as far as the eye can see.
+// Both ride on a second directional light that is never evaluated as a light. Its colour is the tint of the diffuse sky
+// light (LOOK_CFG *.fill): reflections keep the full sky, while open shade gets as dark as it is outdoors.
+// Its shadow map is the second cascade: HALF metres each way instead of 66 m round the player. The city stands still, so
+// the map is drawn again only after STEP metres of travel, on a frame in which the near map rests. The lighting chunk
+// evaluates light 0 only and takes its shadow from the near map, fading into the far one towards the edge of the box.
+//   ?farsh=0  no second cascade; phones and lite mode go without it too
+const HALF = 340, STEP = 64, SIZE = 2048;
+export const farShadow = { on: false };
+
+// Must run before the first material compiles. The text of getDirectionalLightInfo(...) stays: winterYard.js looks for it.
+export function patchSunlight(cascade) {
+  const C = THREE.ShaderChunk, src = C.lights_fragment_begin;
+  const a = src.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )'), b = src.indexOf('#if ( NUM_RECT_AREA_LIGHTS > 0 )');
+  if (a < 0 || b < a) { console.warn('farShadow: another three.js version, chunk not patched'); return; }
+  const near = (i) => `getShadow( directionalShadowMap[ ${i} ], directionalLightShadows[ ${i} ].shadowMapSize, directionalLightShadows[ ${i} ].shadowIntensity, directionalLightShadows[ ${i} ].shadowBias, directionalLightShadows[ ${i} ].shadowRadius, vDirectionalShadowCoord[ ${i} ] )`;
+  C.lights_fragment_begin = `${src.slice(0, a)}#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
+	DirectionalLight directionalLight = directionalLights[ 0 ];
+	getDirectionalLightInfo( directionalLight, directLight );
+	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+	if ( receiveShadow ) {
+		#if NUM_DIR_LIGHT_SHADOWS > 1
+		vec2 _edge = abs( vDirectionalShadowCoord[ 0 ].xy - 0.5 ) * 2.0;
+		float _far = smoothstep( 0.84, 0.97, max( _edge.x, _edge.y ) ), _sh = 1.0;
+		if ( _far < 1.0 ) _sh = ${near(0)};
+		if ( _far > 0.0 ) _sh = mix( _sh, ${near(1)}, _far );
+		#else
+		float _sh = ${near(0)};
+		#endif
+		#ifdef LEAF_LIGHT
+		_sh = 0.20 + 0.80 * _sh;   // a crown is not a solid body: some light always gets through the leaves
+		#endif
+		directLight.color *= _sh;
+	}
+	#endif
+	RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+#endif
+${src.slice(b)}`;
+  C.lights_fragment_maps = C.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );',
+    `iblIrradiance += getIBLIrradiance( geometryNormal )
+			#if NUM_DIR_LIGHTS > 1
+			* directionalLights[ 1 ].color
+			#endif
+			;`);
+  farShadow.on = cascade && new URLSearchParams(window.location.search).get('farsh') !== '0';
+}
+
+// what casts into the far map on top of the usual casters: distant levels of detail that carry no shadow of their own
+const EXTRA = /^(?:Layout|Up|Context|Bare)?Tree(?:s|Far)?\d*_L\d|^Typical_.*_L[12]|^(?:Walls|Roofs)_|^PrivateHouses|^PubFar/;
+const SKIP = /^(?:Parked|Fleet|UpCar|Traffic|Peds|WheelCabs)/;   // cars carry their own soft patch
+
+export class SunExtra {
+  constructor(look) {
+    this.look = look;
+    const l = this.light = new THREE.DirectionalLight(0xffffff, 1);
+    l.castShadow = this.on = farShadow.on;
+    const s = l.shadow, c = s.camera;
+    s.mapSize.set(SIZE, SIZE); s.radius = 1.4; s.bias = -0.00025; s.normalBias = 0.45;
+    s.autoUpdate = false; s.needsUpdate = true;
+    c.left = c.bottom = -HALF; c.right = c.top = HALF; c.near = 10; c.far = 2000;
+    look.scene.add(l, l.target);
+    this.reset();
+  }
+
+  fill(rgb) { this.light.color.setRGB(...rgb); }
+
+  reset() { this.x = this.z = 1e9; this.due = true; }
+
+  follow(x, z, dir) {
+    if (Math.max(Math.abs(x - this.x), Math.abs(z - this.z)) > STEP) { this.x = Math.round(x / 16) * 16; this.z = Math.round(z / 16) * 16; this.due = true; }
+    if (!this.due) return;
+    this.dir = dir;
+  }
+
+  // before the frame: true when the far map is drawn in it
+  begin() {
+    if (!this.on || !this.due || !this.dir) return false;
+    this.due = false;
+    const { light: l, dir: d } = this;
+    l.target.position.set(this.x, 0, this.z); l.target.updateMatrixWorld();
+    l.position.set(this.x + d.x * 1000, d.y * 1000, this.z + d.z * 1000); l.updateMatrixWorld();
+    const on = this.on = [], off = this.off = [];
+    this.look.scene.traverseVisible((o) => {
+      if (!o.isMesh) return;
+      if (o.castShadow) { if (SKIP.test(o.name)) { off.push(o); o.castShadow = false; } return; }
+      if (!EXTRA.test(o.name)) return;
+      const m = o.material;
+      if (m.transparent) return;
+      if (!o.customDepthMaterial && this.leaf && /foliage/.test(m.customProgramCacheKey?.() || '')) o.customDepthMaterial = this.leaf;
+      o.castShadow = true; on.push(o);
+    });
+    l.shadow.needsUpdate = true;
+    return true;
+  }
+
+  end() {
+    for (const o of this.on) o.castShadow = false;
+    for (const o of this.off) o.castShadow = true;
+    this.on = this.off = null;
+  }
+}

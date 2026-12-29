@@ -226,8 +226,8 @@ class YardLight {
     this.scene = scene; this.night = shared.uNight; this.smog = shared.uSmog; this.snow = shared.uSnow; this.slots = null;
   }
   _slots() {
-    const s = [{ o: this.scene, k: 'environmentIntensity', mul: 0.68 }];
-    this.scene.traverse((o) => { if (o.isDirectionalLight && o.castShadow) s.push({ o, k: 'intensity', mul: 1.5 }); else if (o.isHemisphereLight) s.push({ o, k: 'intensity', mul: 0.6 }); });
+    const s = [{ o: this.scene, k: 'environmentIntensity', mul: 0.9 }];
+    this.scene.traverse((o) => { if (o.isDirectionalLight && o.intensity > 1) s.push({ o, k: 'intensity', mul: 1.08 }); else if (o.isHemisphereLight) s.push({ o, k: 'intensity', mul: 0.8 }); });
     return s;
   }
   update(x, z) {
