@@ -166,9 +166,9 @@ export async function installFx(look) {
     // n8ao 1.10's MRT shim returns the textures array from .texture; three r187 expects one texture there
     const dt = ao.depthDownsampleTarget;
     if (dt && Array.isArray(dt.texture)) Object.defineProperty(dt, 'texture', { get() { return this.textures[0]; }, configurable: true });
-    ao.configuration.aoRadius = 1.6;
+    ao.configuration.aoRadius = 2.6;
     ao.configuration.distanceFalloff = 1.0;
-    ao.configuration.intensity = 2.4;
+    ao.configuration.intensity = 3.0;
     ao.configuration.aoSamples = 12;
     ao.configuration.denoiseSamples = 6;
     ao.configuration.denoiseRadius = 10;

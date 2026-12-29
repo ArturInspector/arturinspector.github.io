@@ -8,6 +8,7 @@ import { SKYLINE, buildFoothills, buildSites } from './skyline.js';
 import { buildMuseum } from './museum.js';
 import { NightLamps } from './nightLamps.js';
 import * as THREE from 'three';
+import { wallBands, WallKits, acGeometry, paintedMaterial } from './facadeRelief.js';
 import { hedgeField } from './hedge.js';
 import { buildMountains } from './mountains.js';
 import { uptownOwner } from './uptownOwner.js';
@@ -178,6 +179,8 @@ const TREE_MID = 140;        // m: leaf-card trees inside, impostors outside (a 
 const LANDMARK_R = 1300;     // m
 const CAM_SHOT = new URLSearchParams(globalThis.location?.search).has('cam');
 const START_R = 450;         // m: models without a light far version: the near ones are there before the start button, the others come one by one right after
+
+const RELIEF = new URLSearchParams(location.search).get('relief') !== '0';   // cornices, sills, pipes: facadeRelief.js
 
 export class CityBuilder {
   constructor(scene, physics, sharedUniforms, carLib, maxAniso = 16, renderer = null) {
@@ -495,6 +498,7 @@ export class CityBuilder {
     const balSeed = [];
     const acXf = [];
     const clutterXf = [];
+    const kits = context ? null : new WallKits();
 
     const mixPalette = [
       [0.72, 0.64, 0.50], [0.70, 0.58, 0.44], [0.66, 0.60, 0.56],
@@ -538,12 +542,15 @@ export class CityBuilder {
             walls.ringWalls(ring, base, top, false, [0, seed], col, cu, base);
           } else {
             this._wallsWithOpenings(walls, ring, base, top, fh, plinth, tid, shops, seed, col, cu);
+            if (RELIEF) wallBands(walls, ring, base, top, fh, plinth, tid, shops, seed, col, cu);
           }
           if (parapet > 0) {
             inner.ringWalls(ring, top - parapet, top, true, [0, 0], [1, 1, 1, 1], [0, 0, 0, 0]);
           }
           if (!context) {
             this._decorateWalls(ring, b, tid, base, top, fh, plinth, shops, seed, balXf, balSeed, acXf);
+            // the same draw as in _decorateWalls: no sill where a balcony hangs
+            if (RELIEF && kits && tid !== 5 && classicVal < 2) kits.add(ring, base, top, fh, plinth, tid, shops, seed, [r * f, g * f, bl * f], (k, i, fl, L) => (tid === 2 || tid === 3) && L >= 6 && fl >= 1 && hash2(i + seed * 31.0, k) < 0.42);
           }
         }
         if (b.roof_v && b.roof_i) {
@@ -559,8 +566,9 @@ export class CityBuilder {
 
     if (!context) {
       this._spawnBalconies(holder, balXf, balSeed);
-      const acGeo = new THREE.BoxGeometry(0.80, 0.56, 0.30);
-      const acMat = new THREE.MeshStandardMaterial({ color: 0xdbdbd4, roughness: 0.55 });
+      if (RELIEF) kits.build(holder, this.lodSets);
+      const acGeo = RELIEF ? acGeometry() : new THREE.BoxGeometry(0.80, 0.56, 0.30);
+      const acMat = RELIEF ? paintedMaterial({ roughness: 0.55 }) : new THREE.MeshStandardMaterial({ color: 0xdbdbd4, roughness: 0.55 });
       this.lodSets.push(new InstanceLodSet(holder, 'ACUnits', acXf, [{ parts: [{ geometry: acGeo, material: acMat }], maxDist: 170 }], { cell: 220 }));
       const boxGeo = new THREE.BoxGeometry(1, 1, 1);
       this._spawnInstanced(holder, 'RoofClutter', boxGeo, this.mats.clutter, clutterXf, false);
