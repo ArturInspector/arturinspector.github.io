@@ -149,14 +149,14 @@ export const LOOK_CFG = {
     sunAzDeg: 240.0,
     sunElDeg: 8.5,
     sunColor: [1.0, 0.53, 0.21],
-    sunEnergy: 7.4,
+    sunEnergy: 6.8,
     envIntensity: 0.95,
     fill: [0.80, 0.80, 0.86],
     fogColor: [0.41, 0.31, 0.34],
     fogDensity: 0.00036,
-    bloomStrength: 0.16,
-    bloomThreshold: 1.7,
-    bloomRadius: 0.55,
+    bloomStrength: 0.085,
+    bloomThreshold: 2.6,
+    bloomRadius: 0.50,
   },
   // half an hour after sunset: the sky still glows, the streets live on lamps, windows and headlights
   evening: {
