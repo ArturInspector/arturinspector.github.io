@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { poleAds } from './poleAds.js';
+import { busy } from './busy.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Field } from './field.js';
 import { lighter } from './lod.js';
@@ -8,23 +9,23 @@ import { SIDEWALK_Y, clamp } from './config.js';
 // What stands along the pavements of a living street: stalls, benches with a bin, advertising lights, rows of rental scooters,
 // tables of the summer cafes. Set out once by the kerbs of the traffic lanes, the same in every game; every kind is one mesh
 // round the camera (field.js), and all of it can be knocked over (breakables.js knows them by name).
-const PI = Math.PI, frac = (v) => v - Math.floor(v), rnd = (a, b) => frac(Math.sin(a * 127.1 + b * 311.7) * 43758.5453);
+export const PI = Math.PI, frac = (v) => v - Math.floor(v), rnd = (a, b) => frac(Math.sin(a * 127.1 + b * 311.7) * 43758.5453);
 const C = new THREE.Color(), lin = (hex) => C.set(hex).toArray();
 
 // ---- small models out of boxes and tubes, colour in the vertices, roughness and metal in uv
-const paint = (g, hex, rough = 0.7, metal = 0) => {
+export const paint = (g, hex, rough = 0.7, metal = 0) => {
   const n = g.attributes.position.count, c = new Float32Array(n * 3), u = new Float32Array(n * 2), [r, gg, b] = lin(hex);
   for (let i = 0; i < n; i++) { c[i * 3] = r; c[i * 3 + 1] = gg; c[i * 3 + 2] = b; u[i * 2] = rough; u[i * 2 + 1] = metal; }
   g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.BufferAttribute(u, 2));
   return g.index ? g : g.setIndex([...Array(n).keys()]);
 };
-const box = (w, h, d, x, y, z, hex, rough, metal, turn) => { const g = new THREE.BoxGeometry(w, h, d); if (turn) g.applyMatrix4(turn); return paint(g.translate(x, y, z), hex, rough, metal); };
-const rod = (a, b, r, hex, rough, metal, sides = 6) => {
+export const box = (w, h, d, x, y, z, hex, rough, metal, turn) => { const g = new THREE.BoxGeometry(w, h, d); if (turn) g.applyMatrix4(turn); return paint(g.translate(x, y, z), hex, rough, metal); };
+export const rod = (a, b, r, hex, rough, metal, sides = 6) => {
   const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), g = new THREE.CylinderGeometry(r, r, d.length(), sides, 1, sides < 8);
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
   return paint(g.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2), hex, rough, metal);
 };
-const wheel = (r, w, x, y, z, hex) => paint(new THREE.CylinderGeometry(r, r, w, 14).rotateZ(PI / 2).translate(x, y, z), hex, 0.85);
+export const wheel = (r, w, x, y, z, hex) => paint(new THREE.CylinderGeometry(r, r, w, 14).rotateZ(PI / 2).translate(x, y, z), hex, 0.85);
 
 function kickScooter(hex) {
   const k = 0x1b1d20;
@@ -63,7 +64,7 @@ function adFrame() {
 const adFaces = () => mergeGeometries([new THREE.PlaneGeometry(1.2, 1.82).translate(0, 1.505, 0.076), new THREE.PlaneGeometry(1.2, 1.82).rotateY(PI).translate(0, 1.505, -0.076)]);
 
 // eight posters of made-up firms, drawn here
-function posters() {
+export function posters() {
   const W = 340, H = 512, cv = document.createElement('canvas'); cv.width = W * 4; cv.height = H * 2;
   const g = cv.getContext('2d'), F = '"DejaVu Sans Condensed", "Arial Narrow", Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
   const fit = (t, y, h, w = 0.86, color = '#fff', bold = true) => { g.save(); g.font = `${bold ? 'bold ' : ''}100px ${F}`; g.fillStyle = color; g.translate(W / 2, y); const k = Math.min((W * w) / g.measureText(t).width, h / 74); g.scale(k, Math.min(h / 74, k * 1.35)); g.fillText(t, 0, 4); g.restore(); };
@@ -90,6 +91,11 @@ const BOARDS = {
   shawarma: [1.98, 0.34, -0.17, 2.075, 1.205, [['ШАУРМА · ГРИЛЬ 24', '#fff', '#c3161c'], ['ДОНЕР ОТ АЛИКА', '#ffd84a', '#a3121b']]],
   kiosk: [3.0, 0.44, 0.02, 2.675, 1.165, [['ПРОДУКТЫ · ТҮЛҮК', '#fff', '#b3126a'], ['МИНИ-МАРКЕТ «АЙ»', '#fff', '#8d1a78']]],
   coffee: [1.12, 0.52, 0, 0.62, 0.402, [['КОФЕ С СОБОЙ', '#f1dfc0', '#1c1a18'], ['КОФЕ · ЧАЙ', '#f6f0e4', '#22302a']]],
+  kvass: [1.5, 0.42, 0, 1.12, 0.60, [['КВАС', '#8a1f14', '#f0c02a'], ['МАКСЫМ · ЖАРМА', '#5d1a10', '#f0c02a']]],
+  ice: [1.02, 0.34, 0, 0.52, 0.345, [['МОРОЖЕНОЕ', '#fff', '#1f6fc4'], ['БАЛ МУЗДАК', '#fff', '#c3265c']]],
+  corn: [0.86, 0.24, 0, 2.06, 0.43, [['ПОПКОРН', '#fff', '#c3161c'], ['СЛАДКАЯ ВАТА', '#c3161c', '#fff3f6']]],
+  water: [1.04, 0.36, 0, 1.94, 0.462, [['ТАЗА СУУ', '#fff', '#1668b8'], ['ПИТЬЕВАЯ ВОДА', '#fff', '#0f8a9c']]],
+  melon: [1.5, 0.36, 0, 0.30, 1.03, [['ДАРБЫЗ · КООН', '#1f5a26', '#f7e9b0'], ['АРБУЗЫ', '#fff', '#2a7a34']]],
 };
 let boardMat = null;
 export function board(kind, shared) {
@@ -146,14 +152,14 @@ const STALLS = [
 const RATE = { primary: 25, secondary: 28, tertiary: 42, residential: 90, living_street: 90, unclassified: 80 };
 
 export class Dressing {
-  constructor({ scene, physics, data, builder, shared, loader }) { Object.assign(this, { physics, data, builder, shared, loader }); this.root = new THREE.Group(); this.root.name = 'Dressing'; scene.add(this.root); this.summer = new THREE.Group(); this.root.add(this.summer); this.stats = {}; }
+  constructor({ scene, physics, data, builder, shared, loader, lamps, hedges }) { Object.assign(this, { physics, data, builder, shared, loader, lamps, hedges }); this.root = new THREE.Group(); this.root.name = 'Dressing'; scene.add(this.root); this.summer = new THREE.Group(); this.root.add(this.summer); this.stats = {}; }
 
   async build() {
     const lists = this._set(), F = (name, parts, list, far, tall = 60) => {
       if (!list.length) return;
       const M = new Float32Array(list.length * 16), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1);
       list.forEach(([x, z, yaw], i) => m.compose(p.set(x, SIDEWALK_Y, z), q.setFromAxisAngle(up, yaw), s).toArray(M, i * 16));
-      this.builder.lodSets.push(new Field(/terrace/.test(name) ? this.summer : this.root, name, M, [{ parts: parts[0], maxDist: tall, castShadow: true }, { parts: parts[1] || parts[0], maxDist: far }], { step: 6 }));
+      this.builder.lodSets.push(new Field(/terrace|_summer/.test(name) ? this.summer : this.root, name, M, [{ parts: parts[0], maxDist: tall, castShadow: true }, { parts: parts[1] || parts[0], maxDist: far }], { step: 6 }));
       this.stats[name] = list.length;
     };
     const mat = vertexMat(), one = (g) => [[{ geometry: g, material: mat }]];
@@ -161,6 +167,8 @@ export class Dressing {
     [[0xc8281c, 0xf4f1ea], [0x1f6f4a, 0xf4f1ea], [0x2456b8, 0xf2c200]].forEach((c, i) => F(`SL_terrace${i}`, one(terrace(...c)), lists.terrace[i], 170));
     const frame = { geometry: adFrame(), material: mat }, face = { geometry: adFaces(), material: adMat(this.shared) };
     F('SL_adlight', [[frame, face]], lists.adlight, 260, 70);
+    this.posts = [];
+    if (new URLSearchParams(location.search).get('busy') !== '0') busy(this, F, mat, lists);
     const get = async (url) => {
       const g = await this.loader.loadAsync(url), parts = []; g.scene.updateMatrixWorld(true);
       const lo = new THREE.Box3().setFromObject(g.scene).min.y;
@@ -182,6 +190,7 @@ export class Dressing {
   _set() {
     const L = { stall: STALLS.map(() => []), scooter: [[], []], terrace: [[], [], []], adlight: [], bench: [], bin: [], spots: [] }, { physics: ph, data: d } = this;
     const taken = new Near(8), cross = new Near(16), path = new Near(3);
+    for (const [ax, az, bx, bz] of this.hedges || []) { const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.8); for (let k = 0; k <= n; k++) taken.add(ax + (bx - ax) * k / n, az + (bz - az) * k / n, 0.1); }
     for (const c of d.crossings || []) cross.add(c[0], c[1], 5);
     for (const j of d.junctions || []) cross.add(j.c[0], j.c[1], 8);
     for (const s of d.bus_stops || []) cross.add(s.x, s.z, 9);
@@ -220,6 +229,7 @@ export class Dressing {
         run += len;
       }
     });
+    Object.assign(this, { room, put, taken, cross, path, paved });
     // summer tables by the doors of the places that feed
     for (const p of d.pickups || []) {
       if (!/cafe|restaurant|fast_food|bar|pub|confect|bakery/.test(p.kind || '')) continue;

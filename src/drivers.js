@@ -88,7 +88,7 @@ export const Drivers = {
         const e = side * c.width * 0.5;
         if (this.physics && (this.physics.groundHeight(X + az * e, Z - ax * e, c.y) - this.physics.groundHeight(x, z, c.y) > 0.05 || this.physics.isInsideBuilding(X, Z, 1.0))) ok = false;
       }
-      for (const o of this.cars) {
+      for (const o of this._nb || this.cars) {
         if (!ok) break;
         if (o === c || o.lane < 0 || Math.abs(o.y - c.y) > 3.3) continue;
         const rx = o.node.position.x - x0, rz = o.node.position.z - z0, a = rx * dx + rz * dz, l = rx * dz - rz * dx;
@@ -168,7 +168,7 @@ export const Drivers = {
       c.backAt = this._now + 6; c.back = 2.6;
     }
     const p = c.node.position;
-    for (const o of this.cars) {
+    for (const o of this._nb || this.cars) {
       if (o === c || o.lane < 0 || Math.abs(o.y - c.y) > 3.3) continue;
       const dx = o.node.position.x - p.x, dz = o.node.position.z - p.z, a = -(dx * fx + dz * fz);
       if (a > 0 && a < 0.5 * (c.len + o.len) + 0.6 && Math.abs(dx * fz - dz * fx) < 0.5 * (c.width + o.width)) { c.back = 0; return false; }

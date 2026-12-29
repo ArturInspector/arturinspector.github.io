@@ -1616,6 +1616,7 @@ if (uSnow > 0.01) {
     }
     this.lodSets.push(new InstanceLodSet(holder, 'FencePosts', posts, [{ parts: [{ geometry: new THREE.BoxGeometry(0.06, 1, 0.06), material: this.mats.iron }], maxDist: 150 }], { cell: 200 }));
     this._spawnInstanced(holder, 'FenceRails', new THREE.BoxGeometry(0.04, 0.04, 1), this.mats.iron, rails, false);
+    this.hedgeRuns = hedges;
     if (hedges.length) this.lodSets.push(hedgeField(holder, 'Hedges', hedges, SIDEWALK_Y, LITE_GLASS));
   }
 

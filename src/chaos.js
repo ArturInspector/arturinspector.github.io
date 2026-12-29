@@ -189,7 +189,7 @@ export class Chaos {
     const S = p.near; if (!S) return false;
     const bones = (S.rag ??= ragBones(S.holder, 'rb') || 'no');
     if (bones === 'no') return false;
-    if (p.bench) { p.bench.used--; p.bench = null; }
+    if (p.bench) { p.bench.used = 0; p.bench = null; } p.fixed = false;
     if (S.acts.walk && p.mode !== 'walk') { S.acts.sit?.setEffectiveWeight(0); S.acts.idle?.setEffectiveWeight(1); }
     if (!S.holder.visible) { S.acts.idle?.setEffectiveWeight(1); }
     S.mixer.update(0);

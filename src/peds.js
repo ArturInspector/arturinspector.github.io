@@ -49,9 +49,9 @@ const MODELS = [
 ];
 
 const CAP_FITS = /^(?:Business_Male_01|Male_Adult_(?:02|05|10))$/;   // the others wear a cap or big hair already
-const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 340;   // ?peds=N (phones: 120)
+const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 640;   // ?peds=N (phones: 120)
 const REAL_SHARE = Number(new URLSearchParams(location.search).get('real') ?? 1);
-const NEAR_MAX = 32;
+const NEAR_MAX = TOTAL > 400 ? 44 : 32;
 // V-12: the near tier is only Mint people; a low-poly Quaternius walker turns into one before it gets
 // close (out of view, or at the edge of the near ring), and a Mint far away out of view turns back
 const SWAP_IN = 40;
@@ -68,7 +68,8 @@ const RECYCLE_FAR = 275;
 // V-9: keep the street around the player busy: at least NEAR_TARGET people within NEAR_RING m;
 // the farthest ones are moved in, out of sight, a few per frame
 const NEAR_RING = 60;
-const NEAR_TARGET = 42;
+const NEAR_TARGET = TOTAL > 400 ? 96 : 42;
+const POST_R = 150;       // chairs, benches and counters within this are taken first
 const WALK_F = 16;
 const IDLE_F = 8;
 const SIT_F = 1;
@@ -255,6 +256,9 @@ vec3 tan = vec3(1.42, 0.86, 0.53) * (0.10 + 0.74 * pow(max(lum, 0.0), 0.72));   
 diffuseColor.rgb = mix(mix(tx, tan, mix(0.8, 0.35, step(0.05, vRecol)) * skin), rec, vRecol * (1.0 - skin));
 `;
 
+// two seats on a bench
+export const benchPosts = (x, z, yaw) => [-0.45, 0.45].map((o) => ({ x: x + Math.cos(yaw) * o - Math.sin(yaw) * 0.12, z: z - Math.sin(yaw) * o - Math.cos(yaw) * 0.12, yaw, kind: 'sit' }));
+
 export class Crowd {
   constructor(scene, camera, shared, physics = null) {
     this.scene = scene;
@@ -288,7 +292,8 @@ export class Crowd {
     this._lanes = data.lanes || [];
     this._indexPaths(this._paths, this._lanes);
     this.busStops = (data.bus_stops || []).map((b) => ({ x: b.x, z: b.z, yaw: b.yaw || 0 }));
-    this.benches = (data.benches || []).map((b) => ({ x: b[0], z: b[1], yaw: b[2] || 0, used: 0 }));
+    this.posts = new Map(); this.nearPosts = [];
+    this.addPosts((data.benches || []).flatMap((b) => benchPosts(b[0], b[1], b[2] || 0)));
     const loader = new GLTFLoader();
     // Mint people are packed with Draco + WebP (scripts/blender/pack_ped.py)
     loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
@@ -299,6 +304,7 @@ export class Crowd {
     });
     if (!this.models.length || (!this.segs.length && !this.regional)) return;
     this.sitModels = this.models.filter((m) => m.hasSit);
+    this.sitReal = REAL_SHARE > 0 ? this.sitModels.filter((m) => m.def.tex) : [];
     // ?real=0 turns the Mint people off (A/B)
     this.realModels = REAL_SHARE > 0 ? this.models.filter((m) => m.def.tex) : [];
     this.lowModels = this.models.filter((m) => !m.def.tex);
@@ -311,6 +317,26 @@ export class Crowd {
     this._last = new THREE.Vector2(cam.x, cam.z);
     this.stats.total = this.peds.length;
     window.__CROWD__ = this; // debug / shots
+  }
+
+  // Places somebody takes and keeps: a seat, a counter, a queue. { x, z, yaw, kind: 'sit' | 'stand', still: stands among props, nothing pushes him out }
+  addPosts(list) {
+    for (const q of list) { const k = Math.floor(q.x / 60) * 10007 + Math.floor(q.z / 60); q.used = 0; if (!this.posts.has(k)) this.posts.set(k, []); this.posts.get(k).push(q); }
+    this._center.set(1e9, 1e9);
+  }
+
+  _postsRound(cx, cz) {
+    const out = this.nearPosts = [], r = Math.ceil(POST_R / 60), gx = Math.floor(cx / 60), gz = Math.floor(cz / 60);
+    for (let i = gx - r; i <= gx + r; i++) for (let j = gz - r; j <= gz + r; j++) for (const q of this.posts.get(i * 10007 + j) || []) if (!(q.summer && this.season === 'winter') && Math.hypot(q.x - cx, q.z - cz) < POST_R) out.push(q);
+  }
+
+  _takePost(p, q) {
+    if (p.near) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
+    if (q.kind === 'sit') { const L = this.sitReal.length ? this.sitReal : this.sitModels; if (!L.length) return false; p.m = L[this.rng.int(0, L.length - 1)]; if (p.m.def.rb) { p.hat.w = 0; p.puff = 0; } this._dress(p); }
+    p.follow = null; p.e = null; p.bench = q; q.used = 1; p.fixed = Boolean(q.still);
+    p.mode = q.kind === 'sit' ? 'sit' : 'stand'; p.idleT = 1e9; p.yaw = q.yaw; p.y = SIDEWALK_Y;
+    p.sepX = p.sepZ = p.dodgeX = p.dodgeZ = 0; p.x = p.bx = q.x; p.z = p.bz = q.z;
+    return true;
   }
 
   // ---------------------------------------------------------------- models
@@ -719,7 +745,11 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
   // ---------------------------------------------------------------- placement
   _indexPaths(paths, lanes) {
     // walking density: busier on Chuy and around the Ala-Too square
+    const K = { primary: 2.6, secondary: 2.0, tertiary: 1.3 }, near = new Map(), C = 24;
+    for (const l of lanes) { const k = K[l.hw]; if (!k) continue; for (let i = 1; i < l.pts.length; i++) { const [ax, az] = l.pts[i - 1], [bx, bz] = l.pts[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 12); for (let j = 0; j <= n; j++) { const q = Math.floor((ax + (bx - ax) * j / n) / C) * 10007 + Math.floor((az + (bz - az) * j / n) / C); if (!(near.get(q) >= k)) near.set(q, k); } } }
+    const street = (x, z) => { let m = 0.6; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) m = Math.max(m, near.get((Math.floor(x / C) + i) * 10007 + Math.floor(z / C) + j) || 0); return m; };
     const weight = (mx, mz, len) => {
+      len *= street(mx, mz);   // people keep to the shopping streets, not to the lanes between houses
       const chuyZ = 33.12 + (mx + 397.27) * 0.0425;
       let w = len;
       if (Math.abs(mz - chuyZ) < 32) w *= 2.2;
@@ -807,7 +837,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
   // final position = base + personal space + dodge, pushed out of walls, props, parked and moving cars
   _place(p, bx, bz) {
     let x = bx + p.sepX + p.dodgeX, z = bz + p.sepZ + p.dodgeZ;
-    if (p.d < 130) {
+    if (p.d < 130 && !p.fixed) {
       const w = this._resolveWall(x, z, 0.4, p.y); x = w.x; z = w.z;
       const c = this._resolveCars(x, z, 0.42, p.y); x = c.x; z = c.z;
     }
@@ -819,7 +849,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
   health() {
     let inWall = 0, inCar = 0, waiting = 0, n = 0;
     for (const p of this.peds) {
-      if (p.d > 130 || p.mode === 'sit') continue;
+      if (p.d > 130 || p.mode === 'sit' || p.fixed) continue;
       n++;
       if (this._resolveWall(p.x, p.z, 0.15, p.y).hit) inWall++;
       if (this._resolveCars(p.x, p.z, 0.05, p.y).hit) inCar++;
@@ -828,7 +858,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     return { n, inWall, inCar, waiting };
   }
 
-  _cars() { return this.life && this.life.cars ? this.life.cars : null; }
+  _cars() { return this._carsNear || (this.life && this.life.cars ? this.life.cars : null); }
 
   _resolveCars(x, z, r, y = 0) {
     const cars = this._cars();
@@ -886,6 +916,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
 
   _refreshCandidates(cx, cz) {
     this._center.set(cx, cz);
+    this._postsRound(cx, cz);
     const r = Math.ceil(RING / 60) + 1;
     const gx = Math.floor(cx / 60), gz = Math.floor(cz / 60);
     const cand = [];
@@ -996,7 +1027,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     const grid = new Map();
     const active = [];
     for (const p of this.peds) {
-      if (p.d > 65 || p.mode === 'sit') {
+      if (p.d > 65 || p.mode === 'sit' || p.fixed) {
         p.sepX *= Math.exp(-4 * dt);
         p.sepZ *= Math.exp(-4 * dt);
         continue;
@@ -1060,6 +1091,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
 
   setSeason(season) {
     if (!PALETTE[season]) season = 'summer';
+    if ((season === 'winter') !== (this.season === 'winter')) { this._center.set(1e9, 1e9); this._refill = true; }   // the summer trade opens or closes: everyone finds a new place
     this.season = season;
     for (const p of this.peds) this._dress(p);
   }
@@ -1084,7 +1116,8 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     if (p.rag) this.chaos.release(p);
     p.follow = null;
     if (p.near) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
-    if (p.bench) { p.bench.used--; p.bench = null; }
+    if (p.bench) { p.bench.used = 0; p.bench = null; }
+    p.fixed = false;
     const cam = { x: cx, z: cz };
     const roll = this.rng.next();
     // keep re-spawns out of sight so nobody pops in
@@ -1096,23 +1129,16 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       if (initial) return true;
       return d > 150 || (!this._inView(x, z, cam) && d > 25);
     };
-    if (roll < 0.06 && this.sitModels.length) {
-      for (let k = 0; k < 6; k++) {
-        const b = this.benches[this.rng.int(0, this.benches.length - 1)];
-        if (!b || b.used >= 2 || !ok(b.x, b.z)) continue;
-        p.m = this.sitModels[this.rng.int(0, this.sitModels.length - 1)];
-        this._dress(p);
-        const off = b.used === 0 ? -0.45 : 0.45;
-        b.used++;
-        p.bench = b;
-        p.mode = 'sit'; p.e = null;
-        p.yaw = b.yaw;
-        p.x = b.x + Math.cos(b.yaw) * off - Math.sin(b.yaw) * 0.12;
-        p.z = b.z - Math.sin(b.yaw) * off - Math.cos(b.yaw) * 0.12;
-        return;
+    if (roll < 0.34 && this.nearPosts.length) {
+      for (let k = 0; k < 10; k++) {
+        const q = this.nearPosts[this.rng.int(0, this.nearPosts.length - 1)];
+        if (q.used) continue;
+        const d = Math.hypot(q.x - cx, q.z - cz);
+        if (!initial && d < 120 && (d < 25 || this._inView(q.x, q.z, cam))) continue;
+        if (this._takePost(p, q)) return;
       }
     }
-    if (roll < 0.16 && this.busStops.length) {
+    if (roll < 0.40 && this.busStops.length) {
       for (let k = 0; k < 6; k++) {
         const b = this.busStops[this.rng.int(0, this.busStops.length - 1)];
         const x = b.x + (this.rng.next() - 0.5) * 7.0, z = b.z + (this.rng.next() - 0.5) * 2.2;
@@ -1132,7 +1158,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       if (!ok(x, z)) continue;
       this._putOnEdge(p, e, t);
       p.speed = 1.05 + this.rng.next() * 0.5;
-      if (roll < 0.26) {
+      if (roll < 0.48) {
         // small groups standing and talking on the sidewalk
         p.mode = 'stand';
         p.idleT = 6 + this.rng.next() * 30;
@@ -1168,6 +1194,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
   // ---------------------------------------------------------------- per frame
   update(dt) {
     this._now = (this._now || 0) + dt;
+    this._carsNear = this.life?.cars ? this.life.cars.filter((c) => c.lane >= 0 && c.node?.visible) : null;
     if (!this.peds.length) return;
     const camObj = this.camera;
     camObj.updateMatrixWorld();
@@ -1179,7 +1206,8 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     this._last = new THREE.Vector2(cx, cz);
     if (this.regional) this._stepRegion(cx, cz, jump);
     if (Math.hypot(cx - this._center.x, cz - this._center.y) > 30) this._refreshCandidates(cx, cz);
-    if (jump > 60) {
+    if (jump > 60 || this._refill) {
+      this._refill = false;
       // camera teleported (shot, story cut, respawn): fill the new place at once
       for (const p of this.peds) this._spawn(p, cx, cz, true);
       this._pairUp();
@@ -1302,12 +1330,16 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     const donors = this.peds.filter((p) => !p.vis && p.d > 110 && !p.bench).sort((a, b) => b.d - a.d);
     let moved = 0;
     for (const p of donors) {
-      if (moved >= 4 || inRing + moved >= NEAR_TARGET) break;
+      if (moved >= (TOTAL > 400 ? 8 : 4) || inRing + moved >= NEAR_TARGET) break;
       if (this._spawnNear(p, cx, cz, cam)) moved++;
     }
   }
 
   _spawnNear(p, cx, cz, cam) {
+    if (this.nearPosts.length && this.rng.next() < 0.35) for (let k = 0; k < 6; k++) {
+      const q = this.nearPosts[this.rng.int(0, this.nearPosts.length - 1)], d = Math.hypot(q.x - cx, q.z - cz);
+      if (!q.used && d > 10 && d < NEAR_RING + 30 && !this._inView(q.x, q.z, cam) && this._takePost(p, q)) { p.d = d; return true; }
+    }
     for (let k = 0; k < 30; k++) {
       const s = this._pickSeg();
       if (!s) return;

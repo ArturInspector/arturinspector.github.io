@@ -13,6 +13,7 @@ import { Chaos } from './chaos.js';
 import { WheelFx } from './wheelFx.js';
 import { FarTraffic } from './farTraffic.js';
 import { Dressing } from './dressing.js';
+import { Dogs } from './dogs.js';
 import { StreetAir } from './streetAir.js';
 import { Ask } from './ask.js';
 import { Police } from './police.js';
@@ -210,7 +211,8 @@ async function boot() {
 
   const delivery = new DeliverySystem(scene, physics, nav, shared);
   await delivery.setup(data, player, FRESH_SAVE);
-  const street = params.get('street') === '0' ? null : await new Dressing({ scene, physics, data, builder, shared, loader: builder.gltfLoader }).build();
+  const street = params.get('street') === '0' ? null : await new Dressing({ scene, physics, data, builder, shared, loader: builder.gltfLoader, lamps: uptown?.d?.lamps, hedges: [...(builder.hedgeRuns || []), ...(uptown?.d?.hedges || [])] }).build();
+  if (street?.posts?.length && !OLD_PEDS) crowd.addPosts(street.posts);   // sellers, customers, people at the tables and on the benches
   uptown?.release(data);
   car.setLife(life);
   bike.setLife(life);
@@ -224,7 +226,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, farTraffic = null;   // after the whole city stands, see below
+  let ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, farTraffic = null;   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -860,6 +862,7 @@ async function boot() {
   if (window.__CHUY__?.dbg) window.__CHUY__.dbg.fx = fx;
   if (params.get('lite') !== '1' && params.get('far') !== '0') farTraffic = new FarTraffic(scene, shared, data.lanes);
   if (street && params.get('air') !== '0') air = new StreetAir({ scene, physics, shared, life, spots: street.spots });
+  if (street && params.get('dogs') !== '0' && !LITE) dogs = new Dogs({ scene, physics, life, spots: street.spots, path: street.path });
   // a hard blow: sparks, splinters of the lamps, a cloud of dust
   car.onDent = (d, v) => {
     if (v > 13) chaos.slow(0.7, 0.3);   // a real crash is seen in slow motion
@@ -874,7 +877,7 @@ async function boot() {
   wild = new WildJobs({ scene, physics, nav, roads, chaos, player, bike, guide, free, story, delivery, dialogue, ask, hud, audio, blocked: () => menus() || Boolean(race?.panel) || police.stars > 0 });
   race = new Race({ scene, camera, physics, roads, life, player, car, guide, free, story, police, wild, chaos, ask, hud, audio, keys, stopWork: quitWork, freeMouse: () => { if (document.pointerLockElement) document.exitPointerLock(); } });
   document.getElementById('btn-race').addEventListener('click', () => race.menu());
-  Object.assign(window.__CHUY__.dbg, { street, air, chaos, police, wild, roads, race });
+  Object.assign(window.__CHUY__.dbg, { street, air, dogs, chaos, police, wild, roads, race });
   if (!CAM && params.get('warm') !== '0') {
     // without this the shaders were built while driving: stalls of 0.2-0.5 s at the first tree, parked car or wire (?warm=0 = before)
     progress(0.96, 'Готовим шейдеры…');
@@ -998,6 +1001,7 @@ async function boot() {
     fx.ride(dt, player, car, bike);
     farTraffic?.update(life.closed);
     air?.update(dt, camera, player, car, bike);
+    if (dogs) { const on = player.driving ? car : player.biking ? bike : player; dogs.update(dt, on.position, on === player ? 1.2 : Math.abs(on.speed || 0)); }
     if (welcomeEl.classList.contains('hidden')) {
       dialogue.update(dt);
       delivery.update(dt);

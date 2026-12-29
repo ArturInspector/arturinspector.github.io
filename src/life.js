@@ -13,7 +13,10 @@ import { FleetDraw, PLATES } from './fleet.js';
 // Port of ChuyLife.gd (incl. commit 48678f8 ring recycler + 1fa1009 lamp inset):
 // - 60 AI cars (incl. green Zhongtong CNG buses) recycled into 80–260m ring around player
 // - 70 animated pedestrians recycled into 40–130m ring; far ones freeze mixers & shadows!
-const CAR_COUNT = new URLSearchParams(globalThis.location?.search).get('lite') === '1' ? 60 : 84;
+const Q = new URLSearchParams(globalThis.location?.search);
+const CAR_COUNT = Number(Q.get('cars')) || (Q.get('lite') === '1' ? 60 : 168);   // ?cars=N
+// how often a car set down on a street of this kind stays there: the avenues are full, the lanes between houses are not
+const BUSY = { primary: 1, secondary: 0.8, primary_link: 0.5, secondary_link: 0.5, tertiary: 0.5, residential: 0.13, living_street: 0.08, unclassified: 0.15 };
 const PED_COUNT = 70;
 const CAR_RECYCLE_FAR = 330.0;
 const CAR_SPAWN_MIN = 70.0;
@@ -342,8 +345,8 @@ export class StreetLife {
 
     for (let i = 0; i < CAR_COUNT && (sedans.length || buses.length || exotics.length); i++) {
       // Grounded Bishkek mix: green CNG buses (1/7) + rare exotics (Ferrari 458 / Hypercar / Endurance / Rally Raid ~1/9) + real everyday fleet!
-      const wantBus = buses.length > 0 && i % 7 === 0;
-      const wantExotic = !wantBus && exotics.length > 0 && (i === 1 || i % 9 === 3);
+      const wantBus = buses.length > 0 && i % (i < 84 ? 7 : 14) === 0;
+      const wantExotic = !wantBus && exotics.length > 0 && i < 84 && (i === 1 || i % 9 === 3);
       const marsh = Boolean(van) && !wantBus && !wantExotic && i % 7 === 4;
       const entry = marsh ? van : wantBus
         ? buses[i % buses.length]
@@ -643,10 +646,12 @@ export class StreetLife {
         }
       }
     }
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 30; i++) {
       const a = this.rng.range(0, Math.PI * 2), r = this.rng.range(rMin, rMax);
       const list = this._laneCells.get(`${Math.floor((fp.x + Math.sin(a) * r) / 60)},${Math.floor((fp.z + Math.cos(a) * r) / 60)}`);
-      if (list) return list[this.rng.int(0, list.length - 1)];
+      if (!list) continue;
+      const q = list[this.rng.int(0, list.length - 1)];
+      if (i > 24 || this.rng.next() < (BUSY[this.lanes[q[0]].hw] ?? 0.3)) return q;
     }
     return null;
   }
@@ -655,7 +660,7 @@ export class StreetLife {
     const fp = this.focusRef?.getFocusPosition?.() || { x: 0, z: 0 };
     const wantNear = initial && c.exotic && c === this.cars[1];
     for (let t = 0; t < (wantNear ? 80 : 40); t++) {
-      const ring = this.bigMap && !wantNear ? this._ringLane(fp, initial ? 25 : (t < 25 ? 170 : 100), CAR_SPAWN_MAX) : null;
+      const ring = this.bigMap && !wantNear ? this._ringLane(fp, initial || this._fresh > 0 ? 25 : (t < 25 ? 150 : 100), CAR_SPAWN_MAX) : null;
       if (this.bigMap && !wantNear && !ring) continue;
       const li = ring ? ring[0] : this.rng.int(0, this.lanes.length - 1);
       const total = this.laneLen[li][this.laneLen[li].length - 1];
@@ -668,7 +673,9 @@ export class StreetLife {
         if (t < 65 && (dd < 14 || dd > 48)) continue;
       } else if (!initial) {
         const dd = Math.hypot(fp.x - px, fp.z - pz);
-        if (dd < CAR_SPAWN_MIN || (t < 30 && dd > CAR_SPAWN_MAX)) continue;
+        if (dd < (this._fresh > 0 ? 25 : CAR_SPAWN_MIN) || (t < 30 && dd > CAR_SPAWN_MAX)) continue;
+        // out of the 170 cars most should pass by the player: one that would only drive away is a waste of a place
+        if (t < 28 && !(this._fresh > 0) && (fp.x - px) * dx + (fp.z - pz) * dz < dd * 0.25 && this.rng.next() < 0.8) continue;
       }
       let clear = true;
       const pc = this.playerCarRef?.position;
@@ -826,7 +833,7 @@ export class StreetLife {
     if (claim && claim.c !== c && claim.c.lane >= 0 && !claim.c.res && claim.c.why !== 'light' && claim.until > this._now && cross(claim, 0)) return false;
     let ok = true;
     const end = pts[pts.length - 1];
-    for (const o of this.cars) {
+    for (const o of this._nb || this.cars) {
       if (o === c || o.lane < 0 || Math.abs(o.y - c.y) > 3.3) continue;
       const p = o.node.position, d = Math.hypot(p.x - b.x, p.z - b.z);
       if (d > b.r + 20) continue;
@@ -860,7 +867,7 @@ export class StreetLife {
   _leader(me, px, pz, fx, fz, halfW, aheadMax) {
     let best = Infinity, bv = 0;
     const sx = -fz, sz = fx;
-    for (const o of this.cars) {
+    for (const o of this._nb || this.cars) {
       if (o === me || o.lane < 0 || Math.abs(o.y - me.y) > 3.3) continue;
       const rx = o.node.position.x - px;
       const rz = o.node.position.z - pz;
@@ -886,7 +893,7 @@ export class StreetLife {
   _follower(me, px, pz, fx, fz, halfW) {
     let best = Infinity, who = null;
     const sx = -fz, sz = fx;
-    for (const o of this.cars) {
+    for (const o of this._nb || this.cars) {
       if (o === me || o.lane < 0 || Math.abs(o.y - me.y) > 3.3) continue;
       const rx = o.node.position.x - px;
       const rz = o.node.position.z - pz;
@@ -986,10 +993,12 @@ export class StreetLife {
     const users = this._roadUsers(dt, fp, pc);
 
     for (const c of this.cars) {
+      // who is near enough to matter to this one
+      const nb = this._nb = []; if (c.lane >= 0) { const q = c.node.position; for (const o of this.cars) if (o !== c && o.lane >= 0 && Math.abs(o.node.position.x - q.x) < 95 && Math.abs(o.node.position.z - q.z) < 95) nb.push(o); }
       if (c.lane < 0) {
         c.node.visible = false;
         if (this.closed) continue;                          // the streets are closed for a race
-        if ((c.retry = (c.retry || 0) - dt) <= 0) { this._respawnCar(c, false); if (c.lane < 0) c.retry = 1; }
+        if ((c.retry = (c.retry || 0) - dt) <= 0) { this._respawnCar(c, false); if (c.lane < 0) c.retry = this._fresh > 0 ? 0 : 1; }
         continue;
       }
       const px = c.node.position.x, pz = c.node.position.z;
@@ -1024,9 +1033,9 @@ export class StreetLife {
           if (c.nextOf !== c.lane) { c.nextOf = c.lane; c.next = this._pickNext(c.lane); }
           if (c.next >= 0 && left < gap && c.stuck < 20) {
             const js = this.joinS.get(`${c.lane}>${c.next}`) || 0, [ex, ez] = this._lanePoint(c.next, js + 3);
-            for (const o of this.cars) if (o !== c && o.v < 1 && o.lane === c.next && !o.bez && (o.node.position.x - ex) ** 2 + (o.node.position.z - ez) ** 2 < 36) { gap = Math.max(0.05, left); lv = 0; c.why = 'exit'; break; }
+            for (const o of nb) if (o !== c && o.v < 1 && o.lane === c.next && !o.bez && (o.node.position.x - ex) ** 2 + (o.node.position.z - ez) ** 2 < 36) { gap = Math.max(0.05, left); lv = 0; c.why = 'exit'; break; }
             // into the middle of a street: give way to whoever drives along it
-            if (js > 0 && left < 8) for (const o of this.cars) if (o !== c && !o.bez && o.lane >= 0 && o.v > 1 && (o.lane === c.next || this.lanes[c.next].nbr?.includes(o.lane)) && o.s < js + 4 && js - o.s < 8 + o.v * 2.5) { gap = Math.max(0.05, Math.min(gap, left - 1)); lv = 0; break; }
+            if (js > 0 && left < 8) for (const o of nb) if (o !== c && !o.bez && o.lane >= 0 && o.v > 1 && (o.lane === c.next || this.lanes[c.next].nbr?.includes(o.lane)) && o.s < js + 4 && js - o.s < 8 + o.v * 2.5) { gap = Math.max(0.05, Math.min(gap, left - 1)); lv = 0; break; }
           }
         }
       }
@@ -1120,7 +1129,7 @@ export class StreetLife {
         } else {
           const q = ev(nextBt);
           let bezBlocked = false;
-          for (const o of this.cars) if (this._hits(c, o, q[0], q[1], fx, fz)) { bezBlocked = true; break; }
+          for (const o of nb) if (this._hits(c, o, q[0], q[1], fx, fz)) { bezBlocked = true; break; }
           if (bezBlocked) {
             c.byAt = this._now;
             c.v = 0;
@@ -1166,7 +1175,7 @@ export class StreetLife {
       let blocked = false, by = null;
       const npt = this._lanePoint(c.lane, Math.min(nextS, this.laneLen[c.lane][this.laneLen[c.lane].length - 1]));
       npt[0] += npt[3] * c.lat; npt[1] -= npt[2] * c.lat;   // half-way through a lane change the car is not on its lane yet
-      for (const o of this.cars) if (this._hits(c, o, npt[0], npt[1], fx, fz)) { blocked = true; by = o; break; }
+      for (const o of nb) if (this._hits(c, o, npt[0], npt[1], fx, fz)) { blocked = true; by = o; break; }
       if (blocked) {
         c.v = 0;
         c.wait = Math.max(c.wait, 0.7); c.by = by; c.byAt = this._now;
@@ -1223,6 +1232,7 @@ export class StreetLife {
       c.prevYaw = c.yaw;
     }
     this._tick = (this._tick || 0) + 1;
+    this._nb = null;
     for (const c of this.cars) if (c.lane >= 0 && c.node.visible) this._ride(c, dt, (c.node.position.x - fp.x) ** 2 + (c.node.position.z - fp.z) ** 2);
     this.fleetDraw?.step(fp, (this.shared?.uNight?.value || 0) > 0.22, this._now);
     if (this.farIm) {
@@ -1357,13 +1367,17 @@ export class StreetLife {
 
   // Port of 48678f8 _recycle(): keep traffic & crowd dense in an active ring around the player
   _recycle(fp) {
+    // the player was carried to another district: the streets there are full at once, not in a minute
+    const jump = this._fp ? Math.hypot(fp.x - this._fp.x, fp.z - this._fp.z) : 0; this._fp = { x: fp.x, z: fp.z };
+    if (jump > 60) { this._fresh = 20; for (const c of this.cars) if (c.retry = 0, c.lane >= 0 && Math.hypot(c.node.position.x - fp.x, c.node.position.z - fp.z) > CAR_SPAWN_MAX) c.lane = -1; } else if (this._fresh > 0) this._fresh--;
     for (let k = 0; k < 3; k++) {
       this._recycleI++;
       if (this.cars.length) {
         const c = this.cars[this._recycleI % this.cars.length];
         if (c.lane >= 0) {
           const d = Math.hypot(c.node.position.x - fp.x, c.node.position.z - fp.z);
-          if (d > CAR_RECYCLE_FAR) c.lane = -1;
+          const away = (c.node.position.x - fp.x) * Math.sin(c.yaw) + (c.node.position.z - fp.z) * Math.cos(c.yaw) > 0;
+          if (d > CAR_RECYCLE_FAR || (d > CAR_SPAWN_MAX + 15 && away)) c.lane = -1;
         }
       }
       if (this.peds.length && this.pedPaths.length) {
