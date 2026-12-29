@@ -102,7 +102,7 @@ export class PlayerCar {
     this.root.rotation.y = yaw;
     this._sus = null;
     this.vx = this.vz = this.angVel = this.speed = this.steer = 0;
-    this.dents.mend();
+    this.dents.mend(); this.broken = null;
     this.reset();
   }
 
@@ -129,7 +129,8 @@ export class PlayerCar {
     const to = host || this.bodyTilt, power = this.lightsOn && !off ? 60 : 0;
     this._parked = Boolean(host || off);
     this.headSpots.forEach((sp, i) => {
-      sp.intensity = power;
+      const dead = !host && this.broken?.[i];
+      sp.intensity = dead ? (Math.random() < 0.04 ? power * 0.4 : 0) : power;   // a loose contact still sparks now and then
       if (sp.parent === to) return;
       const x = (i ? 1 : -1) * (host ? 0.12 : 0.68);
       to.add(sp, sp.target);
@@ -219,7 +220,10 @@ export class PlayerCar {
     const vn = pvx * nx + pvz * nz;
     if (vn >= 0) return 0;
     const dent = this.dents.hit(o, nx, nz, -vn);
-    if (dent) this.onDent?.(dent, -vn);
+    if (dent) {
+      if (-vn > 6 && dent.ahead > 1.5) { const b = this.broken ??= [0, 0]; if (dent.left > -0.35) b[1] = 1; if (dent.left < 0.35) b[0] = 1; }   // a hard blow on a front corner puts its lamp out
+      this.onDent?.(dent, -vn);
+    }
     else if (-vn > 0.4 || Math.hypot(pvx, pvz) > 3) this.rub = { x: this.root.position.x + Math.sin(this.yaw) * o - nx * 0.9, z: this.root.position.z + Math.cos(this.yaw) * o - nz * 0.9, v: Math.hypot(pvx, pvz) };
     const J = (-(1.12 + bounce) * vn) / eff;
     const vt = -pvx * nz + pvz * nx;

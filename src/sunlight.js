@@ -23,7 +23,15 @@ float cloudNoise( vec2 p ) { vec2 i = floor( p ), f = p - i; f = f * f * ( 3.0 -
 float cloudShade( vec2 p, float k ) { float a = fract( k ); if ( a < 0.02 ) return 1.0; p = ( p + vec2( floor( k ) * 0.1, floor( k ) * 0.05 ) ) / 256.0; return 1.0 - a * smoothstep( 0.50, 0.72, cloudNoise( p ) * 0.72 + cloudNoise( p * 2.0 + 7.0 ) * 0.28 ); }
 `;
   const near = (i) => `getShadow( directionalShadowMap[ ${i} ], directionalLightShadows[ ${i} ].shadowMapSize, directionalLightShadows[ ${i} ].shadowIntensity, directionalLightShadows[ ${i} ].shadowBias, directionalLightShadows[ ${i} ].shadowRadius, vDirectionalShadowCoord[ ${i} ] )`;
-  C.lights_fragment_begin = `${src.slice(0, a)}#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
+  // Up to here only lamps and headlights have been added. A lamp two metres from wet paint would burn a white hole in it.
+  const soft = (v) => `${v} /= 1.0 + 0.55 * max( 0.0, max( ${v}.r, max( ${v}.g, ${v}.b ) ) - 0.35 );`;
+  C.lights_fragment_begin = `${src.slice(0, a)}#if defined( RE_Direct ) && ( NUM_POINT_LIGHTS > 0 || NUM_SPOT_LIGHTS > 0 )
+	${soft('reflectedLight.directSpecular')}
+	#ifdef USE_CLEARCOAT
+	${soft('clearcoatSpecularDirect')}
+	#endif
+#endif
+#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
 	DirectionalLight directionalLight = directionalLights[ 0 ];
 	getDirectionalLightInfo( directionalLight, directLight );
 	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0

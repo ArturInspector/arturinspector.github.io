@@ -57,7 +57,7 @@ export class Dents {
       if (any) P.needsUpdate = N.needsUpdate = true;
     }
     const X = this.car.root.position.x + c * x + s * z, Z = this.car.root.position.z - s * x + c * z;
-    return { x: X, y: this.car.root.position.y + y, z: Z, deep };
+    return { x: X, y: this.car.root.position.y + y, z: Z, deep, left: x, ahead: z };
   }
 
   step(dt) { this.t -= dt; }

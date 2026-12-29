@@ -862,6 +862,7 @@ async function boot() {
   if (street && params.get('air') !== '0') air = new StreetAir({ scene, physics, shared, life, spots: street.spots });
   // a hard blow: sparks, splinters of the lamps, a cloud of dust
   car.onDent = (d, v) => {
+    if (v > 13) chaos.slow(0.7, 0.3);   // a real crash is seen in slow motion
     fx.sparks(d.x, d.y, d.z, car.vx, car.vz, Math.min(40, Math.round(v * 3)), 2.4);
     if (v > 5) chaos.debris.spray('box', Math.min(26, Math.round(v * 2)), d, { x: car.vx * 0.6, z: car.vz * 0.6 }, 1.8, 2.6, (i) => [0.02 + (i % 3) * 0.012, 0.006, 0.03 + (i % 4) * 0.012, [0xd8dde0, 0x24262a, 0xb03020][i % 3]]);
     for (let i = 0; i < Math.min(5, v); i++) fx.puff('dust', d.x, d.y, d.z, car.vx * 0.3, 0.5, car.vz * 0.3, 1, 0.6);

@@ -1,5 +1,6 @@
 import { height } from './terrain.js';
 import * as THREE from 'three';
+import { Kalpaks } from './kalpak.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -47,6 +48,7 @@ const MODELS = [
   { id: 'Business_Female_01', sex: 'f', dir: 'rocketbox', tex: true, rb: true },
 ];
 
+const CAP_FITS = /^(?:Business_Male_01|Male_Adult_(?:02|05|10))$/;   // the others wear a cap or big hair already
 const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 340;   // ?peds=N (phones: 120)
 const REAL_SHARE = Number(new URLSearchParams(location.search).get('real') ?? 1);
 const NEAR_MAX = 32;
@@ -77,7 +79,7 @@ const P_KEEP = 0, P_TOP = 1, P_BOT = 2, P_LEGSKIN = 3, P_HAIR = 4, P_SKIN = 5;
 
 const PALETTE = {
   summer: {
-    top: [0xf2f0ea, 0xe8e4da, 0x1c1c1f, 0x9fb8d8, 0x2f4a78, 0xd9c7a3, 0xb23a3a, 0x6f8f5a, 0xe2b04a, 0x8a8f99, 0xf0d6d6, 0x3d6d8c],
+    top: [0xf2f0ea, 0xe8e4da, 0x1c1c1f, 0x9fb8d8, 0x2f4a78, 0xc3ccc0, 0xb23a3a, 0x6f8f5a, 0xe2b04a, 0x8a8f99, 0x7d8894, 0x3d6d8c],
     bot: [0x2b3a55, 0x3b4c6b, 0x1d1d22, 0xcbbd9e, 0x5b5f66, 0xeeeeea, 0x6c5a46, 0x24324a],
     hat: [0xf4f2ec, 0x1b1b1b],
     hatP: 0.05, puff: 0.0,
@@ -237,8 +239,8 @@ const TEX_VERT = /* glsl */`
 varying float vRecol;
 float pedRecol(float part, float puff, float hatOn) {
   float cold = step(0.005, puff);
-  if (part > 0.5 && part < 1.5) return mix(0.10, 0.88, cold);
-  if (part > 1.5 && part < 2.5) return mix(0.06, 0.65, cold);
+  if (part > 0.5 && part < 1.5) return mix(0.10 + max(0.0, -puff), 0.88, cold);
+  if (part > 1.5 && part < 2.5) return mix(0.06 + max(0.0, -puff) * 0.8, 0.65, cold);
   if (part > 3.5 && part < 4.5) return hatOn * 0.90;
   return 0.0;
 }
@@ -249,7 +251,8 @@ vec3 tx = diffuseColor.rgb;
 float lum = dot(tx, vec3(0.299, 0.587, 0.114));
 float skin = smoothstep(0.03, 0.09, tx.r - tx.g) * smoothstep(0.015, 0.06, tx.g - tx.b) * smoothstep(0.06, 0.16, tx.r) * step(tx.b * 1.15, tx.g);
 vec3 rec = vColor.rgb * clamp(0.35 + lum * 2.2, 0.3, 1.35);
-diffuseColor.rgb = mix(tx, rec, vRecol * (1.0 - skin));
+vec3 tan = vec3(1.42, 0.86, 0.53) * (0.10 + 0.74 * pow(max(lum, 0.0), 0.72));   // the light tan of Central Asia instead of the skin of the stock models
+diffuseColor.rgb = mix(mix(tx, tan, mix(0.8, 0.35, step(0.05, vRecol)) * skin), rec, vRecol * (1.0 - skin));
 `;
 
 export class Crowd {
@@ -938,7 +941,10 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     const hatOn = (!p.m?.def?.rb && this.rng.next() < pal.hatP) ? 1 : 0;
     const hc = new THREE.Color(pick(pal.hat));
     p.hat.set(hc.r, hc.g, hc.b, hatOn);
-    p.puff = p.m?.def?.rb ? 0 : pal.puff * (0.6 + this.rng.next() * 0.8);
+    p.puff = pal.puff * (0.6 + this.rng.next() * 0.8);
+    p.dye = this.rng.next() < 0.3 ? 0 : 0.45 + this.rng.next() * 0.4;   // textured people: how far the clothes are repainted, 0 = as modelled
+    p.kalpak = this.rng.next() < 0.13;
+    if (p.m?.def?.rb) p.puff = -p.dye;   // minus = dye, no padding
     this._height(p);
   }
 
@@ -952,7 +958,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     if (p.rag) this.chaos.release(p);
     if (p.near) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
     p.m = m;
-    if (m.def.rb) { p.hat.w = 0; p.puff = 0; }
+    if (m.def.rb) { p.hat.w = 0; p.puff = -p.dye; }
     this._height(p);
   }
 
@@ -1220,6 +1226,8 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
 
     for (const m of this.models) m._n = 0;
     let blobs = 0, drawn = 0, near = 0;
+    this.kalpaks ??= new Kalpaks(this.group);
+    this.kalpaks.begin();
     for (const p of this.peds) {
       if (!p.vis) continue;
       drawn++;
@@ -1242,6 +1250,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
         if (A.idle) { A.idle.setEffectiveWeight((1 - p.walkW) * (1 - sitW)); A.idle.time = p.phase * A.idle.getClip().duration; }
         if (A.sit) { A.sit.setEffectiveWeight(sitW); A.sit.time = A.sit.getClip().duration * 0.5; }
         s.mixer.update(0);
+        if (p.kalpak && CAP_FITS.test(p.m.def.id)) this.kalpaks.put(p);
         const cast = p.d < SHADOW_R;
         if (s.body.castShadow !== cast) s.body.castShadow = cast;
         if (cast) continue;
@@ -1259,6 +1268,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
         m.iTop.setXYZ(k, p.top.r, p.top.g, p.top.b);
         m.iBot.setXYZ(k, p.bot.r, p.bot.g, p.bot.b);
         m.iHat.setXYZW(k, p.hat.x, p.hat.y, p.hat.z, p.hat.w);
+        if (p.kalpak && CAP_FITS.test(m.def.id) && p.d < 120) this.kalpaks.put(p);
       }
       const r = p.mode === 'sit' ? 0.9 : 0.75;
       this._q.identity();
@@ -1273,6 +1283,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       }
       m.inst.visible = m._n > 0;
     }
+    this.kalpaks.end();
     this.blob.count = blobs;
     this.blob.instanceMatrix.needsUpdate = true;
     this.stats.near = near;
