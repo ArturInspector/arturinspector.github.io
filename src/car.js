@@ -1,4 +1,4 @@
-import { grade, lifted } from './terrain.js';
+import { grade } from './terrain.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CAR_CFG, clamp, lerp } from './config.js';
@@ -7,6 +7,7 @@ import { heroCar } from './fleet.js';
 import { kerb } from './chassis.js';
 import { Drive } from './drive.js';
 import { Skids } from './skids.js';
+import { Dents } from './dents.js';
 import { getCarShadowParts } from './cars.js';
 
 // The player's Camry XV70: keys -> pedals, body on its springs, contacts, lights, spray. How it moves is in drive.js.
@@ -41,6 +42,7 @@ export class PlayerCar {
     this.headSpots = [];
     this.drive = new Drive();
     this.skids = new Skids(scene);
+    this.dents = new Dents(this);
     this._rev = false;
     this._spin = [0, 0, 0, 0];
     this._onImpact = [];
@@ -90,37 +92,6 @@ export class PlayerCar {
       this.headSpots.push(sp);
     }
 
-    // Lightweight GPU snow-spray ring buffer behind rear wheels when driving/drifting in snow
-    const spN = 64;
-    this._sprayPos = new Float32Array(spN * 3);
-    this._sprayVel = new Float32Array(spN * 3);
-    this._sprayLife = new Float32Array(spN);
-    this._sprayIdx = 0;
-    const spGeo = new THREE.BufferGeometry();
-    spGeo.setAttribute('position', new THREE.BufferAttribute(this._sprayPos, 3));
-    const spMat = lifted(new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      vertexShader: /* glsl */ `
-        void main() {
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = clamp(240.0 / max(1.0, -mv.z), 3.0, 22.0);
-          gl_Position = projectionMatrix * mv;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        void main() {
-          float r = length(gl_PointCoord - 0.5);
-          if (r > 0.5) discard;
-          gl_FragColor = vec4(0.88, 0.91, 0.96, smoothstep(0.5, 0.05, r) * 0.42);
-        }
-      `,
-    }));
-    this._spray = new THREE.Points(spGeo, spMat);
-    this._spray.frustumCulled = false;
-    this._spray.visible = false;
-    this.scene.add(this._spray);
-
     this.teleport(spawn.car_x, spawn.car_z, spawn.yaw);
   }
 
@@ -131,6 +102,7 @@ export class PlayerCar {
     this.root.rotation.y = yaw;
     this._sus = null;
     this.vx = this.vz = this.angVel = this.speed = this.steer = 0;
+    this.dents.mend();
     this.reset();
   }
 
@@ -246,6 +218,9 @@ export class PlayerCar {
     const pvx = this.vx + this.angVel * o * rx, pvz = this.vz + this.angVel * o * rz;
     const vn = pvx * nx + pvz * nz;
     if (vn >= 0) return 0;
+    const dent = this.dents.hit(o, nx, nz, -vn);
+    if (dent) this.onDent?.(dent, -vn);
+    else if (-vn > 0.4 || Math.hypot(pvx, pvz) > 3) this.rub = { x: this.root.position.x + Math.sin(this.yaw) * o - nx * 0.9, z: this.root.position.z + Math.cos(this.yaw) * o - nz * 0.9, v: Math.hypot(pvx, pvz) };
     const J = (-(1.12 + bounce) * vn) / eff;
     const vt = -pvx * nz + pvz * nx;
     const Jt = clamp(-vt, -0.3 * J, 0.3 * J);
@@ -286,6 +261,7 @@ export class PlayerCar {
     pos.x += this.vx * dt;
     pos.z += this.vz * dt;
     let impactAmt = blow;
+    this.rub = null; this.dents.step(dt);
     for (const o of [1.5, -1.5, 0]) {
       const px = pos.x + Math.sin(this.yaw) * o, pz = pos.z + Math.cos(this.yaw) * o;
       const col = this.physics.resolveCircle(px, pz, 0.92, pos.y);
@@ -328,52 +304,5 @@ export class PlayerCar {
       const a = w.gy > 0.05 ? 0 : clamp((this.drive.w[i].slide - 1.2) / 5, 0, 1) * rub, { x, z } = w.basePos;
       this.skids.mark(i, pos.x + nrx * x + nfx * z, w.gy || 0, pos.z + nrz * x + nfz * z, this.vx, this.vz, a);
     });
-
-    // Rear-wheel snow/rain tire spray + cold tailpipe exhaust vapor
-    if (this._spray) {
-      const emitWheel = (this.snow > 0.25 && this.speed > 3.5) || (this.wet > 0.35 && this.speed > 5.0);
-      const emitExh = (this.snow > 0.1 || (this.shared?.uSmog?.value || 0) > 0.25) && this.active && this.speed < 9.0;
-      if (emitWheel || emitExh) {
-        this._spray.visible = true;
-        if (emitWheel) {
-          for (const sx of [-0.76, 0.76]) {
-            const i = this._sprayIdx % this._sprayLife.length;
-            this._sprayIdx++;
-            this._sprayPos[i * 3] = this.root.position.x + nrx * sx - nfx * 1.45;
-            this._sprayPos[i * 3 + 1] = this.root.position.y + 0.24;
-            this._sprayPos[i * 3 + 2] = this.root.position.z + nrz * sx - nfz * 1.45;
-            this._sprayVel[i * 3] = -nfx * (1.2 + Math.random() * 1.5) + (Math.random() - 0.5) * 1.3;
-            this._sprayVel[i * 3 + 1] = 0.7 + Math.random() * 1.2;
-            this._sprayVel[i * 3 + 2] = -nfz * (1.2 + Math.random() * 1.5) + (Math.random() - 0.5) * 1.3;
-            this._sprayLife[i] = 0.55;
-          }
-        }
-        if (emitExh && Math.random() < 0.45) {
-          const i = this._sprayIdx % this._sprayLife.length;
-          this._sprayIdx++;
-          this._sprayPos[i * 3] = this.root.position.x - nrx * 0.46 - nfx * 2.38;
-          this._sprayPos[i * 3 + 1] = this.root.position.y + 0.30;
-          this._sprayPos[i * 3 + 2] = this.root.position.z - nrz * 0.46 - nfz * 2.38;
-          this._sprayVel[i * 3] = -nfx * 0.8 + (Math.random() - 0.5) * 0.3;
-          this._sprayVel[i * 3 + 1] = 0.55 + Math.random() * 0.45;
-          this._sprayVel[i * 3 + 2] = -nfz * 0.8 + (Math.random() - 0.5) * 0.3;
-          this._sprayLife[i] = 0.85;
-        }
-      }
-      if (this._spray.visible) {
-        let alive = 0;
-        for (let i = 0; i < this._sprayLife.length; i++) {
-          if (this._sprayLife[i] <= 0) { this._sprayPos[i * 3 + 1] = -999; continue; }
-          alive++;
-          this._sprayLife[i] -= dt;
-          this._sprayPos[i * 3] += this._sprayVel[i * 3] * dt;
-          this._sprayPos[i * 3 + 1] += this._sprayVel[i * 3 + 1] * dt;
-          this._sprayPos[i * 3 + 2] += this._sprayVel[i * 3 + 2] * dt;
-          this._sprayVel[i * 3 + 1] -= (emitExh && !emitWheel ? 0.25 : 1.8) * dt;
-        }
-        this._spray.geometry.attributes.position.needsUpdate = true;
-        if (!alive && !emitWheel && !emitExh) this._spray.visible = false;
-      }
-    }
   }
 }

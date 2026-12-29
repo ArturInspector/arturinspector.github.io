@@ -163,7 +163,7 @@ export class Chaos {
     B.tilt.rotation.z = F.from.r * (1 - F.k);
     P.fallAt = { x: F.to.x, y: B.position.y + 0.5, z: F.to.z };
     if (!done) return;
-    F.rag.restore(); B.crash = null; B.speed = 0; B._lean = 0; P.fallen = null; P.fallAt = null; this.cool = 1.2;
+    F.rag.restore(); B.crash = null; B.speed = 0; B._lean = 0; B.ride.reset(); P.fallen = null; P.fallAt = null; this.cool = 1.2;
   }
 
   // the moped comes to the rider, who sits up on it

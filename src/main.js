@@ -10,6 +10,7 @@ import { CityBuilder } from './builder.js';
 import { SignalsSystem } from './signals.js';
 import { StreetLife } from './life.js';
 import { Chaos } from './chaos.js';
+import { WheelFx } from './wheelFx.js';
 import { Ask } from './ask.js';
 import { Police } from './police.js';
 import { RoadCars } from './roadCars.js';
@@ -211,6 +212,7 @@ async function boot() {
   bike.setLife(life);
   car.onImpact((imp) => { delivery.notifyImpact(imp); player.addShake(Math.min(0.42, imp * 0.032)); });
   car.onJolt = (j) => player.addShake(Math.min(0.13, (j - 0.025) * 0.9));
+  bike.onJolt = (j) => player.addShake(Math.min(0.1, (j - 0.03) * 0.8));
   bike.onImpact((imp) => { delivery.notifyImpact(imp); player.addShake(Math.min(0.35, imp * 0.038)); });
 
   const guide = new RouteGuide(scene, physics, nav, delivery, player, dialogue, nearestStreet);
@@ -218,7 +220,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let ask = null, police = null, wild = null, chaos = null, race = null;   // after the whole city stands, see below
+  let ask = null, police = null, wild = null, chaos = null, race = null, fx = null;   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -291,6 +293,7 @@ async function boot() {
     look.setWetness(w);
     builder.setWetness(w);
     car.wet = w;
+    bike.wet = w;
   };
   const applySnow = (s) => {
     snow = s;
@@ -848,6 +851,13 @@ async function boot() {
     applyWetness(0.75);
     look.setWetness(0.4);
   }
+  fx = new WheelFx(scene, physics, look, shared);
+  // a hard blow: sparks, splinters of the lamps, a cloud of dust
+  car.onDent = (d, v) => {
+    fx.sparks(d.x, d.y, d.z, car.vx, car.vz, Math.min(40, Math.round(v * 3)), 2.4);
+    if (v > 5) chaos.debris.spray('box', Math.min(26, Math.round(v * 2)), d, { x: car.vx * 0.6, z: car.vz * 0.6 }, 1.8, 2.6, (i) => [0.02 + (i % 3) * 0.012, 0.006, 0.03 + (i % 4) * 0.012, [0xd8dde0, 0x24262a, 0xb03020][i % 3]]);
+    for (let i = 0; i < Math.min(5, v); i++) fx.puff('dust', d.x, d.y, d.z, car.vx * 0.3, 0.5, car.vz * 0.3, 1, 0.6);
+  };
   chaos = new Chaos({ scene, physics, player, bike, car, crowd, life, builder, audio, dialogue, delivery });
   roads = new RoadCars({ scene, physics, nav, life, carLib });
   ask = new Ask(); const menus = () => hud.phoneOpen || hud.helpOpen || settings.open;
@@ -976,6 +986,7 @@ async function boot() {
     life.update(dt);
     crowd.update(dt);
     chaos.update(dt);
+    fx.ride(dt, player, car, bike);
     if (welcomeEl.classList.contains('hidden')) {
       dialogue.update(dt);
       delivery.update(dt);
