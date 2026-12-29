@@ -30,9 +30,11 @@ import { seat } from './chassis.js';
 import { InstanceLodSet, makeImpostor, makeCarProxy } from './instanceLod.js';
 import { buildTypicalHouses } from './typicalHouses.js';
 import { loadPbrPack } from './pbr.js';
-import { shopInterior } from './shopGlass.js';
+import { shopInterior, windowRooms, windowGlass, weathered } from './shopGlass.js';
 import { loadMs } from './weather.js';
 import { buildSovietHouses } from './sovietHouses.js';
+
+const LITE_GLASS = /[?&](lite=1|rooms=0)/.test(globalThis.location?.search || '');
 
 // Boxes [[size], [centre], [r, g, b]] merged into one vertex-coloured geometry (far-LOD proxies).
 function colouredBoxes(boxes) {
@@ -1684,6 +1686,11 @@ if (uSnow > 0.01) {
             o.castShadow = true;
             o.receiveShadow = true;
             for (const m of [o.material].flat()) if (/^shop_interior/.test(m?.name || '')) shopInterior(m, this.shared);
+            if (/glass/.test(o.material?.name || '') && !/stained|panel/.test(o.material.name) && !o.material.map && !LITE_GLASS) {
+              const own = root === node || root.parent;   // a detailed copy that comes later is not in the scene yet
+              o.updateWorldMatrix(true, false); if (windowRooms(o, own ? 1 : sc, own ? node.position.y : 0)) windowGlass(o.material, this.shared);
+            }
+            if (!LITE_GLASS) for (const m of [o.material].flat()) if (m && !/glass|screen|sign|shop_interior/i.test(m.name || '')) weathered(m, node.position.y);
             if (lm.name === 'tsum_aichurek') {
               this._hasTsumHero = true;
               this._scrMat ||= createLedScreenMaterial(this.shared);

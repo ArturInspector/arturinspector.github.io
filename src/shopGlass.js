@@ -56,3 +56,101 @@ vec3 roomLook() {
   };
   mat.needsUpdate = true;
 }
+
+// Windows of the hand-made houses were one flat dark pane each. Every pane is found in the mesh (triangles of one plane that
+// touch), told its own size and number, and gets a frame, a curtain or a blind just behind the glass and a room beyond.
+// Wide panes by the pavement are shop windows.
+export function windowRooms(mesh, scale = 1, low = 0) {
+  if (mesh.userData.rooms || mesh.geometry.attributes.aWin) return true; mesh.userData.rooms = true;
+  const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone(), P = g.attributes.position, N = g.attributes.normal, n = P.count; if (!N || n > 60000) return false;
+  const v = new THREE.Vector3(), nm = new THREE.Vector3(), m3 = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld), pos = [], nor = [], up = Array.from({ length: n / 3 }, (_, i) => i), at = new Map();
+  const find = (a) => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
+  for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i).applyMatrix4(mesh.matrixWorld).multiplyScalar(scale); nm.fromBufferAttribute(N, i).applyMatrix3(m3).normalize(); pos.push([v.x, v.y, v.z]); nor.push([nm.x, nm.y, nm.z]); }
+  for (let i = 0; i < n; i++) {
+    const p = pos[i], q = nor[i], k = `${Math.round(p[0] * 50)},${Math.round(p[1] * 50)},${Math.round(p[2] * 50)},${Math.round(q[0] * 8)},${Math.round(q[1] * 8)},${Math.round(q[2] * 8)}`, t = (i / 3) | 0;
+    if (at.has(k)) up[find(t)] = find(at.get(k)); else at.set(k, t);
+  }
+  const box = new Map(), side = (i) => { const q = nor[i], l = Math.hypot(q[0], q[2]) || 1; return [q[2] / l, -q[0] / l]; };
+  for (let i = 0; i < n; i++) { const f = find((i / 3) | 0), [tx, tz] = side(i), a = pos[i][0] * tx + pos[i][2] * tz, y = pos[i][1]; let b = box.get(f); if (!b) box.set(f, b = [1e9, -1e9, 1e9, -1e9, box.size]); b[0] = Math.min(b[0], a); b[1] = Math.max(b[1], a); b[2] = Math.min(b[2], y); b[3] = Math.max(b[3], y); }
+  const win = new Float32Array(n * 4), id = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const b = box.get(find((i / 3) | 0)), [tx, tz] = side(i), W = b[1] - b[0], H = b[3] - b[2], ok = Math.abs(nor[i][1]) < 0.4 && W > 0.35 && H > 0.35;
+    win.set([pos[i][0] * tx + pos[i][2] * tz - b[0], pos[i][1] - b[2], W, H], i * 4); id.set([ok ? b[4] + 1 : 0, b[2] - low], i * 2);
+  }
+  g.setAttribute('aWin', new THREE.BufferAttribute(win, 4)); g.setAttribute('aWinId', new THREE.BufferAttribute(id, 2)); mesh.geometry = g; return true;
+}
+
+export function windowGlass(mat, shared) {
+  if (mat.userData.room) return; mat.userData.room = true; tex ??= goods();
+  mat.map = null; mat.color.set(0x0b0d0f); mat.roughness = 0.07; mat.metalness = 0; mat.envMapIntensity = 1.5;
+  mat.customProgramCacheKey = () => 'window-room';
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.tGoods = { value: tex }; s.uniforms.uNight = shared.uNight;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aWin; attribute vec2 aWinId; varying vec4 vWin; varying vec2 vWinId; varying vec3 vRoomP; varying vec3 vRoomN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWin = aWin; vWinId = aWinId; vRoomP = (modelMatrix * vec4(position, 1.0)).xyz; vRoomN = mat3(modelMatrix) * objectNormal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+uniform sampler2D tGoods; uniform float uNight; varying vec4 vWin; varying vec2 vWinId; varying vec3 vRoomP; varying vec3 vRoomN;
+float wh(float a) { return fract(sin(a * 12.9898 + 4.1) * 43758.5453); }
+vec4 winLook() {                                                   // colour of what is behind the pane; w: share of the frame
+  float id = floor(vWinId.x + 0.5), base = vWinId.y, W = vWin.z, H = vWin.w; if (id < 0.5) return vec4(0.02, 0.022, 0.025, 0.0);
+  vec2 px = fwidth(vWin.xy) + 1e-5; bool shop = W > 1.9 && H > 1.5 && base < 1.6;
+  float n = max(1.0, floor(W / (shop ? 2.1 : 0.95) + 0.5)), cw = W / n, bar = shop ? 0.035 : 0.045, cx = abs(fract(vWin.x / cw + 0.5) - 0.5) * cw;
+  float fr = 1.0 - smoothstep(bar - px.x * 0.5, bar + px.x, cx); float ey = min(vWin.y, H - vWin.y);
+  fr = max(fr, 1.0 - smoothstep(bar * 1.4 - px.y * 0.5, bar * 1.4 + px.y, ey));
+  if (!shop && H > 1.7) fr = max(fr, 1.0 - smoothstep(bar - px.y * 0.5, bar + px.y, abs(vWin.y - H * 0.70)));
+  fr *= clamp(0.12 / max(px.x, px.y), 0.25, 1.0);
+  float room = shop ? floor(id * 0.5) : id, R = wh(room), R2 = wh(room + 31.0), R3 = wh(room + 77.0);
+  vec3 nn = normalize(vec3(vRoomN.x, 0.0, vRoomN.z) + 1e-5), e = normalize(vRoomP - cameraPosition), t = vec3(nn.z, 0.0, -nn.x);
+  vec3 d = vec3(dot(e, t), e.y, max(0.03, -dot(e, nn))); d.x = d.x < 0.0 ? min(d.x, -1e-4) : max(d.x, 1e-4); d.y = d.y < 0.0 ? min(d.y, -1e-4) : max(d.y, 1e-4);
+  float mx = shop ? 0.05 : 0.7, fl = min(shop ? base : 0.85, base + 0.02), D = shop ? 3.6 : 2.6 + 2.4 * R; vec3 B = vec3(W + 2.0 * mx, H + fl + 0.35, D), p = vec3(vWin.x + mx, vWin.y + fl, 0.0);
+  vec3 k = vec3(((d.x > 0.0 ? B.x : 0.0) - p.x) / d.x, ((d.y > 0.0 ? B.y : 0.0) - p.y) / d.y, D / d.z); float m = min(k.x, min(k.y, k.z)); vec3 q = p + d * m, c;
+  bool back = k.z <= min(k.x, k.y), wall = back || k.x <= k.y;
+  vec3 paint = mix(mix(vec3(0.62, 0.57, 0.48), vec3(0.50, 0.56, 0.58), step(0.5, R2)), vec3(0.66, 0.60, 0.55), step(0.8, R2));
+  if (shop && wall) { float al = back ? q.x : q.z + 1.3, kind = floor(R * 4.0); vec2 cell = vec2(mod(kind, 2.0), 1.0 - floor(kind / 2.0)), uv = vec2(fract(al / 2.6), clamp(q.y / 2.5, 0.0, 1.0));
+    vec2 gx = vec2(dFdx(vWin.x), dFdx(vWin.y)), gy = vec2(dFdy(vWin.x), dFdy(vWin.y)); c = q.y > 2.5 ? vec3(0.6) : textureGrad(tGoods, (cell + clamp(uv, 0.006, 0.994)) * 0.5, gx * 0.19, gy * 0.19).rgb; }
+  else if (wall) {
+    c = paint; float al = (back ? q.x : q.z) + R3 * 2.0, w1 = step(abs(fract(al / 2.3) - 0.5), 0.17 + 0.1 * R3);
+    c = mix(c, mix(vec3(0.22, 0.13, 0.08), vec3(0.45, 0.38, 0.30), R3), w1 * step(q.y, 1.0 + 1.1 * R));             // a wardrobe, a sofa
+    c = mix(c, vec3(0.55, 0.30, 0.18) * (0.6 + R), step(abs(fract(al / 1.7 + 0.3) - 0.5), 0.14) * step(abs(q.y - 1.75), 0.24));   // a picture
+  } else if (d.y < 0.0) c = vec3(0.30, 0.21, 0.14);
+  else { c = vec3(0.72); float l = shop ? step(abs(fract(q.x / 1.47) - 0.5), 0.09) * step(0.2, fract(q.z / 1.6)) : 1.0 - smoothstep(0.10, 0.22, length(q.xz - vec2(B.x, D) * 0.5)); c = mix(c, vec3(4.0, 3.8, 3.4), l); }
+  c *= mix(1.0, 0.45, q.z / D);
+  bool lit = shop ? R2 > 0.12 : wh(id + 13.0) < 0.46; vec3 lamp = shop ? vec3(0.85, 0.76, 0.62) : mix(vec3(0.95, 0.66, 0.36), vec3(0.74, 0.80, 0.86), step(0.72, R3));
+  c *= mix(shop ? vec3(0.40, 0.39, 0.37) : vec3(0.13, 0.135, 0.14), lit ? lamp * 0.8 : vec3(0.006, 0.007, 0.010), uNight);
+  if (!shop) {                                                    // what hangs right behind the glass
+    vec3 z = p + d * (0.11 / d.z); float x = (z.x - mx) / W, y = (z.y - fl) / H, side = min(x, 1.0 - x), kind = wh(id + 5.0), op = 0.08 + 0.26 * wh(id + 9.0), a = 0.0, fold = 0.78 + 0.22 * sin(z.x * 46.0 + 2.0 * sin(z.x * 13.0)); vec3 h = vec3(0.0);
+    if (kind < 0.34) { h = mix(mix(vec3(0.46, 0.16, 0.13), vec3(0.62, 0.52, 0.36), step(0.35, R3)), vec3(0.22, 0.34, 0.33), step(0.75, R3)) * fold; a = smoothstep(op + 0.01, op - 0.01, side); }
+    else if (kind < 0.64) { h = vec3(0.80, 0.79, 0.75) * fold; a = 0.62; }
+    else if (kind < 0.80) { h = vec3(0.70, 0.69, 0.65) * (0.72 + 0.28 * smoothstep(0.1, 0.5, fract(z.y / 0.05))); a = step(1.0 - y, 0.35 + 0.65 * R2) * 0.93; }
+    c = mix(c, h * mix(vec3(0.30), lit ? lamp * 0.42 : vec3(0.012, 0.013, 0.018), uNight), a * step(0.0, x) * step(x, 1.0));
+  }
+  return vec4(c, clamp(fr, 0.0, 1.0));
+}`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\nvec4 winC = winLook(); diffuseColor.rgb = mix(diffuseColor.rgb, vWin.z > 1.9 && vWin.w > 1.5 && vWinId.y < 1.6 ? vec3(0.09, 0.095, 0.10) : vec3(0.62, 0.61, 0.58), winC.a);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, winC.a);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += winC.rgb * (1.0 - winC.a) * (1.0 - 0.7 * pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 4.0));');
+  };
+  mat.needsUpdate = true;
+}
+
+// Walls that have stood in the rain: splashes and dust by the ground, drips from above, a tone that is never quite even
+const plain = new THREE.MeshStandardMaterial().onBeforeCompile;
+export function weathered(mat, ground) {
+  if (mat.userData.aged || mat.onBeforeCompile !== plain || !mat.isMeshStandardMaterial || mat.transparent || mat.emissiveMap || mat.metalness > 0.5 || (mat.emissive?.getHex() && mat.emissiveIntensity > 0)) return; mat.userData.aged = true;
+  const key = `aged-${ground.toFixed(1)}`; mat.customProgramCacheKey = () => key;
+  mat.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAgeP; varying vec3 vAgeN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAgeP = (modelMatrix * vec4(position, 1.0)).xyz; vAgeN = mat3(modelMatrix) * objectNormal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vAgeP; varying vec3 vAgeN;
+float ageH(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
+float ageV(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ageH(i), ageH(i + vec2(1, 0)), f.x), mix(ageH(i + vec2(0, 1)), ageH(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{ vec3 an = normalize(vAgeN + 1e-5); float side = 1.0 - smoothstep(0.35, 0.7, abs(an.y)), h = vAgeP.y - ${ground.toFixed(2)}, a = abs(an.x) > abs(an.z) ? vAgeP.z : vAgeP.x;
+  float far = clamp(1.0 - length(vViewPosition) / 260.0, 0.0, 1.0);
+  float tone = ageV(vec2(a, h) * 0.23) * 0.6 + ageV(vec2(a, h) * 0.9 + 7.0) * 0.4;
+  float drip = smoothstep(0.52, 0.95, ageV(vec2(a * 3.1, h * 0.16)) * 0.65 + ageV(vec2(a * 9.0, h * 0.35 + 3.0)) * 0.35) * smoothstep(0.35, 0.75, ageV(vec2(a * 0.21, h * 0.12) + 19.0));
+  float splash = smoothstep(1.3, 0.0, h + 0.7 * ageV(vec2(a * 1.7, h * 1.2)) - 0.25);
+  vec3 c = diffuseColor.rgb; c *= mix(1.0, 0.86 + 0.24 * tone, side); c = mix(c, c * vec3(0.60, 0.56, 0.50), drip * 0.55 * side * (0.4 + 0.6 * far)); c = mix(c, c * vec3(0.55, 0.50, 0.43), splash * 0.62 * side); diffuseColor.rgb = c; }`);
+  };
+  mat.needsUpdate = true;
+}

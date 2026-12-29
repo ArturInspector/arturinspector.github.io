@@ -1033,6 +1033,8 @@ export class StreetLife {
       const [ug, uv, who] = this._userAhead(c, px, pz, fx, fz, users);
       if (ug < gap) { gap = ug; lv = uv; c.why = 'user'; }
       this._temper(c, c.why === 'user' || c.pass ? who : null, ug, dt);
+      // the hot-headed lean on the horn in a queue that does not move, near enough to be heard
+      if (c.why === 'car' && c.v < 0.3 && c.stuck > 5 && c.nerve < 2.6 && this._now > (c.hornAt || 0) && Math.hypot(px - fp.x, pz - fp.z) < 90) { if (c.hornAt) this.onHorn?.(c, c.stuck > 25); c.hornAt = this._now + 9 + 22 * this.rng.next(); }
       // nobody starts in the same instant the light changes
       if (was === 'light' && c.why !== 'light' && c.v < 0.3) c.wait = Math.max(c.wait, c.react * (0.6 + 0.8 * this.rng.next()));
 
