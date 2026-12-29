@@ -309,6 +309,17 @@ export class CityBuilder {
     return [];
   }
 
+  _wallNear(x, z, r) {
+    for (const b of this.data.buildings) {
+      const o = b.outer;
+      for (let i = 0, j = o.length - 1; i < o.length; j = i++) {
+        const ax = o[j][0], az = o[j][1], dx = o[i][0] - ax, dz = o[i][1] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        if ((x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2 < r * r) return true;
+      }
+    }
+    return false;
+  }
+
   _nearLandmark(x, z) {
     for (const r of this.landmarkRects) {
       if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) return true;
@@ -2181,6 +2192,7 @@ if (uSnow > 0.01) {
       if (this._nearLandmark(d.x, d.z)) continue;
       const ox = -Math.sin(d.yaw), oz = -Math.cos(d.yaw);
       const wx = d.x - ox * 1.6, wz = d.z - oz * 1.6;
+      if (!this._wallNear(wx, wz, 0.9)) continue;   // the house of this door is not on the map: no porch in the middle of the pavement
       const yaw = Math.atan2(ox, oz);
       const bx = Math.cos(yaw), bz = -Math.sin(yaw);
       q.setFromAxisAngle(up, yaw);

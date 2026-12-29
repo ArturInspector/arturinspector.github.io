@@ -2,6 +2,7 @@ import { ALATOO } from './alatoo.js';
 import { skylineData } from './skyline.js';
 import { uploadPictures } from './pictures.js';
 import * as THREE from 'three';
+import { board } from './dressing.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SIDEWALK_Y, hash2, makeRng, FX_CFG } from './config.js';
 import { MeshBuf } from './meshBuf.js';
@@ -611,10 +612,11 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
       g.scene.traverse((o) => { if (o.isMesh) parts.push({ geometry: o.geometry.clone().applyMatrix4(o.matrixWorld).translate(0, -box.min.y, 0), material: o.material }); });
       return parts;
     };
-    const place = async (name, url, list, far = 240) => {
+    const place = async (name, url, list, far = 240, sign = null) => {
       if (!list.length) return;
       try {
         const parts = await one(url), M = new Float32Array(list.length * 16);
+        if (sign) parts.push(board(sign, this.b.shared));
         list.forEach(([x, z, yaw, s], i) => putXf(M, i, x, SIDEWALK_Y, z, yaw, s[0], s[1], s[2]));
         this.fields.push(new Field(this.root, name, M, [{ parts, maxDist: 60, castShadow: true }, { parts, maxDist: far }], { step: 8 }));
       } catch (e) { console.warn('uptown prop', name, e); }
@@ -629,9 +631,9 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
     const R = '/assets/ready/';
     await Promise.all([
       place('UpStops', `${R}bishkek_soviet_bus_stop_hq/bishkek_soviet_bus_stop_hq_lod2.glb`, stops.filter((s) => !s.bay).map((s) => [s.x, s.z, s.yaw, [1.26, 1.18, 1.22]]), 320),
-      place('UpKiosk0', `${R}bishkek_samsa_kiosk_hq/bishkek_samsa_kiosk_hq_lod2.glb`, kiosks[0]),
+      place('UpKiosk0', `${R}bishkek_samsa_kiosk_hq/bishkek_samsa_kiosk_hq_lod2.glb`, kiosks[0], 240, 'samsa'),
       place('UpKiosk1', `${R}bishkek_local_fruit_stall/bishkek_local_fruit_stall_lod2.glb`, kiosks[1]),
-      place('UpKiosk2', `${R}bishkek_w3_shawarma_kiosk/bishkek_w3_shawarma_kiosk_lod2.glb`, kiosks[2]),
+      place('UpKiosk2', `${R}bishkek_w3_shawarma_kiosk/bishkek_w3_shawarma_kiosk_lod2.glb`, kiosks[2], 240, 'shawarma'),
     ]);
   }
 

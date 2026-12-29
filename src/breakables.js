@@ -7,6 +7,8 @@ const SOIL = [0x4a3728, 0x3b2b1f], CAN = [0xc8281c, 0x2f6fc4, 0xe8e4da, 0x3f8f4a
 const KINDS = [
   [/^Railings$|^UpRails/, { name: 'Забор', cells: [6, 2, 1], v: 4.5, keep: 0.72, snd: 'metal', pts: 30 }],
   [/^CivicPlanters$/, { name: 'Клумба', cells: [3, 2, 2], v: 5, keep: 0.3, snd: 'stone', pts: 60, hard: 7, in: 'soil' }],
+  [/terrace/, { name: 'Летнее кафе', cells: [3, 3, 3], v: 3, keep: 0.72, snd: 'wood', pts: 90, owner: 1 }],
+  [/adlight/, { name: 'Рекламный щит', cells: [3, 4, 1], v: 5, keep: 0.5, snd: 'glass', pts: 80 }],
   [/bench/i, { name: 'Лавка', cells: [4, 2, 2], v: 3.5, keep: 0.7, snd: 'wood', pts: 40 }],
   [/^Urns$|^ErkBins/, { name: 'Урна', cells: null, v: 2.5, keep: 0.9, snd: 'metal', pts: 20, in: 'trash' }],
   [/fruit|UpKiosk1/, { name: 'Фруктовый прилавок', cells: [4, 3, 2], v: 4, keep: 0.45, snd: 'wood', pts: 120, in: 'fruit', owner: 1 }],

@@ -11,6 +11,8 @@ import { SignalsSystem } from './signals.js';
 import { StreetLife } from './life.js';
 import { Chaos } from './chaos.js';
 import { WheelFx } from './wheelFx.js';
+import { Dressing } from './dressing.js';
+import { StreetAir } from './streetAir.js';
 import { Ask } from './ask.js';
 import { Police } from './police.js';
 import { RoadCars } from './roadCars.js';
@@ -207,6 +209,7 @@ async function boot() {
 
   const delivery = new DeliverySystem(scene, physics, nav, shared);
   await delivery.setup(data, player, FRESH_SAVE);
+  const street = params.get('street') === '0' ? null : await new Dressing({ scene, physics, data, builder, shared, loader: builder.gltfLoader }).build();
   uptown?.release(data);
   car.setLife(life);
   bike.setLife(life);
@@ -220,7 +223,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let ask = null, police = null, wild = null, chaos = null, race = null, fx = null;   // after the whole city stands, see below
+  let ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null;   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -852,6 +855,7 @@ async function boot() {
     look.setWetness(0.4);
   }
   fx = new WheelFx(scene, physics, look, shared);
+  if (street && params.get('air') !== '0') air = new StreetAir({ scene, physics, shared, life, spots: street.spots });
   // a hard blow: sparks, splinters of the lamps, a cloud of dust
   car.onDent = (d, v) => {
     fx.sparks(d.x, d.y, d.z, car.vx, car.vz, Math.min(40, Math.round(v * 3)), 2.4);
@@ -865,7 +869,7 @@ async function boot() {
   wild = new WildJobs({ scene, physics, nav, roads, chaos, player, bike, guide, free, story, delivery, dialogue, ask, hud, audio, blocked: () => menus() || Boolean(race?.panel) || police.stars > 0 });
   race = new Race({ scene, camera, physics, roads, life, player, car, guide, free, story, police, wild, chaos, ask, hud, audio, keys, stopWork: quitWork, freeMouse: () => { if (document.pointerLockElement) document.exitPointerLock(); } });
   document.getElementById('btn-race').addEventListener('click', () => race.menu());
-  Object.assign(window.__CHUY__.dbg, { chaos, police, wild, roads, race });
+  Object.assign(window.__CHUY__.dbg, { street, air, chaos, police, wild, roads, race });
   if (!CAM && params.get('warm') !== '0') {
     // without this the shaders were built while driving: stalls of 0.2-0.5 s at the first tree, parked car or wire (?warm=0 = before)
     progress(0.96, 'Готовим шейдеры…');
@@ -987,6 +991,7 @@ async function boot() {
     crowd.update(dt);
     chaos.update(dt);
     fx.ride(dt, player, car, bike);
+    air?.update(dt, camera, player, car, bike);
     if (welcomeEl.classList.contains('hidden')) {
       dialogue.update(dt);
       delivery.update(dt);
