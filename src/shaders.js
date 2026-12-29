@@ -314,6 +314,16 @@ float _bald = smoothstep(0.50, 0.66, fbm3(_p * 0.09 + 7.0)) + smoothstep(0.55, 0
 _w_grass *= 1.0 - clamp(_bald, 0.0, 1.0) * 0.85;
 ${real ? 'vec4 _ls = lawnState(_p, _d_wall);\n_w_grass = smoothstep(0.30, 0.62, _sp.g + (_n1 - 0.5) * 0.55) * (1.0 - _ls.y * 0.92);' : ''}
 float _w_asph = smoothstep(0.35, 0.6, _sp.b + (_n2 - 0.5) * 0.2);
+// Neither paving nor lawn on the map: in a town that is not bare earth but old asphalt or concrete slabs, laid piece by piece
+float _town = 0.0, _slab = 0.0;
+if (_inside && _w_pave < 1.0) {
+  _town = smoothstep(0.30, 0.12, _sp.g + (_n2 - 0.5) * 0.10) * (1.0 - _w_pave);
+  if (_town > 0.0) {
+    vec2 _lot = floor((_p + vec2(7.0 * sin(floor(_p.y / 31.0) * 2.7), 0.0)) / vec2(23.0, 31.0));
+    _slab = step(0.42, h21(_lot + 5.0)) * step(0.35, _d_road);
+    _w_asph = max(_w_asph, _town);
+  }
+}
 
 vec2 _puv = vec2(_p.x, -_p.y) / 2.2;
 vec3 _pave = texture2D(pave_albedo, _puv).rgb;
@@ -367,7 +377,17 @@ if (_w_asph > 0.0) {
   float _cracks = smoothstep(0.4, 0.7, fbm(_p * 0.3)); if (_cracks > 0.0) _cracks *= smoothstep(0.035, 0.0, voronoi(_p * 0.45).y);
   _asph = mix(_asph, _asph * 0.45, _cracks);
   _asph = mix(_asph, _asph * vec3(1.15, 1.1, 1.0), smoothstep(0.55, 0.8, fbm(_p * 0.18)));
-  _asph_hole = smoothstep(0.66, 0.74, fbm(_p * 0.22 + 21.0));
+  _asph_hole = smoothstep(0.66, 0.74, fbm(_p * 0.22 + 21.0)) * (1.0 - 0.75 * _town);
+  if (_slab > 0.0) {
+    // slabs of half a metre by a metre in a running bond, some sunk, some cracked, dust and weeds in the joints
+    vec2 _bq = _p / vec2(1.0, 0.5); _bq.x += 0.5 * mod(floor(_bq.y), 2.0);
+    vec2 _bi = floor(_bq), _bf = fract(_bq); float _bh = h21(_bi + 3.0);
+    vec2 _bd = min(_bf, 1.0 - _bf) * vec2(1.0, 0.5); float _bj = smoothstep(0.016, 0.004, min(_bd.x, _bd.y));
+    vec3 _bc = mix(_slTx, vec3(dot(_slTx, vec3(0.333))), 0.4) * vec3(0.66, 0.64, 0.60) * (0.80 + 0.30 * _bh);
+    _bc *= 1.0 - 0.28 * smoothstep(0.5, 0.8, fbm(_p * 0.35 + 4.0)) - 0.18 * smoothstep(0.55, 0.75, vnoise(_p * 5.3)) * step(0.7, _bh);
+    _bc = mix(_bc, vec3(0.15, 0.135, 0.105) * (0.8 + 0.5 * vnoise(_p * 9.0)), _bj * 0.85);
+    _asph = mix(_asph, _bc, _slab); _asph_hole *= step(0.86, _bh);
+  }
 }
 
 float _r_dirt;
@@ -1452,10 +1472,16 @@ export function createMarkingMaterial(shared, paintColor = [0.82, 0.82, 0.78]) {
         '#include <map_fragment>',
         `#include <map_fragment>
 vec2 _p = vWPos.xz;
-float _wear = fbm(_p * 1.3) * 0.7 + vnoise(_p * 9.0) * 0.3;
-if (_wear < 0.26 + 0.12 * fbm3(_p * 0.1)) discard;
-vec3 _c = uPaint * (0.75 + 0.3 * vnoise(_p * 4.0));
-_c = mix(_c, vec3(0.45, 0.43, 0.40), smoothstep(0.5, 0.35, _wear) * 0.6);
+// the stones of the asphalt come through first: speckled wear, denser in patches, not big flakes; the speckle goes with distance
+float _far = smoothstep(0.008, 0.045, length(fwidth(_p)));
+vec2 _pq = mod(_p, 61.0);   // kilometres from the middle of the map the hash has no digits left for grains
+float _g = mix(vnoise(_pq * 63.0) * 0.55 + vnoise(_pq * 27.0) * 0.45, 0.5, _far);
+float _wear = fbm(_p * 0.9 + 3.0) * 0.52 + vnoise(_p * 5.7) * 0.16 + _g * 0.42;
+float _thr = 0.40 + 0.13 * fbm3(_p * 0.11);
+if (_wear < _thr) discard;
+vec3 _c = uPaint * (0.66 + 0.18 * vnoise(_p * 3.1) + 0.10 * _g);
+_c = mix(_c, vec3(0.24, 0.235, 0.225), smoothstep(0.20, 0.0, _wear - _thr) * 0.62);      // thin and dirty round the bare spots
+_c *= 1.0 - 0.22 * smoothstep(0.45, 0.75, fbm(_p * vec2(0.35, 0.35) + 9.0));               // rubber and dust
 diffuseColor.rgb = _c;
 `,
       )
