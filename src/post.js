@@ -132,7 +132,7 @@ export class ResolutionGovernor {
     if (look.renderScale === scale) return;
     look.renderScale = scale;
     const rt = look.n8aoPass?.beautyRenderTarget;
-    if (rt && look.useMsaa) { rt.samples = scale < 0.95 ? 2 : 4; rt.dispose(); }
+    if (rt && look.useMsaa && new URLSearchParams(window.location.search).get('cheap') !== '0') { if (rt.samples !== 2) { rt.samples = 2; rt.dispose(); } }
     look.resize(window.innerWidth, window.innerHeight);
   }
 

@@ -106,7 +106,7 @@ export class RadioPlayer {
 
   next() { this._step(1); }
   prev() { this._step(-1); }
-  nextStation() { if (this.stations.length) this.play((this.st + 1) % this.stations.length, 0); }
+  nextStation() { if (this.stations.length === 1) this.next(); else if (this.stations.length) this.play((this.st + 1) % this.stations.length, 0); }
 
   setVolume(v) { this.baseVol = Math.max(0, Math.min(1, v)); this._applyVol(); }
 

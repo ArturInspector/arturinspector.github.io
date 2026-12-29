@@ -47,15 +47,15 @@ void msBrick(inout vec3 alb, inout vec3 tn, vec2 p) {
 void msPeel(inout vec3 alb, inout vec3 tn, vec2 p, float dirt) {
   float hi = max(alb.r, max(alb.g, alb.b)), lo = min(alb.r, min(alb.g, alb.b));
   float f = msNoise(p * 0.11 + 0.21) * 0.55 + msNoise(p * 0.62) * 0.45;
-  float gone = smoothstep(0.655, 0.675, f + 0.05 * dirt) * smoothstep(0.14, 0.32, (hi - lo) / max(hi, 0.02));
+  float gone = smoothstep(0.715, 0.735, f + 0.05 * dirt) * smoothstep(0.14, 0.32, (hi - lo) / max(hi, 0.02));
   vec3 under = vec3(0.34, 0.33, 0.31) * (0.75 + 0.5 * msNoise(p * 0.9 + 0.4));
   alb = mix(alb, under, gone * 0.9);
 }
 // rain streaks, soot, damp and salt from the ground; p = metres along and up the wall, gy = height over the ground
 void msAge(inout vec3 alb, vec2 p, float gy, float dirt) {
   float s = msNoise(vec2(p.x * 0.23, p.y * 0.0062 + 0.37)) * 0.55 + msNoise(vec2(p.x * 0.71 + 0.31, p.y * 0.0135)) * 0.45;
-  alb *= mix(vec3(1.03), vec3(0.64, 0.61, 0.57), smoothstep(0.50, 0.80, s) * dirt);
-  alb *= mix(vec3(1.05, 1.045, 1.03), vec3(0.74, 0.72, 0.69), smoothstep(0.34, 0.78, msNoise(p * vec2(0.047, 0.031) + 0.13)) * dirt);
+  alb *= mix(vec3(1.03), vec3(0.70, 0.67, 0.63), smoothstep(0.52, 0.84, s) * dirt * 0.8);
+  alb *= mix(vec3(1.05, 1.045, 1.03), vec3(0.82, 0.80, 0.77), smoothstep(0.34, 0.78, msNoise(p * vec2(0.047, 0.031) + 0.13)) * dirt);
   float d = smoothstep(1.35, 0.1, gy - 0.9 * (msNoise(vec2(p.x * 0.13, 0.5)) - 0.4)) * step(-3.0, gy);
   alb *= mix(vec3(1.0), vec3(0.62, 0.585, 0.54), d * 0.9);
   alb = mix(alb, vec3(0.50, 0.505, 0.51), d * 0.30 * smoothstep(0.55, 0.78, msNoise(p * 0.55 + 0.7)));
@@ -80,9 +80,12 @@ if (gMir > 0.5) {
   float mRnd = fract(sin(mC * 91.7 + floor(gFace.x * 3.0)) * 43758.5453);
   float mTop = mF < 6.0 ? 4.5 : 9.0 + 7.0 * floor(mRnd * 3.0) * 0.5;
   mTop = max(mTop, 5.0 + 3.0 * sin(mA * 0.21) + 1.2 * sin(mA * 0.93));            // crowns of the trees between
-  float mSky = smoothstep(-0.25, 0.25, mH.y - mTop), mAa = clamp(1.3 - fwidth(mA) * 0.6, 0.0, 1.0);
-  float mWin = step(1.0, mod(mF, 3.2)) * step(mod(mF, 3.2), 2.6) * step(1.0, mod(mH.y, 2.8)) * step(mod(mH.y, 2.8), 2.4);
-  vec3 mWall = mix(vec3(0.42, 0.40, 0.36), vec3(0.40, 0.29, 0.21), step(0.6, mRnd)) * (1.0 - 0.75 * mix(0.3, mWin, mAa));
+  // old float glass is never flat: the picture in it is soft and swims a little from pane to pane
+  float mSky = smoothstep(-1.5, 1.5, mH.y - mTop + 0.7 * sin(mA * 1.9 + mH.y * 0.7)), mAa = clamp(1.3 - fwidth(mA) * 0.6, 0.0, 1.0);
+  float mCrown = smoothstep(1.6, -1.6, mH.y - 5.0 - 2.4 * sin(mA * 0.21) - 1.1 * sin(mA * 0.93));
+  float mRows = (0.5 + 0.5 * cos(mH.y * 2.244)) * (0.62 + 0.38 * cos(mA * 1.963));
+  vec3 mWall = mix(vec3(0.40, 0.37, 0.32), vec3(0.36, 0.28, 0.21), smoothstep(0.35, 0.75, mRnd)) * (0.86 - 0.22 * mRows * mAa);
+  mWall = mix(mWall, vec3(0.085, 0.115, 0.050), mCrown * 0.85);
   vec3 mL = iblIrradiance * RECIPROCAL_PI;
 #if NUM_DIR_LIGHTS > 0
   mL += directionalLights[0].color * RECIPROCAL_PI * 0.7 * max(dot(-gFace, normalize(directionalLights[0].direction * mat3(viewMatrix))), 0.0);

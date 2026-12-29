@@ -30,14 +30,17 @@ export function buildRam() {
   };
   const eye = (s) => [tint(new THREE.SphereGeometry(0.026, 12, 8).translate(s * 0.078, 0.035, 0.09), 0xe8c23a), tint(new THREE.BoxGeometry(0.008, 0.01, 0.03).rotateY(s * 0.3).translate(s * 0.1, 0.036, 0.098), 0x080604)];
   const ear = (s) => tint(new THREE.SphereGeometry(1, 10, 6).scale(0.085, 0.02, 0.04).rotateZ(-s * 0.5).translate(s * 0.15, 0.0, -0.02), 0x3a2a20);
-  const face = mesh([lumpy(0.1, 0.115, 0.135, 6, 0, SKIN, SKIN), lumpy(0.066, 0.07, 0.12, 6, 0, 0x33241b, SKIN).translate(0, -0.035, 0.14), lumpy(0.12, 0.09, 0.1, 6, 0.16, WOOL, DARK).translate(0, 0.09, -0.04), horn(1), horn(-1), ...eye(1), ...eye(-1), ear(1), ear(-1),
-    tint(new THREE.SphereGeometry(0.012, 6, 5).translate(0.024, -0.02, 0.252), 0x0b0705), tint(new THREE.SphereGeometry(0.012, 6, 5).translate(-0.024, -0.02, 0.252), 0x0b0705)]);
+  const face = mesh([lumpy(0.1, 0.115, 0.135, 6, 0, SKIN, SKIN), lumpy(0.057, 0.06, 0.135, 8, 0, 0x33241b, SKIN).translate(0, -0.038, 0.135), lumpy(0.12, 0.09, 0.1, 6, 0.16, WOOL, DARK).translate(0, 0.09, -0.04), horn(1), horn(-1), ...eye(1), ...eye(-1), ear(1), ear(-1),
+    tint(new THREE.SphereGeometry(0.013, 8, 6).scale(0.7, 1, 0.5).rotateZ(0.6).translate(0.02, -0.022, 0.263), 0x050302), tint(new THREE.SphereGeometry(0.013, 8, 6).scale(0.7, 1, 0.5).rotateZ(-0.6).translate(-0.02, -0.022, 0.263), 0x050302)]);
   const jaw = mesh([lumpy(0.045, 0.022, 0.08, 4, 0, 0x4a3426, SKIN).translate(0, 0, 0.07)]); jaw.position.set(0, -0.095, 0.1);
   head.add(face, jaw); head.position.set(0, 0.86, 0.5); ram.add(body, head);
   const neck = mesh([lumpy(0.13, 0.2, 0.14, 6, 0.15, WOOL, DARK)]); neck.position.set(0, 0.76, 0.38); neck.rotation.x = 0.6; ram.add(neck);
   const legs = [[0.13, 0.27], [-0.13, 0.27], [0.13, -0.27], [-0.13, -0.27]].map(([x, z]) => {
     const g = new THREE.Group(); g.position.set(x, 0.48, z);
-    g.add(mesh([tint(new THREE.CylinderGeometry(0.045, 0.028, 0.42, 8).translate(0, -0.23, 0), SKIN), tint(new THREE.CylinderGeometry(0.034, 0.04, 0.05, 8).translate(0, -0.455, 0.005), 0x0c0806)])); ram.add(g); return g;
+    // a woolly thigh, the knee, a thin shank, the cloven hoof
+    const shank = new THREE.LatheGeometry([[0.001, 0.03], [0.035, 0.015], [0.05, -0.05], [0.047, -0.12], [0.036, -0.175], [0.038, -0.205], [0.036, -0.23], [0.026, -0.265], [0.023, -0.36], [0.031, -0.4], [0.03, -0.425], [0.024, -0.44]].map(([r, y]) => new THREE.Vector2(r, y)).reverse(), 14).scale(0.92, 1, 1.12);
+    const hoof = (s) => tint(new THREE.CylinderGeometry(0.014, 0.022, 0.06, 8).rotateX(-0.22).translate(s * 0.0155, -0.45, 0.008), 0x0c0806);
+    g.add(mesh([lumpy(0.08, 0.125, 0.1, 12, 0.12, WOOL, DARK).translate(-x * 0.12, 0.005, 0), tint(shank, SKIN), hoof(1), hoof(-1)])); ram.add(g); return g;
   });
   const bow = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.024, 8, 24).rotateX(-0.97).translate(0, 0.8, 0.41), new THREE.MeshStandardMaterial({ color: 0xd01f2e, roughness: 0.5 })); ram.add(bow);
   // how: 'run' | 'ride' | 'stand'

@@ -104,6 +104,22 @@ class Graph {
     }
     return best;
   }
+  // The streets are known: 770 thousand little arrays become five long ones (60 MB less, and less for the collector to walk through)
+  freeze() {
+    const n = this.adj.length, from = new Uint32Array(n + 1); let m = 0;
+    for (let i = 0; i < n; i++) { from[i] = m; m += this.adj[i].length; } from[n] = m;
+    const to = new Uint32Array(m), len = new Float64Array(m), bike = new Float32Array(m), shut = new Float32Array(m).fill(Infinity);
+    for (let i = 0, e = 0; i < n; i++) for (const a of this.adj[i]) { to[e] = a[0]; len[e] = a[1]; bike[e] = a[2]; if (a.shut !== undefined) shut[e] = a.shut; e++; }
+    this.adj = null; this.edges = { from, to, len, bike, shut };
+  }
+  // closes the edge u -> v for widths of R and more; true when that is news
+  shutEdge(u, v, R) {
+    const E = this.edges;
+    if (E) { for (let e = E.from[u]; e < E.from[u + 1]; e++) if (E.to[e] === v) { if (E.shut[e] <= Math.fround(R)) return false; E.shut[e] = R; return true; } return false; }
+    const e = this.adj[u].find((x) => x[0] === v);
+    if (!e || e.shut <= R) return false;
+    e.shut = Math.min(e.shut ?? Infinity, R); return true;
+  }
   astar(start, goal, bike = false, R = 0) {
     this.lastIds = [];
     if (start === goal) return [this.pts[start]];
@@ -128,7 +144,13 @@ class Graph {
       }
       if (closed[cur]) continue;
       closed[cur] = 1;
-      for (const e of this.adj[cur]) {
+      const E = this.edges;
+      if (E) for (let e = E.from[cur]; e < E.from[cur + 1]; e++) {
+        const nb = E.to[e]; if (closed[nb]) continue;
+        const ng = gScore[cur] + (bike ? E.len[e] * E.bike[e] : E.len[e]) * (E.shut[e] > Math.fround(R) ? 1 : 40);
+        if (ng < gScore[nb]) { gScore[nb] = ng; came[nb] = cur; heap.push(nb, ng + Math.hypot(this.pts[nb][0] - gx, this.pts[nb][1] - gz)); }
+      }
+      else for (const e of this.adj[cur]) {
         const [nb, w, k] = e;
         if (closed[nb]) continue;
         const ng = gScore[cur] + (bike ? w * k : w) * (e.shut === undefined || e.shut > R ? 1 : 40);
@@ -166,6 +188,7 @@ export class NavSystem {
     data = { lanes: (data.lanes || []).map((l) => ({ ...l, pts: fine(l.pts || []) })), ped_paths: (data.ped_paths || []).map((p) => Object.assign(fine(p), { low: p.low })) };
     this._buildDrive(data.lanes || []);
     this._buildWalk(data.ped_paths || [], data.lanes || []);
+    this.walk.freeze();
   }
 
   _buildDrive(lanes) {
@@ -470,8 +493,7 @@ export class NavSystem {
         return Math.hypot(p[0] - a[0] - abx * t, p[1] - a[1] - abz * t) < 0.5;
       })) continue;
       for (const [u, v] of [[ids[i - 1], ids[i]], [ids[i], ids[i - 1]]]) {
-        const e = g.adj[u].find((x) => x[0] === v);
-        if (e && !(e.shut <= R)) { e.shut = Math.min(e.shut ?? Infinity, R); n++; }
+        if (g.shutEdge(u, v, R)) n++;
       }
     }
     return n > 0;

@@ -80,6 +80,7 @@ function fields(RX, RZ, RS, M, N) {
   // aprons: laid by hand near the shop; elsewhere whatever people drove over to park on the lawn
   const hard = read(() => {
     for (const p of A.hard) ring(p);
+    for (const [x, z, a, w] of src.lots) if (at([x, z], 20)) stamp(x + Math.sin(a) * 0.3, z + Math.cos(a) * 0.3, a, w / 2 + 0.25, 3.1);       // rows of bays (yardPlan.js)
     g.fill(); g.lineWidth = 2.7; g.beginPath();
     parked.forEach(([x, z, a], i) => {
       const u = Math.floor((x - RX) * k), v = Math.floor((z - RZ) * k);

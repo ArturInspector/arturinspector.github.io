@@ -1,5 +1,6 @@
 import { setCamera, camHeight } from './terrain.js';
 import * as THREE from 'three';
+import { smallBloom } from './cheapPixel.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -270,6 +271,7 @@ export class LookSystem {
       LOOK_CFG.day.bloomRadius,
       LOOK_CFG.day.bloomThreshold,
     );
+    if (new URLSearchParams(window.location.search).get('cheap') !== '0') smallBloom(this.bloomPass);
     // one NaN / Inf pixel in the HDR buffer would be blurred over most of the screen (black flashes): drop it before the bloom
     const hp = this.bloomPass.materialHighPassFilter;
     hp.fragmentShader = hp.fragmentShader.replace(/vec4 texel = texture2D\( tDiffuse, vUv \);/,

@@ -75,6 +75,10 @@ void main() {
     outMud = clamp(mz * (0.5 + n1) + pot * 6.0, 0.0, 1.0) * smoothstep(-0.55, 0.1, dr + (n3 - 0.5) * 0.9);
     float ha = sway * 0.9 - pot * 1.15 + (n4 - 0.5) * 0.004, hm = sway * 1.15 + 0.05 * (n2 - 0.5) - rut * 0.105 + ridge * 2.0 + (clod - 0.01) * 0.75 * (1.0 - rut * 0.7) - foot * 0.022;
     float hl = 0.05 * (n1 - 0.5) + 0.03 * (n2 - 0.5) - 0.022 * smoothstep(0.1, 0.6, T3.g) - foot * 0.010;
+    vec4 yS = texture2D(tSplat, suv); float soil = 1.0 - smoothstep(0.30, 0.62, yS.g + (fbm3(w * 0.6) - 0.5) * 0.55);      // bare earth: dents, clods, stones, broken asphalt lies higher
+    float slab = smoothstep(0.35, 0.60, yS.b + (vnoise(w * 2.3) - 0.5) * 0.2) * (1.0 - smoothstep(0.60, 0.66, fbm3(w * 0.42 + 21.0)));
+    vec2 sv = voronoiFast(w * 3.1 + 7.0); float stn = smoothstep(0.17, 0.06, sv.x + (n4 - 0.5) * 0.10) * step(0.80, sv.y);
+    hl += soil * (1.0 - slab) * (0.030 * (n3 - 0.5) + 0.014 * (vnoise(p * 9.0) - 0.5) + (n4 - 0.5) * 0.005 + lump(p * 12.0) * 0.007 + stn * 0.020 - 0.05 * smoothstep(0.58, 0.72, fbm3(w * 0.21 + 77.0))) + slab * (0.030 + n4 * 0.004);
     h = mix(hl, mix(ha, hm, outMud), road);
     lvl = -0.036 + 0.050 * vnoise(p * 0.15 + 3.0); pool = road * smoothstep(0.010, -0.004, h - lvl) * smoothstep(0.35, 0.8, car);
     h = mix(h, max(h, lvl), pool); h = mix(h, min(h, 0.015), under);
@@ -130,7 +134,15 @@ void main() {
     vec3 road = texture2D(tAsph, p / 3.7).rgb * 0.62; road = mix(vec3(dot(road, vec3(0.33))) * vec3(1.03, 1.0, 0.95), road, 0.5); road = mix(road, vec3(0.20, 0.158, 0.112), 0.22 + 0.38 * smoothstep(0.4, 0.75, n));
     float m = smoothstep(0.22, 0.60, cover + (f - 0.5) * 0.35 + (n - 0.5) * 0.3);
     c = mix(road, mud, m); ro = mix(0.84, mix(0.31, 0.92, dry), m);
-    vec4 ls = lawnState(w, D.g); vec3 lawn = lawnTint(w, ls) * (0.86 + 0.28 * vnoise(p * 7.0)); lawn = mix(lawn, mix(mud, vec3(0.23, 0.185, 0.13), 0.5), max(ls.y * 0.8, smoothstep(-1.1, -0.15, D.a + (n - 0.5) * 1.4)));
+    vec4 ls = lawnState(w, D.g); vec3 lawn = lawnTint(w, ls) * (0.86 + 0.28 * vnoise(p * 7.0)); 
+    vec4 yS = texture2D(tSplat, (w - uSplatR.xy) / uSplatR.zw); float shoulder = smoothstep(-1.1, -0.15, D.a + (n - 0.5) * 1.4), bare = bareAt(w, yS.g, max(ls.y, shoulder));
+    vec3 earth = loess(w, bare) * (0.90 + 0.20 * f) * (1.0 + 0.22 * cav);
+    float crackle = smoothstep(0.055, 0.012, voronoi(p * 3.4 + (vnoise(p * 5.0) - 0.5) * 0.7).y) * smoothstep(0.46, 0.60, fbm3(w * 0.24 + 51.0)) * bare; earth *= 1.0 - 0.38 * crackle;
+    vec2 sv = voronoiFast(w * 3.1 + 7.0); float stn = smoothstep(0.17, 0.09, sv.x + (vnoise(p * 23.0) - 0.5) * 0.10) * step(0.80, sv.y); earth = mix(earth, mix(vec3(0.17, 0.158, 0.14), vec3(0.29, 0.268, 0.232), fract(sv.y * 29.0)), stn * 0.8);
+    earth = mix(earth, vec3(0.105, 0.072, 0.040) * (0.6 + 0.8 * f), step(0.975, h21(floor(p * 19.0))) * 0.55);            // husks, twigs, last year's leaves
+    float slab = smoothstep(0.35, 0.60, yS.b + (vnoise(w * 2.3) - 0.5) * 0.2) * (1.0 - smoothstep(0.60, 0.66, fbm3(w * 0.42 + 21.0)));      // what is left of the asphalt walk
+    vec3 old = texture2D(tAsph, p / 2.9).rgb * vec3(0.60, 0.575, 0.54); old = mix(old, earth, 0.25 + 0.45 * smoothstep(0.45, 0.70, n)); old *= 1.0 - 0.55 * smoothstep(0.045, 0.010, voronoi(w * 0.75).y);
+    lawn = mix(earth, lawn, grassAt(w, yS.g, max(ls.y, shoulder)) * (1.0 - slab)); lawn = mix(lawn, old, slab);
     c = mix(lawn, c, dirt); ro = mix(0.99, min(ro, 0.94), smoothstep(0.02, 0.2, dirt));
     c = mix(c, c * 0.55, smoothstep(0.08, 0.5, wat)); ro = mix(ro, 0.24, smoothstep(0.1, 0.5, wat));
     c = mix(c, vec3(0.046, 0.034, 0.023), smoothstep(0.62, 0.9, wat)); ro = mix(ro, 0.035, smoothstep(0.62, 0.9, wat));
@@ -230,7 +242,7 @@ export class WinterYard {
       if (this.job && data.id === this.job.id) this.job.receive(data);
     };
     this.worker.postMessage({ src: {
-      asia: { rect: WINTER.rect, hard: WINTER.hard, roads: WINTER.roads, walks: WINTER.walks }, aryk: [ARYK.a, ARYK.b], quarters: this.quarters,
+      asia: { rect: WINTER.rect, hard: WINTER.hard, roads: WINTER.roads, walks: WINTER.walks }, aryk: [ARYK.a, ARYK.b], quarters: this.quarters, lots: (d.lots || []).filter((l) => inQ([l.x, l.z])).map((l) => [l.x, l.z, l.yaw, l.w]),
       blocks: d.block_rings.filter((b) => some(b.outer)).map((b) => ({ outer: b.outer, holes: b.holes })), walls: buildings.map((b) => ({ outer: xy(b.outer) })),
       parked: d.parked.filter(inQ).map((p) => p.slice(0, 3)), trees: xy(d.trees.filter(inQ)), peds: d.ped_paths.map((l) => l.pts || l).filter((p) => p.length > 1 && some(p)).map(xy),
     } });

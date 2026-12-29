@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SIDEWALK_Y } from './config.js';
 import { Field, putXf } from './field.js';
+import { FX_CFG } from './config.js';
+import { detailMaterial } from './detailKit.js';
+import { playgroundNear, linesNear, gazeboNear, binsNear } from './yardKit.js';
+import { playgroundModern } from './yardThings.js';
 
 // Courtyard equipment of the microdistricts (data `yards`): Soviet pipe playgrounds repainted every spring, a boarded
 // football court, clothes lines with a carpet-beating frame, a gazebo, waste bins behind a sheet-metal screen.
 // One vertex-coloured geometry per kind, instanced round the camera.
-const C = { red: 0xc23a2c, blue: 0x2f68b0, yellow: 0xe3b62e, green: 0x3f8a4c, white: 0xe6e4dc, steel: 0x8b8f92, wood: 0x8a6238, dark: 0x3b3d40, sand: 0xc9ad78, turf: 0x4c7a3a, rubber: 0x7c3b34, conc: 0x9a968e };
+const C = { red: 0xc23a2c, blue: 0x2f68b0, yellow: 0xe3b62e, green: 0x3f8a4c, white: 0xe6e4dc, steel: 0x8b8f92, wood: 0x8a6238, dark: 0x3b3d40, sand: 0xc9ad78, turf: 0x4c7a3a, rubber: FX_CFG.details ? 0x857659 : 0x7c3b34, conc: 0x9a968e, tile: 0x6b2f22, faded: 0x7f9aa5 };
 
 class Kit {
   constructor() { this.list = []; }
@@ -85,14 +89,14 @@ function lines() {
   const k = new Kit(), cl = ['white', 'red', 'blue', 'yellow', 'white', 'green'];
   for (const x of [-3, 3]) { k.pipe('green', [x, 0, 0], [x, 2.1, 0], 0.045); k.pipe('green', [x, 2.05, -0.9], [x, 2.05, 0.9], 0.035); }
   for (const z of [-0.8, 0, 0.8]) k.pipe('steel', [-3, 2.05, z], [3, 2.05, z], 0.008);
-  [-2.3, -1.3, -0.2, 0.7, 1.6, 2.4].forEach((x, i) => k.box(cl[i], i % 3 ? 0.55 : 0.85, i % 2 ? 0.7 : 1.05, 0.02, x, 2.02 - (i % 2 ? 0.35 : 0.52), [-0.8, 0, 0.8][i % 3], 0.05));
+  if (!FX_CFG.details) [-2.3, -1.3, -0.2, 0.7, 1.6, 2.4].forEach((x, i) => k.box(cl[i], i % 3 ? 0.55 : 0.85, i % 2 ? 0.7 : 1.05, 0.02, x, 2.02 - (i % 2 ? 0.35 : 0.52), [-0.8, 0, 0.8][i % 3], 0.05));
   for (const x of [-1.2, 1.2]) k.pipe('blue', [x, 0, 2.8], [x, 1.7, 2.8], 0.05);
   k.pipe('blue', [-1.2, 1.7, 2.8], [1.2, 1.7, 2.8], 0.05); k.pipe('blue', [-1.2, 1.0, 2.8], [1.2, 1.0, 2.8], 0.04);
-  k.box('red', 1.6, 1.3, 0.05, 0.1, 1.06, 2.85, -0.04); k.box('yellow', 1.1, 0.8, 0.052, 0.1, 1.06, 2.853, -0.04);
+  if (!FX_CFG.details) k.box('red', 1.6, 1.3, 0.05, 0.1, 1.06, 2.85, -0.04); if (!FX_CFG.details) k.box('yellow', 1.1, 0.8, 0.052, 0.1, 1.06, 2.853, -0.04);
   return k.done();
 }
 
-function gazebo() {
+function gazebo(roof = 'green') {
   const k = new Kit(), R = 1.9;
   k.add(new THREE.CylinderGeometry(R + 0.3, R + 0.3, 0.12, 6), 'conc', 0, 0.06, 0);
   for (let i = 0; i < 6; i++) {
@@ -102,7 +106,7 @@ function gazebo() {
     const m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], ry = Math.atan2(m[0], m[1]);
     k.box('wood', R - 0.1, 0.5, 0.04, m[0], 0.65, m[1], 0, ry); k.box('wood', R - 0.2, 0.05, 0.35, m[0] * 0.88, 0.45, m[1] * 0.88, 0, ry);
   }
-  k.add(new THREE.ConeGeometry(R + 0.6, 1.0, 6), 'green', 0, 2.8, 0);
+  k.add(new THREE.ConeGeometry(R + 0.6, 1.0, 6), roof, 0, 2.8, 0);
   k.box('wood', 1.1, 0.06, 0.8, 0, 0.78, 0); k.pipe('dark', [0, 0, 0], [0, 0.78, 0], 0.07);
   return k.done();
 }
@@ -118,11 +122,15 @@ function bins() {
 
 export function buildYards(up) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.05, side: THREE.DoubleSide });
-  const kinds = [[playground, 260], [court, 320], [lines, 160], [gazebo, 220], [bins, 180]], ph = up.b.physics;
-  kinds.forEach(([make, far], k) => {
-    const L = (up.d.yards || []).filter((y) => y[3] === k);
+  const ph = up.b.physics, D = FX_CFG.details, nearMat = D && detailMaterial(up.b.shared), old = (...t) => (y) => t.includes(y[4] || 0);
+  // kind, what is drawn near by and further away, how far, which kinds of yard (yardPlan.js)
+  const sets = D ? [[0, playgroundNear(), playground(), 260, old(0, 1, 3, 4)], [0, playgroundModern(0), playgroundModern(1), 260, old(2), true], [1, null, court(), 320], [2, linesNear(), lines(), 160],
+    [3, gazeboNear(), gazebo(), 220, old(0, 1)], [3, gazeboNear([0.13, 0.035, 0.022]), gazebo('tile'), 220, old(2)], [3, gazeboNear([0.17, 0.26, 0.30]), gazebo('faded'), 220, old(3, 4)], [4, binsNear(), bins(), 180]]
+    : [[0, null, playground(), 260], [1, null, court(), 320], [2, null, lines(), 160], [3, null, gazebo(), 220], [4, null, bins(), 180]];
+  sets.forEach(([k, near, plain, far, only, same], n) => {
+    const L = (up.d.yards || []).filter((y) => y[3] === k && (!only || only(y)));
     if (!L.length) return;
-    const M = new Float32Array(L.length * 16), parts = [{ geometry: make(), material: mat }];
+    const M = new Float32Array(L.length * 16), parts = [{ geometry: plain, material: same ? nearMat : mat }];
     L.forEach(([x, z, yaw], i) => {
       putXf(M, i, x, SIDEWALK_Y, z, yaw);
       const c = Math.cos(yaw), s = Math.sin(yaw), at = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
@@ -134,6 +142,6 @@ export function buildYards(up) {
       else if (k === 3) dot(0, 0, 1.9, 2.4);
       else box(0, -0.4, 5, 1.7, 1.5);
     });
-    up.fields.push(new Field(up.root, `UpYard${k}`, M, [{ parts, maxDist: 55, castShadow: true }, { parts, maxDist: far }], { step: 8 }));
+    up.fields.push(new Field(up.root, `UpYard${k}_${n}`, M, [{ parts: near ? [{ geometry: near, material: nearMat }] : parts, maxDist: 55, castShadow: true }, { parts, maxDist: far }], { step: 8 }));
   });
 }

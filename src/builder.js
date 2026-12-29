@@ -2,6 +2,7 @@ import { lighter, shade } from './lod.js';
 import { buildArcade } from './arcade.js';
 import { AGROPROM_ID, buildAgroprom } from './agroprom.js';
 import { buildSquare, isSquareLamp, lanternLamp } from './square.js';
+import { buildRazzakova, onRazzakovaRoad } from './razzakova.js';
 import { ALATOO, buildAlaToo, worldMat } from './alatoo.js';
 import { SKYLINE, buildFoothills, buildSites } from './skyline.js';
 import { buildMuseum } from './museum.js';
@@ -26,11 +27,14 @@ import {
 } from './shaders.js';
 import { randomPaint, getCarShadowParts, byShare } from './cars.js';
 import { seat } from './chassis.js';
+import { lampPole } from './overhead.js';
 import { InstanceLodSet, makeImpostor, makeCarProxy } from './instanceLod.js';
+import { Field, fieldEye } from './field.js';
 import { buildTypicalHouses } from './typicalHouses.js';
 import { loadPbrPack } from './pbr.js';
 import { loadMs } from './weather.js';
 import { buildSovietHouses } from './sovietHouses.js';
+import { hidesDoor } from './shopFronts.js';
 
 // Boxes [[size], [centre], [r, g, b]] merged into one vertex-coloured geometry (far-LOD proxies).
 function colouredBoxes(boxes) {
@@ -169,6 +173,7 @@ function mergeGeos(list) {
   return merged;
 }
 
+const NEW_TREES = FX_CFG.trees && FX_CFG.yard;
 const TREE_MID = 140;        // m: leaf-card trees inside, impostors outside (a card is smaller than a pixel there)
 const LANDMARK_R = 1300;     // m
 const CAM_SHOT = new URLSearchParams(globalThis.location?.search).has('cam');
@@ -289,6 +294,7 @@ export class CityBuilder {
     onProgress(0.84, 'Ставим припаркованные машины и горы Ала-Тоо…');
     this._buildParkedCars();
     buildSquare(this);
+    await buildRazzakova(this);
     await this._buildMountains();
 
     // Create clustered dynamic PointLight pool (10 warm/cool street lights following player at night)
@@ -344,7 +350,7 @@ export class CityBuilder {
       loadTex(L, '/assets/chuy/tex/acg/Asphalt025C_Color.jpg', { srgb: true, flipY: true, repeat: true, maxAniso: A }),
       loadTex(L, '/assets/chuy/tex/acg/Asphalt025C_NormalGL.jpg', { srgb: false, flipY: true, repeat: true, maxAniso: A }),
       loadTex(L, '/assets/chuy/tex/acg/Concrete034_Color.jpg', { srgb: true, flipY: true, repeat: true, maxAniso: A }),
-      loadTex(L, FX_CFG.yard ? '/web-assets/trees/tree_leaf_atlas_fine.webp' : '/web-assets/trees/tree_leaf_atlas.webp', { srgb: true, flipY: false, repeat: false, maxAniso: A }),
+      loadTex(L, NEW_TREES ? '/web-assets/trees/v2/tree_leaf_atlas.webp' : FX_CFG.yard ? '/web-assets/trees/tree_leaf_atlas_fine.webp' : '/web-assets/trees/tree_leaf_atlas.webp', { srgb: true, flipY: false, repeat: false, maxAniso: A }),
       loadTex(L, '/assets/blender/game_elm_tree_jacaranda_tree_trunk_diff_1k.jpg', { srgb: true, flipY: true, repeat: true, maxAniso: A }),
       loadTex(L, '/web-assets/uptown/centre_signs.webp', { srgb: true, flipY: false, repeat: false, maxAniso: A }),
       loadTex(L, '/web-assets/textures/paving/plaza_slab_color.webp', { srgb: true, flipY: true, repeat: true, maxAniso: A }),
@@ -368,8 +374,8 @@ export class CityBuilder {
     this.mats.facade = createFacadeMaterial(this.shared, pbr?.facade);
     this.mats.roof = createRoofMaterial(this.shared);
     this.mats.curb = createCurbMaterial(concTex, this.shared, pbr?.curb);
-    this.mats.marking = createMarkingMaterial(this.shared, [0.82, 0.82, 0.78]);
-    this.mats.markingYellow = createMarkingMaterial(this.shared, [0.86, 0.68, 0.10]);
+    this.mats.marking = createMarkingMaterial(this.shared, [0.80, 0.80, 0.76]);
+    this.mats.markingYellow = createMarkingMaterial(this.shared, [0.78, 0.56, 0.14]);
     this.mats.aryk = createArykMaterial(this.shared);
     this.mats.water = createWaterMaterial(this.shared);
     this.mats.balcony = createBalconyMaterial(this.shared);
@@ -855,7 +861,7 @@ export class CityBuilder {
     this.root.add(holder);
 
     // Real commit 192438e Godot street trees: karagach x3, Lombardy poplar x2, oak (bark + leaf atlas GLBs!)
-    const kinds = ['elm_101', 'elm_202', 'elm_303', 'poplar_404', 'poplar_505', 'oak_606'];
+    const kinds = NEW_TREES ? ['oak_101', 'elm_202', 'oak_303', 'poplar_404', 'poplar_505', 'oak_606'] : ['elm_101', 'elm_202', 'elm_303', 'poplar_404', 'poplar_505', 'oak_606'];
     const modelH = [16.0, 16.0, 16.0, 22.0, 22.0, 17.0];
     const trunkR = [0.32, 0.32, 0.32, 0.28, 0.28, 0.42];
 
@@ -901,8 +907,8 @@ export class CityBuilder {
     await Promise.all(kinds.map(async (kname, idx) => {
       try {
         const [g1, g2] = await Promise.all([
-          this.gltfLoader.loadAsync(`/web-assets/trees/${kname}_lod1.glb`),
-          this.gltfLoader.loadAsync(`/web-assets/trees/${kname}_lod2.glb`),
+          this.gltfLoader.loadAsync(`/web-assets/trees/${NEW_TREES ? 'v2/' : ''}${kname}_lod1.glb`),
+          this.gltfLoader.loadAsync(`/web-assets/trees/${NEW_TREES ? 'v2/' : ''}${kname}_lod2.glb`),
         ]);
         lod1Models[idx] = extractTreePrim(g1.scene);
         lod2Models[idx] = extractTreePrim(g2.scene);
@@ -944,6 +950,7 @@ export class CityBuilder {
       } else if (h > 13.5 && hh > 0.82) {
         k = 5;
       }
+      if (t[4] !== undefined) { k = t[4]; h = h0; }   // placed by hand (razzakova.js)
       const s = h / modelH[k];
       const wide = this.rng.range(0.88, 1.18);
       const sx = s * wide;
@@ -1166,18 +1173,7 @@ if (uSnow > 0.01) {
       }
     }
 
-    // Build tapered cobra pole + arm + head
-    const poleParts = [];
-    const pole = new THREE.CylinderGeometry(0.06, 0.11, 7.6, 8);
-    pole.translate(0, 3.8, 0);
-    poleParts.push(pole);
-    const arm = new THREE.BoxGeometry(0.07, 0.07, 1.9);
-    arm.translate(0, 7.55, 0.95);
-    poleParts.push(arm);
-    const head = new THREE.BoxGeometry(0.32, 0.14, 0.7);
-    head.translate(0, 7.5, 1.9);
-    poleParts.push(head);
-      this.lampProto = { geometry: mergeGeos(poleParts), material: new THREE.MeshStandardMaterial({ color: 0x6b6e70, roughness: 0.55, metalness: 0.55 }) };
+      this.lampProto = lampPole();
       this._spawnInstanced(holder, 'Lamps', this.lampProto.geometry, this.lampProto.material, lampXf, true);
 
       // Overhead Bishkek power wires (sagging catenary curves connecting neighboring cobra poles in 1 draw call!)
@@ -1213,7 +1209,7 @@ if (uSnow > 0.01) {
           }
         }
       }
-      if (wirePts.length) {
+      if (wirePts.length && !FX_CFG.yard) {      // the big city hangs its cables itself: overhead.js
         const wGeo = new THREE.BufferGeometry();
         wGeo.setAttribute('position', new THREE.Float32BufferAttribute(wirePts, 3));
         const wires = new THREE.LineSegments(wGeo, new THREE.LineBasicMaterial({ color: 0x1e2024, transparent: true, opacity: 0.72 }));
@@ -1332,11 +1328,12 @@ if (uSnow > 0.01) {
             [[1.10, 0.26, 0.88], [0, 0.68, 0], [0.33, 0.30, 0.13]],
           ]);
           const plFarMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
-          this.lodSets.push(new InstanceLodSet(holder, 'CivicPlanters', plXf, [
+          const plM = new Float32Array(plXf.length * 16); plXf.forEach((m, i) => m.toArray(plM, i * 16));
+          this.lodSets.push(new Field(holder, 'CivicPlanters', plM, [
             { parts: [{ geometry: plGeo, material: plMat, cast: false }], shade: shade([{ geometry: plFar }], plFarMat), maxDist: 14, castShadow: true, cell: 150 },
             { parts: [{ geometry: lighter(plGeo, 0.25, 0.02, 0.1, true), material: plMat }], maxDist: 45, cell: 150 },
             { parts: [{ geometry: plFar, material: plFarMat }], maxDist: 240, cell: 400 },
-          ]));
+          ], { step: 3, view: true }));
           const aoGeo = new THREE.PlaneGeometry(1.42, 1.18);
           aoGeo.rotateX(-Math.PI * 0.5);
           aoGeo.translate(0, 0.02, 0);
@@ -1419,7 +1416,7 @@ if (uSnow > 0.01) {
         const nx = dz, nz = -dx;
         const mx = ax + dx * L * 0.5 + nx * 1.9;
         const mz = az + dz * L * 0.5 + nz * 1.9;
-        if (onErkindik(mx, mz)) continue;
+        if (onErkindik(mx, mz) || onRazzakovaRoad(mx, mz)) continue;
         let bad = false;
         for (const c of this.data.crossings || []) {
           if (Math.hypot(mx - c[0], mz - c[1]) < 9.0) { bad = true; break; }
@@ -1532,11 +1529,12 @@ if (uSnow > 0.01) {
       }
     }
     for (const { car, xfs, cols } of byCar.values()) {
-      const proxy = makeCarProxy(car.length || 4.6, car.width || 1.82, car.height || 1.46);
-      this.lodSets.push(new InstanceLodSet(holder, `Parked_${car.name}`, xfs, [
-        ...(car.levels || [{ parts: car.farParts, maxDist: 70 }]).map((l) => ({ ...l, parts: [...l.parts, shadowPart], cell: 120 })),
-        { parts: [proxy, shadowPart], maxDist: 300, cell: 400 },
-      ], { colors: cols }));
+      const proxy = makeCarProxy(car.length || 4.6, car.width || 1.82, car.height || 1.46), M = new Float32Array(xfs.length * 16), C = new Float32Array(xfs.length * 3);
+      xfs.forEach((m, i) => { m.toArray(M, i * 16); cols[i].toArray(C, i * 3); });
+      this.lodSets.push(new Field(holder, `Parked_${car.name}`, M, [
+        ...(car.levels || [{ parts: car.farParts, maxDist: 70 }]).map((l) => ({ ...l, parts: [...l.parts, { ...shadowPart, cast: false }] })),
+        { parts: [proxy, shadowPart], maxDist: 300 },
+      ], { colors: C, step: 3, view: true }));
     }
     this.stats.parked = parked.length;
   }
@@ -2178,7 +2176,7 @@ if (uSnow > 0.01) {
     const one = new THREE.Vector3(1, 1, 1);
 
     for (const d of this.data.doors || []) {
-      if (this._nearLandmark(d.x, d.z)) continue;
+      if (this._nearLandmark(d.x, d.z) || hidesDoor(this.data, d)) continue;
       const ox = -Math.sin(d.yaw), oz = -Math.cos(d.yaw);
       const wx = d.x - ox * 1.6, wz = d.z - oz * 1.6;
       const yaw = Math.atan2(ox, oz);
@@ -2287,6 +2285,7 @@ if (uSnow > 0.01) {
   // Position the 10 nearest street-lamp PointLights around the player at night + distance-gate tree shadows & parked cars
   // Re-bucket every distance-LOD set around (x, z): the camera, or the player focus in play.
   updateLod(p) {
+    if (this.eye) fieldEye(this.eye);
     for (const set of this.lodSets) set.update(p.x, p.z, undefined, p.y);
     if (!this.inner) return;
     for (const m of this.inner) m.visible = Math.hypot(p.x - m.geometry.boundingSphere.center.x, p.z - m.geometry.boundingSphere.center.z) < 700 + m.geometry.boundingSphere.radius;

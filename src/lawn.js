@@ -22,7 +22,23 @@ export const preciseNoise = (src) => src.replace(/float h21\(vec2 p\) \{[\s\S]*?
   return float(n >> 8) * (1.0 / 16777216.0);
 }`);
 
+// the yards round the player, drawn by details.js: r = trodden 0..1, g = paved; at = x, z of the corner, size
+const none = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); none.needsUpdate = true;
+export const WEAR = { map: { value: none }, at: { value: new THREE.Vector3(0, 0, 0) } };
+
 export const LAWN_GLSL = /* glsl */ `
+uniform sampler2D uWear; uniform vec3 uWearAt;
+float wearAt(vec2 p) {
+  if (uWearAt.z < 1.0) return 0.0;
+  vec2 u = (p - uWearAt.xy) / uWearAt.z;
+  return u.x > 0.0 && u.y > 0.0 && u.x < 1.0 && u.y < 1.0 ? texture2D(uWear, u).r : 0.0;
+}
+// rows of yard parkings and paved walks (details.js)
+float lotAt(vec2 p) {
+  if (uWearAt.z < 1.0) return 0.0;
+  vec2 u = (p - uWearAt.xy) / uWearAt.z;
+  return u.x > 0.0 && u.y > 0.0 && u.x < 1.0 && u.y < 1.0 ? smoothstep(0.36, 0.60, texture2D(uWear, u).g + (vnoise(p * 1.9) - 0.5) * 0.34) : 0.0;
+}
 uniform vec4 uAryk;
 uniform vec4 uArykW;      // half width, slab position, slab half length, length (m)
 uniform vec4 uTrail[${TRAILS.length}];
@@ -44,9 +60,11 @@ vec4 lawnState(vec2 p, float dWall) {
   float worn = 0.0, tt;
   float wob = (vnoise(p * 0.9) - 0.5) * 0.5;
   for (int i = 0; i < ${TRAILS.length}; i++) worn = max(worn, exp(-pow((segD(p, uTrail[i], tt) + wob) / 0.55, 2.0)));
+  worn = max(worn, wearAt(p + vec2(wob, vnoise(p * 1.1 + 9.0) * 0.5 - 0.25) * 1.4) * (0.72 + 0.4 * vnoise(p * 2.1)));
+  worn = max(worn, lotAt(p));
   float big = fbm3(p * 0.075 + 19.0), mid = fbm3(p * 0.31 + 5.0);
-  float dry = clamp(smoothstep(0.30, 0.62, big * 0.65 + mid * 0.35) * 1.05 - wet, 0.0, 1.0);
-  worn = max(worn, smoothstep(0.60, 0.74, mid) * 0.75 * (1.0 - wet));
+  float dry = clamp(smoothstep(0.40, 0.70, big * 0.65 + mid * 0.35) * 0.85 - wet, 0.0, 1.0);
+  worn = max(worn, smoothstep(0.66, 0.80, mid) * 0.75 * (1.0 - wet));
   float weed = smoothstep(1.5, 0.5, dWall) * smoothstep(0.35, 0.6, vnoise(p * 0.7));
   weed = max(weed, smoothstep(0.95, 0.45, d) * step(0.001, t) * smoothstep(0.35, 0.6, vnoise(p * 1.3 + 3.0)));
   weed = max(weed, smoothstep(0.64, 0.76, fbm3(p * 0.17 + 41.0)));
@@ -59,9 +77,20 @@ vec3 lawnTint(vec2 p, vec4 s) {
   c = mix(c, straw, s.z * (0.55 + 0.45 * vnoise(p * 1.1)));
   return c * (0.82 + 0.36 * vnoise(p * 2.7));
 }
+// bare ground of the yards: grey-yellow loess, a pale crust where it is trodden, darker where water stood, dust
+float bareAt(vec2 p, float g, float trod) { return clamp(trod * 0.55 + smoothstep(0.45, 0.10, g) * 0.65, 0.0, 1.0); }
+float grassAt(vec2 p, float g, float trod) { return smoothstep(0.30, 0.62, g + (fbm3(p * 0.6) - 0.5) * 0.55) * (1.0 - trod * 0.92); }
+vec3 loess(vec2 p, float bare) {
+  float m0 = fbm3(p * 0.13 + 31.0), m1 = fbm3(p * 0.8 + 11.0);
+  vec3 c = mix(vec3(0.142, 0.108, 0.073), vec3(0.212, 0.168, 0.118), bare) * (0.72 + 0.56 * m1);
+  c *= 1.0 - 0.30 * smoothstep(0.50, 0.70, m0);
+  c = mix(c, vec3(0.285, 0.236, 0.174), smoothstep(0.55, 0.30, m0) * smoothstep(0.42, 0.62, m1) * 0.50);
+  return c * (0.92 + 0.16 * vnoise(p * 6.3));
+}
 `;
 
 export function lawnUniforms(u) {
+  u.uWear = WEAR.map; u.uWearAt = WEAR.at;
   const { a, b, hw, slab } = ARYK;
   u.uAryk = { value: new THREE.Vector4(a[0], a[1], b[0], b[1]) };
   u.uArykW = { value: new THREE.Vector4(hw, slab[0], slab[1], Math.hypot(b[0] - a[0], b[1] - a[1])) };

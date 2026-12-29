@@ -49,7 +49,7 @@ export function tintXbot(root, bodyHex, jointHex) {
 // The atlas of the Zhongtong model paints a second front (windscreen, headlights) on its tail, and the bus seemed to drive
 // backwards. This panel covers it: a small rear window, engine louvres, red lamps, a plate.
 let _tail = null;
-function busTail(len) {
+export function busTail(len) {
   if (_tail) return _tail;
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
   const g = cv.getContext('2d'), r = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };

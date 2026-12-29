@@ -318,6 +318,11 @@ lc = mix(lc, scree, smoothstep(-0.25, -0.9, vWP.y));
 float snowy = max(uSnow * smoothstep(0.62, 0.3, sl), smoothstep(520.0, 640.0, vWP.y + (n1 - 0.5) * 240.0 + (n2 - 0.5) * 80.0) * smoothstep(0.55, 0.25, sl) * smoothstep(5000.0, 2500.0, length(vViewPosition)));   // the skyline keeps its snow on the crest
 lc = mix(lc, vec3(0.30, 0.255, 0.17) * (0.8 + 0.4 * n2), smoothstep(-1300.0, -1900.0, vWP.z + (n1 - 0.5) * 500.0));   // dry plain at the mouth
 diffuseColor.rgb = mix(lc, vec3(0.62, 0.66, 0.72), snowy);`);
+    // the 25 km of the way are only 5 here, so from the city the slopes would tower over the snowy crest: they keep the angle
+    // they have in life and reach their full height before the first tree of the gorge comes into sight
+    sh.vertexShader = sh.vertexShader.replace('vWP = (modelMatrix * _wp).xyz', `vec2 _q = vec2(max(abs(cameraPosition.x + 1597.0) - ${W.toFixed(1)}, 0.0), max(${Z_GORGE.toFixed(1)} - cameraPosition.z, 0.0));
+gl_Position += projectionMatrix * viewMatrix * vec4(0.0, 0.62 * (smoothstep(700.0, 1700.0, length(_q)) * -(modelMatrix * _wp).y), 0.0, 0.0);
+vWP = (modelMatrix * _wp).xyz`);
     // the air of the big range behind it, not the city fog: they stand side by side on the skyline
     Object.assign(sh.uniforms, airUniforms, { uAutumn: shared.uAutumn, uSunDir: shared.uSunDir });
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${RANGE_AIR}\n${HILL_GLSL}\nuniform float uAutumn;\nuniform vec3 uSunDir;`)

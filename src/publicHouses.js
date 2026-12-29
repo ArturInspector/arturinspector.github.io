@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { primeLater } from './prime.js';
 import { NOISE_GLSL } from './shaders.js';
+import { frontWall } from './shopFronts.js';
 import { MS, MS_PARS, MIRROR_PARS, mirrorGlass } from './weather.js';
 import { SIDEWALK_Y } from './config.js';
 import { footprintObb } from './typicalHouses.js';
@@ -208,6 +210,7 @@ function buildEdges(h, road, groundY) {
     else if (h.mall && !(id2(h, e) < 0.5 && e.street)) e.mode = e.street ? 4 : 1;
     e.shop = Boolean((h.shop || h.b.shops) && e.street && e.L > 3 && h.mode !== 'glass' && h.kind !== 'poly');
     if (h.b.shops && !h.shop && e.shop) e.lift = true;
+    if (e.shop) frontWall({ x: e.ox, z: e.oz, nx: e.nx, nz: e.nz, L: e.L, H: Math.min(4.28, h.wallTop + h.parapet - 0.08), P: 0.15, kind: 'new', id: h.id + e.i, fill: !h.mall, plain: Boolean(h.mall) });   // shopFronts.js
     M.push(e);
     if (h.curtain && e.street && n >= 4 && e.L > 11) {
       const m = h.mall ? Math.min(5, Math.max(2, Math.round(n * 0.2))) : 2;
@@ -399,12 +402,8 @@ function genEdge(e) {
         const dw = Math.min(1.9, w - 2 * pier - 0.5), a = w - 2 * pier - dw;
         glass(x + pier, 0.02, -0.2, dw, gh - 0.02, 5, h.fr, 2, 0.8, 0, 0.06, 0.9);
         if (a > 0.3) glass(x + pier + dw, 0.02, -0.2, a, gh - 0.02, 1, h.fr, 1, 0.8, 0, 0.06, 0.9);
-        box(x + 0.1, x + pier + dw + 0.2, -0.3, 0.12, 0, 0.9, 6, lin([0.52, 0.51, 0.49]));
+        if (h.mall) box(x + 0.1, x + pier + dw + 0.2, -0.3, 0.12, 0, 0.9, 6, lin([0.52, 0.51, 0.49]));
       } else glass(x + pier, 0.02, -0.2, w - 2 * pier, gh - 0.02, 1, h.fr, w > 3 ? 3 : 2, 0.8, 0, 0.06, 0.9);
-      if (!h.mall && hashN(h.id, e.i * 64 + i, 77) < 0.28) {
-        const ac = pick(hashN(h.id, i, 78), [[0.62, 0.13, 0.12], [0.12, 0.38, 0.24], [0.14, 0.26, 0.52], [0.82, 0.56, 0.14]]);
-        tbox(x + 0.15, x + w - 0.15, 2.72, 0.62, 0.035, 1.35, 0.42, 13, lin(ac));
-      }
     }
     // fascia: coloured cassettes behind the signboards (which hang 12 cm off the wall)
     const fy0 = gh + 0.1, fy1 = Math.min(4.28, topY - 0.14);
@@ -1047,7 +1046,7 @@ function roofMaterial(shared) {
 
 // one InstancedMesh over interleaved per-instance floats (matrix first): chunks of ready arrays are copied in
 class Inst {
-  constructor(holder, name, geo, mat, names, cast, depth = null) { Object.assign(this, { holder, name, geo, mat, names, cast, depth, cap: 0, mesh: null, stride: 16 + names.length * 4 }); }
+  constructor(holder, name, geo, mat, names, cast, depth = null) { Object.assign(this, { holder, name, geo, mat, names, cast, depth, cap: 0, mesh: null, stride: 16 + names.length * 4 }); primeLater(() => { if (this.mesh) return null; this.alloc(1); return this.mesh; }); }
   alloc(n) {
     if (this.mesh) { this.holder.remove(this.mesh); this.mesh.dispose(); this.mesh.geometry.dispose(); }
     this.cap = Math.max(256, Math.ceil(n * 1.4));

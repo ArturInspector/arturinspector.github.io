@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { send } from './field.js';
 
 // A level's `shade` part is drawn into the shadow map only (apart from `parts`, which others read as what the thing looks like): a car near the camera has 30-56 thousand
 // triangles and its shadow needs a tenth of them. three.js has no such switch, so the draw range is open only during the shadow pass.
@@ -118,8 +119,9 @@ export class InstanceLodSet {
           if (im.count === 0 && w === 0) continue;
           im.count = w;
           im.visible = w > 0;
-          im.instanceMatrix.needsUpdate = true;
-          if (im.userData.lodTint) im.instanceColor.needsUpdate = true;
+          if (!w) continue;
+          send(im.instanceMatrix, w * 16);
+          if (im.userData.lodTint) send(im.instanceColor, w * 3);
         }
       }
     }

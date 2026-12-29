@@ -36,6 +36,15 @@ export class Sfx {
     const s = c.createBufferSource(); s.buffer = b; s.loop = true; s.start(0, Math.random()); s.stop(c.currentTime + sec); return s;
   }
 
+  // a street door on dry hinges
+  creak(x, z, vol = 0.5) {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(), n = 14, k = 0.85 + Math.random() * 0.3;
+    o.type = 'sawtooth'; f.type = 'bandpass'; f.frequency.value = 1900 * k; f.Q.value = 7; g.gain.setValueAtTime(0.0001, t);
+    for (let i = 0; i < n; i++) { const a = t + 0.05 + i * 0.045 + Math.random() * 0.012; o.frequency.setValueAtTime((210 + i * 16 + Math.random() * 40) * k, a); g.gain.setValueAtTime(0.5 * Math.sin((Math.PI * (i + 1)) / (n + 1)), a); g.gain.exponentialRampToValueAtTime(0.02, a + 0.036); }
+    g.gain.setValueAtTime(0.0001, t + 0.75); o.connect(f).connect(g).connect(this._out(x, z, vol, 5)); o.start(t); o.stop(t + 0.8);
+  }
+
   // wood / metal / stone / glass / splat
   crack(kind, x, z, vol = 1) {
     const c = this.ctx; if (!c) return;

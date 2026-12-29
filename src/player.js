@@ -753,12 +753,13 @@ export class PlayerController {
     } else {
       const spd = Math.hypot(this.vx, this.vz);
       // Clean right-shoulder framing with subtle motion look-ahead
-      tgtX = this.root.position.x + cosY * 0.36 + this.vx * 0.06;
+      const room = this.physics.indoors, sh = room ? 0.16 : 0.36;      // a staircase (podezd.js) is narrow
+      tgtX = this.root.position.x + cosY * sh + this.vx * 0.06;
       tgtY = this.root.position.y + 1.48;
-      tgtZ = this.root.position.z - sinY * 0.36 + this.vz * 0.06;
+      tgtZ = this.root.position.z - sinY * sh + this.vz * 0.06;
       pitch = clamp(this.camPitch, -0.58, 0.32);
-      targetDist = clamp(PLAYER_CFG.camSpringFoot + this._zoomOffset, 2.4, 5.4);
-      targetFov = PLAYER_CFG.camFov + (spd > 3.2 ? 3.5 : 0);
+      targetDist = room ? 1.9 : clamp(PLAYER_CFG.camSpringFoot + this._zoomOffset, 2.4, 5.4);
+      targetFov = PLAYER_CFG.camFov + (room ? 12 : spd > 3.2 ? 3.5 : 0);
       dampRate = 12.0;
     }
 
@@ -780,8 +781,9 @@ export class PlayerController {
     const clear = this.physics.cameraClearDist(this._pivPos.x, this._pivPos.y, this._pivPos.z, dirX, dirY, dirZ, targetDist);
     // Pull in fast on collision, relax smoothly back out
     const sk = clear < this._springCur ? 18 : 6;
-    this._springCur = lerp(this._springCur, clear, 1 - Math.exp(-sk * dt));
+    this._springCur = this.physics.indoors && clear < this._springCur ? clear : lerp(this._springCur, clear, 1 - Math.exp(-sk * dt));      // never through the wall of a staircase
 
+    if (this.avatarYaw) this.avatarYaw.visible = !(this.physics.indoors && this._springCur < 0.72);      // back to the wall: do not look out of one's own head
     let shX = 0, shY = 0;
     if (this._shake > 0.004) {
       shX = (Math.random() - 0.5) * this._shake;
@@ -792,7 +794,7 @@ export class PlayerController {
     }
     this.camera.position.set(
       this._pivPos.x + dirX * this._springCur + shX,
-      Math.max(this.physics.groundHeight(this._pivPos.x + dirX * this._springCur, this._pivPos.z + dirZ * this._springCur, this._pivPos.y + dirY * this._springCur) + 0.35, this._pivPos.y + dirY * this._springCur + shY),
+      Math.max(this.physics.indoors ? -Infinity : this.physics.groundHeight(this._pivPos.x + dirX * this._springCur, this._pivPos.z + dirZ * this._springCur, this._pivPos.y + dirY * this._springCur) + 0.35, this._pivPos.y + dirY * this._springCur + shY),      // indoors the flight overhead would count as ground; cameraClearDist knows the floors there
       this._pivPos.z + dirZ * this._springCur,
     );
     const cam = this.camera.position;   // the relief lifts what is drawn, not the pivot: aim at where it is drawn

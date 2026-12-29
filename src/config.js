@@ -163,7 +163,10 @@ export const FX_CFG = {
   pbr: _flag('pbr', true),       // CC0 PBR sets on asphalt, lawn, kerbs, OSM facades
   hdri: _flag('hdri', false),    // urban street HDRI for lighting / reflections only (background stays)
   fx: _flag('fx', true),         // N8AO instead of GTAO (fixes the dark shards on foliage cards, half the draws), height fog, grain
+  trees: _flag('trees', true),   // crowns of small leaf sprays on grown branches (scripts/blender/vision/trees.py); ?trees=0 = the old clusters
   yard: _flag('yard', true),     // reference yard: blade grass, aryk, leaf-shaped shadows, precise ground noise (src/realYard.js)
+  kit: _flag('kit', true),           // panel houses close by from cells made in Blender (src/panelKit.js)
+  details: _flag('details', true),   // lived-in details of houses and yards by rules (src/details.js)
   wet: _flag('wet', false),      // wet streets after rain (no rain particles)
   grain: 0.015,
   heightFog: { density: 0.0005, falloff: 0.035 },   // extra fog per metre at y = 0, e-folding 1/falloff m
