@@ -51,6 +51,8 @@ function terrace(hex, hex2) {
     const g = mergeGeometries(one); g.rotateY(a); g.translate(s * 0.74, 0, k * 0.74); parts.push(g);
   }
   parts.push(box(0.09, 0.16, 0.07, 0.12, 0.835, 0.05, 0xd9e6ea, 0.1), paint(new THREE.CylinderGeometry(0.045, 0.035, 0.09, 8).translate(-0.12, 0.8, -0.1), 0xffffff, 0.3), paint(new THREE.CylinderGeometry(0.045, 0.035, 0.09, 8).translate(0.02, 0.8, 0.2), 0x9a5a28, 0.3));
+  // what stays whole when a car goes through it: table, umbrella on its pole, four chairs, the things on the table
+  [0, 1, 0, 1, 1, 2, 3, 4, 5, 6, 7, 8].forEach((n, i) => parts[i].setAttribute('piece', new THREE.BufferAttribute(new Float32Array(parts[i].attributes.position.count).fill(n), 1)));
   return mergeGeometries(parts);
 }
 
