@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { poleAds } from './poleAds.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Field } from './field.js';
 import { lighter } from './lod.js';
@@ -171,6 +172,7 @@ export class Dressing {
     ]);
     const bin = mergeGeometries([paint(new THREE.CylinderGeometry(0.18, 0.21, 0.14, 12).translate(0, 0.07, 0), 0x24282a, 0.5, 0.5), paint(new THREE.CylinderGeometry(0.2, 0.15, 0.56, 12).translate(0, 0.42, 0), 0x24282a, 0.5, 0.5), paint(new THREE.TorusGeometry(0.19, 0.025, 6, 14).rotateX(PI / 2).translate(0, 0.7, 0), 0x50555a, 0.4, 0.6)]);
     F('SL_trash_can', one(bin), lists.bin, 90, 35);
+    this.builder.lodSets.push(...poleAds(this.root, (this.data.lamps || []).filter((l) => l[3] !== 2)));
     this.spots = lists.spots;
     return this;
   }
