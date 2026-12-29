@@ -1,4 +1,5 @@
 import { ERK_GLSL } from './erkindik.js';
+import { SQUARE_GLSL } from './square.js';
 import * as THREE from 'three';
 import { SIDEWALK_Y } from './config.js';
 import { NOISE_GLSL } from './shaders.js';
@@ -57,8 +58,9 @@ ${PRECISE_NOISE}
 ${LAWN_GLSL}
 ${WINTER_GLSL}
 ${ERK_GLSL}
+${SQUARE_GLSL}
 attribute vec2 aC; attribute vec4 aB;
-uniform vec2 uBase, uEye; uniform float uTime, uSnow, uAutumn;
+uniform vec2 uBase, uEye; uniform float uTime, uSnow, uAutumn, uLush;
 uniform sampler2D uSplat, uAux; uniform vec4 uRect;
 varying vec3 vTint; varying float vH;`)
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
@@ -68,15 +70,16 @@ vec2 _uv = (_w - uRect.xy) / uRect.zw;
 vec4 _sp = texture2D(uSplat, _uv), _ax = texture2D(uAux, _uv);
 float _n2 = vnoise(_w * 2.3);
 float _grow = smoothstep(0.38, 0.62, _sp.g + (fbm3(_w * 0.6) - 0.5) * 0.55) * (1.0 - smoothstep(0.40, 0.52, _sp.r + (_n2 - 0.5) * 0.18)) * (1.0 - smoothstep(0.3, 0.5, _sp.b)) * (1.0 - step(0.4, _sp.a));
-_grow *= smoothstep(0.42, 0.6, _ax.r * 8.0) * smoothstep(0.08, 0.2, _ax.g * 6.0) * step(arykCut(_w), -0.03) * step(erkKind(_w), 0.5);
+_grow *= smoothstep(0.42, 0.6, _ax.r * 8.0) * smoothstep(0.08, 0.2, _ax.g * 6.0) * step(arykCut(_w), -0.03) * step(erkKind(_w), 0.5) * (inApron(_w) ? 0.0 : 1.0);
 _grow *= step(0.0, _uv.x) * step(_uv.x, 1.0) * step(0.0, _uv.y) * step(_uv.y, 1.0);
 bool _on = h21(_cell + aB.zw) <= _grow;   // most blades of a street do not grow: they skip the rest
 vec4 _s = _on ? lawnState(_w, _ax.g * 6.0) : vec4(0.0);
+_s.x = max(_s.x, uLush * 0.55); _s.yz *= 1.0 - uLush * vec2(0.45, 0.75);   // lawns of the centre are watered and mown
 float _r = aB.w, _d = distance(_w, uEye);
 float _hgt = ${o.weed ? 'mix(0.28, 0.75, _r * vnoise(_w * 1.9)) * step(0.35, _s.w)' : 'mix(0.045, 0.085, _r) * mix(1.0, 1.9, _s.x) * mix(1.0, 0.75, _s.z) * (0.7 + 0.8 * vnoise(_w * 1.7))'};
 _hgt *= step(h21(_cell + aB.zw), _grow * (1.0 - _s.y * 1.05)) * ${o.weed ? '(1.0 - uSnow * 0.35) * (winterCut(_w) && uSnow > 0.5 ? 0.0 : 1.0)' : '(1.0 - step(0.5, uSnow))'} * (winterCut(_w) ? step(0.55, texture2D(uYardMask, (_w - uYardOrg) / 112.0).r) : 1.0);   // lawn grass lies under the snow, tall weeds stick out
 _hgt *= ${o.near ? `smoothstep(${(o.near * 0.75).toFixed(1)}, ${o.near.toFixed(1)}, _d) * ` : ''}(1.0 - smoothstep(${(o.R * 0.72).toFixed(1)}, ${o.R.toFixed(1)}, distance(_w, uBase * ${o.cell.toFixed(3)})));
-vec3 _t = _on ? lawnTint(_w, _s) : vec3(0.0);
+vec3 _t = _on ? lawnTint(_w, _s) * (1.0 + 0.5 * uLush) : vec3(0.0);
 float _straw = step(h21(_cell * 1.7 + aB.wz), ${o.weed ? '0.55' : '0.10 + 0.35 * _s.z'} + uAutumn * 0.4);
 vTint = mix(_t * 1.25, vec3(0.30, 0.245, 0.125), _straw * 0.8) * (0.75 + 0.5 * _r);
 vH = position.y;
@@ -244,7 +247,7 @@ export function installRealYard(up, zones) {
   const root = new THREE.Group();
   root.name = 'RealYard';
   up.root.add(root);
-  const zu = { uSplat: { value: null }, uAux: { value: null }, uRect: { value: new THREE.Vector4() } };
+  const zu = { uSplat: { value: null }, uAux: { value: null }, uRect: { value: new THREE.Vector4() }, uLush: { value: 0 } };
   const shared = up.b.shared, mk = (o) => new GrassLayer(root, shared, zu, o);
   const layers = [
     mk({ name: 'near', cell: 0.13, R: 8, blades: 9, width: 0.0046 }),
@@ -273,7 +276,7 @@ export function installRealYard(up, zones) {
     inZone = Boolean(q);
     for (const y of layers) y.mesh.visible = inZone;
     if (!q) { light.update(x, z); return; }
-    zu.uSplat.value = q.splat; zu.uAux.value = q.aux; zu.uRect.value.set(...q.rect);
+    zu.uSplat.value = q.splat; zu.uAux.value = q.aux; zu.uRect.value.set(...q.rect); zu.uLush.value = q === zones.strip ? 1 : 0;
   };
   pick(up.b.data?.start?.x ?? 0, up.b.data?.start?.z ?? 0);
   up.fields.push({ update: pick });

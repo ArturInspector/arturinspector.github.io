@@ -33,6 +33,7 @@ import { loadBrands, prepareBrands, buildBrands } from './brands.js';
 import { Underpass } from './underpass.js';
 import { ERK_ON, STATION_ID, prepareErkindik, buildErkindik } from './erkindik.js';
 import { installRealYard, treeShade } from './realYard.js';
+import { kerbRun } from './kerb.js';
 
 // The city "above" the Chuy strip, up to the microdistricts (data: scripts/build_uptown.py).
 //   mergeBuildings()  before CityBuilder.build: footprints join ctx_buildings, so flats become sovietHouses
@@ -336,14 +337,7 @@ export class Uptown {
       if (t.ri.length) add(flatGeo(t.rv, t.ri, 0), m.road, 'UpRoads', 1e9);
       const kerb = new MeshBuf();
       for (const run0 of t.kerb) {
-        const run = densify(run0);
-        for (let i = 0, acc = 0; i + 3 < run.length; i += 2) {
-          const ax = run[i], az = run[i + 1], bx = run[i + 2], bz = run[i + 3], len = Math.hypot(bx - ax, bz - az);
-          if (len < 0.02) continue;
-          kerb.quad([ax, 0, az], [bx, 0, bz], [bx, SIDEWALK_Y, bz], [ax, SIDEWALK_Y, az], [-(bz - az) / len, 0, (bx - ax) / len], [(bx - ax) / len, 0, (bz - az) / len],
-            [acc, 0], [acc + len, 0], [acc + len, SIDEWALK_Y], [acc, SIDEWALK_Y]);
-          acc += len;
-        }
+        kerbRun(kerb, densify(run0), -1, false);
       }
       if (!kerb.isEmpty()) add(kerb.toGeometry(), this._kerbMat(), 'UpKerbs', 260);
       for (const [q, mat, name] of [[t.marks, b.mats.marking, 'UpPaint'], [t.marks_y, b.mats.markingYellow, 'UpPaintY']]) {
@@ -375,12 +369,12 @@ export class Uptown {
     this.under.install(b.physics);
     const uz = Object.values(zone).find(({ rect: [a, c, w, h] }) => { const x = this.under.X(1450); return x > a && x < a + w && 1450 > c && 1450 < c + h; });
     this.under.build(this, uz);
-    if (FX_CFG.yard) { installRealYard(this, zone); this.fields.push(new WinterYard(this, zone)); }
+    if (FX_CFG.yard) { installRealYard(this, { ...zone, strip: { splat: b.groundTex.splat, aux: b.groundTex.aux, rect: b.blockRect } }); this.fields.push(new WinterYard(this, zone)); }
   }
 
   // the kerb is a single sheet: under the winter yard's relief it would stick out like a blade
   _kerbMat() {
-    const src = this.b.mats.curb;
+    const src = this.b.mats.kerb;
     if (!FX_CFG.yard) return src;
     if (this._kerb) return this._kerb;
     const m = this._kerb = src.clone();

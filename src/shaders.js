@@ -269,11 +269,11 @@ vec3 grass_color(vec2 p) {
   float m = fbm3(p * 1.7);
   float blades = vnoise(p * 38.0) * 0.6 + vnoise(p * 71.0) * 0.4;
   // Grounded sun-baked Central Asian olive-green lawn (zero pastel mint!)
-  vec3 lush = vec3(0.085, 0.125, 0.038);
-  vec3 summer = vec3(0.155, 0.175, 0.068);
-  vec3 dry = vec3(0.28, 0.24, 0.135);
+  vec3 lush = vec3(0.060, 0.108, 0.026);
+  vec3 summer = vec3(0.102, 0.142, 0.042);
+  vec3 dry = vec3(0.215, 0.190, 0.095);
   vec3 c = mix(lush, summer, smoothstep(0.3, 0.7, m));
-  c = mix(c, dry, smoothstep(0.35, 0.8, n) * 0.72);
+  c = mix(c, dry, smoothstep(0.42, 0.85, n) * 0.55);
   c = mix(c, vec3(0.24, 0.20, 0.14), smoothstep(0.62, 0.8, fbm3(p * 0.6 + 3.0)) * 0.65);
 #ifdef USE_PBR_GRASS
   // ambientCG Grass004 photo detail around 1.0 on top of the procedural olive palette (two rotated scales against tiling)
@@ -375,7 +375,8 @@ ${real ? `// soil and thatch between the blades near the camera, the lawn's own 
 float _far = smoothstep(9.0, 23.0, distance(_p, cameraPosition.xz));
 vec3 _gt = texture2D(leaves_albedo, _p / 1.3).rgb;
 vec3 _grass = mix(mix(_dirt * 0.42, lawnTint(_p, _ls) * 0.75, 0.55 + 0.25 * vnoise(_p * 17.0)), lawnTint(_p, _ls) * (0.86 + 0.28 * vnoise(_p * 7.0)), _far);
-_grass = mix(_grass, _gt * vec3(0.55, 0.50, 0.42), 0.22 * _ls.z * (1.0 - _far));` : 'vec3 _grass = grass_color(_p);'}
+_grass = mix(_grass, _gt * vec3(0.55, 0.50, 0.42), 0.22 * _ls.z * (1.0 - _far));` : `vec3 _grass = grass_color(_p);
+${FX_CFG.yard && !contextMode ? '_grass *= mix(mix(0.50, 0.85, vnoise(_p * 9.0)), 1.0, smoothstep(6.0, 20.0, distance(_p, cameraPosition.xz)));   // the blades of realYard.js stand here' : ''}`}
 vec3 _col = _dirt;
 float _rough = _r_dirt;
 vec3 _nrm = vec3(0.5, 0.5, 1.0);
@@ -391,7 +392,7 @@ _nrm = mix(_nrm, _pnrm, _pave_w);
 if (_pave_w > 0.0) _col = mix(_col, _dirt * 0.8, _pave_w * smoothstep(0.65, 0.95, fbm(_p * 0.5 + 5.0)) * 0.45 * (1.0 - _w_gran * 0.8));
 
 if (_inside) {
-  float _kerb = smoothstep(0.36, 0.30, _d_road);
+  float _kerb = smoothstep(0.22, 0.16, _d_road);   // under the stones of kerb.js
   vec3 _kc = vec3(0.38, 0.37, 0.35) * (_kerb > 0.0 ? 0.85 + 0.25 * fbm3(_p * 4.0) : 1.0);
   _col = mix(_col, _kc, _kerb);
   _rough = mix(_rough, 0.88, _kerb);
@@ -688,6 +689,14 @@ if (_dust > 0.0) { vec2 _lt = voronoiFast(_p * 9.0);
 _yc = mix(_yc, mix(vec3(0.20, 0.13, 0.05), vec3(0.24, 0.21, 0.08), fract(_lt.y * 9.1)), smoothstep(0.32, 0.2, _lt.x) * step(1.0 - _dust * 0.28, _lt.y)); } }
 _rough = max(_rough, 0.8 * _dust);` : 'vec3 _yc = _col * 0.34;'}
 ${'if (inApron(vWPos.xz)) _col = mix(_col, vec3(dot(_col, vec3(0.333))) * vec3(1.10, 1.02, 0.95), 0.6);'}
+float _nrA = 1.0 - smoothstep(3.0, 22.0, length(vWPos - cameraPosition));
+if (_nrA > 0.0 && uSnow < 0.5) {   // stones of the mix, a few paces round the camera: light chips and dark binder between them
+  vec2 _ag = voronoiFast(_p * 62.0);
+  float _s0 = smoothstep(0.42, 0.20, _ag.x);
+  _yc *= mix(1.0, mix(0.66, 0.92 + 0.75 * _ag.y * _ag.y, _s0), _nrA * 0.75);
+  _rough = mix(_rough, _rough * mix(1.1, 0.84, _s0), _nrA);
+}
+_yc *= vec3(1.05, 1.0, 0.94);
 diffuseColor.rgb = mix(_yc, _col, clamp(uSnow * 1.15, 0.0, 1.0));
 `,
       )
@@ -696,7 +705,7 @@ diffuseColor.rgb = mix(_yc, _col, clamp(uSnow * 1.15, 0.0, 1.0));
 }
 #include <opaque_fragment>`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(_rough, 0.02, 1.0);')
-      .replace('#include <normal_fragment_maps>', 'normal = horizNormalToView(_nrm);')
+      .replace('#include <normal_fragment_maps>', 'if (uSnow < 0.5) _nrm.xy = 0.5 + (_nrm.xy - 0.5) * 0.55;   // a road is rolled flat: full bumps read as creased leather in low sun\nnormal = horizNormalToView(_nrm);')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);\ngl_FragColor.a = 1.0 - smoothstep(0.35, 0.6, uWetness) * (1.0 - uSnow) * mix(0.55, 1.0, _water);   // for src/wet.js');
   };
   return mat;
@@ -1334,10 +1343,11 @@ diffuseColor.rgb = _col;
 }
 
 // 5. Concrete curb (with optional snow cap on horizontal top face)
-export function createCurbMaterial(concTex, shared = null, pbr = null) {
+// stones: kerbs built by kerb.js (uv = metres along the road, metres up the profile): metre-long stones with joints and chips
+export function createCurbMaterial(concTex, shared = null, pbr = null, stones = false) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 });
   if (pbr) mat.defines = { ...(mat.defines || {}), USE_PBR_CURB: '' };
-  mat.customProgramCacheKey = () => (pbr ? 'chuy-curb-v3-pbr' : 'chuy-curb-v3');
+  mat.customProgramCacheKey = () => (pbr ? 'chuy-curb-v3-pbr' : 'chuy-curb-v3') + (stones ? '-stones' : '');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.conc_tex = { value: pbr ? pbr.albedo : concTex };
     if (pbr) {
@@ -1388,7 +1398,20 @@ vec3 _cnw = normalize(_tnX.zyx * _bw.x + _tnY.xzy * _bw.y + _tnZ.xyz * _bw.z);
 vec3 _conc = texture2D(conc_tex, vec2(_u, vWPos.y) / 1.5).rgb * 0.75 * (0.85 + 0.25 * fbm3(vec2(_u, vWPos.y) * 5.0));
 float _crgh = 0.85;
 #endif
-_conc = mix(_conc, _conc * vec3(0.6, 0.55, 0.48), smoothstep(0.12, -0.05, vWPos.y) * 0.7);
+${stones ? `float _sx = vCUv.x + 0.35 * vnoise(vec2(floor(vCUv.x / 90.0), 3.0)), _sid = floor(_sx), _sf = fract(_sx), _aa = max(fwidth(vCUv.x), 1e-4);
+float _st = h21(vec2(_sid, 17.0)), _near = 1.0 - smoothstep(0.03, 0.25, _aa);
+_conc = mix(_conc, vec3(dot(_conc, vec3(0.33))), 0.5) * mix(vec3(0.74, 0.73, 0.71), vec3(1.10, 1.08, 1.03), _st);   // every stone has its own age
+if (_st > 0.93) _conc *= vec3(0.70, 0.70, 0.72);                                                                  // a replaced one
+float _jd = min(_sf, 1.0 - _sf), _joint = (1.0 - smoothstep(0.005, 0.009 + _aa, _jd)) * min(1.0, 0.012 / _aa + 0.25);
+float _arr = smoothstep(0.045, 0.0, abs(vCUv.y - 0.175)), _chn = vnoise(vec2(vCUv.x * 7.0, vCUv.y * 22.0) + _sid);
+float _chip = _arr * smoothstep(0.66, 0.74, _chn + 0.22 * smoothstep(0.12, 0.0, _jd)) * _near;
+_conc = mix(_conc, vec3(0.42, 0.40, 0.37), _chip * 0.7);
+_conc = mix(_conc, vec3(0.055, 0.05, 0.045), _joint);
+float _tyre = smoothstep(0.62, 0.80, fbm3(vec2(vCUv.x * 0.45, vCUv.y * 9.0) + 31.0)) * smoothstep(0.20, 0.13, vCUv.y);
+_conc = mix(_conc, vec3(0.045), _tyre * 0.55);
+float _silt = smoothstep(0.075, 0.0, vCUv.y + (vnoise(vec2(vCUv.x * 2.2, 1.0)) - 0.5) * 0.05);
+_conc = mix(_conc, vec3(0.135, 0.115, 0.09), _silt * 0.85);
+_conc *= 0.86 + 0.28 * vnoise(vCUv * vec2(42.0, 60.0)) * _near + 0.14 * (1.0 - _near);` : `_conc = mix(_conc, _conc * vec3(0.6, 0.55, 0.48), smoothstep(0.12, -0.05, vWPos.y) * 0.7);`}
 if (vWPos.y < 0.3 && pinkKerb(vWPos.xz)) _conc = pinkGranite(vWPos.xz + vWPos.y, floor(vWPos.x / 1.3)) * (1.0 - 0.6 * step(0.488, abs(fract(vWPos.x / 1.3) - 0.5)));
 float _csn = 0.0;
 if (uSnow > 0.01) {
@@ -1568,7 +1591,10 @@ _c = mix(_c, mix(_yellow, _orange, step(0.7, vTint)), _a);
 float _dz = dust * (0.5 + 0.5 * h21(floor(vLUv * 37.0) + vTint)) * (1.0 - clamp(vHgt / 16.0, 0.0, 1.0) * 0.6);
 _c = mix(_c, vec3(0.34, 0.33, 0.27) * (0.6 + _lum * 1.6), _dz * 0.5);
 float _occ = mix(${real ? '0.74' : '0.56'}, 1.0, vAo);
-_c *= _occ * 0.88;
+_c *= _occ;
+vec2 _lc = floor(vLUv * 46.0);   // about one leaf of the atlas
+float _lh = h21(_lc + vTint * 7.0), _lnear = 1.0 - smoothstep(0.35, 1.3, fwidth(vLUv.x * 46.0) + fwidth(vLUv.y * 46.0));
+_c *= mix(vec3(1.0), mix(vec3(0.74, 0.80, 0.78), vec3(1.34, 1.24, 0.92), _lh), _lnear * 0.8);
 if (uSnow > 0.01) {
   float _fsn = smoothstep(3.0, 10.5, vHgt) * uSnow * (0.45 + 0.45 * h21(floor(vLUv * 14.0) + vTint));
   _c = mix(_c, vec3(0.80, 0.84, 0.90), clamp(_fsn * 0.78, 0.0, 0.86));
@@ -1579,7 +1605,7 @@ diffuseColor.a = 1.0;
       )
       // the crown normals are spherical: a card seen from behind must not flip to the shade side (black shards)
       .replace('#include <normal_fragment_begin>', real
-        ? '#include <normal_fragment_begin>\nnormal = normalize(normalize(vNormal) + (viewMatrix * vec4(0.0, 0.30, 0.0, 0.0)).xyz);\nnonPerturbedNormal = normal;'
+        ? '#include <normal_fragment_begin>\nnormal = normalize(normalize(vNormal) + (viewMatrix * vec4(0.0, 0.30, 0.0, 0.0)).xyz);\nnormal = normalize(normal + (vec3(h21(_lc + 3.1), h21(_lc + 9.7), h21(_lc + 5.3)) - 0.5) * 1.1 * _lnear);   // every leaf hangs at its own angle\nnonPerturbedNormal = normal;'
         : '#include <normal_fragment_begin>\nnormal = normalize(normal + (viewMatrix * vec4(0.0, 0.55, 0.0, 0.0)).xyz);')
       // a leaf is lit round the edge and lets a third of the light through, yellow-green: no black half on a crown
       .replace('#include <lights_lambert_pars_fragment>', () => THREE.ShaderChunk.lights_lambert_pars_fragment.replace(

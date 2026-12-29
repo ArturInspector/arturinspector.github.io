@@ -1,3 +1,4 @@
+import { kerbRun } from './kerb.js';
 import { lighter, shade } from './lod.js';
 import { buildArcade } from './arcade.js';
 import { AGROPROM_ID, buildAgroprom } from './agroprom.js';
@@ -368,6 +369,7 @@ export class CityBuilder {
     this.mats.facade = createFacadeMaterial(this.shared, pbr?.facade);
     this.mats.roof = createRoofMaterial(this.shared);
     this.mats.curb = createCurbMaterial(concTex, this.shared, pbr?.curb);
+    this.mats.kerb = createCurbMaterial(concTex, this.shared, pbr?.curb, true);
     this.mats.marking = createMarkingMaterial(this.shared, [0.82, 0.82, 0.78]);
     this.mats.markingYellow = createMarkingMaterial(this.shared, [0.86, 0.68, 0.10]);
     this.mats.aryk = createArykMaterial(this.shared);
@@ -402,12 +404,10 @@ export class CityBuilder {
 
     const kerb = new MeshBuf();
     for (const rg of d.block_rings) {
-      kerb.ringWalls(rg.outer, 0.0, SIDEWALK_Y, false, [1, 0], [1, 1, 1, 1], [0, 0, 0, 0], 0, false, false);
-      for (const h of rg.holes || []) {
-        kerb.ringWalls(h, 0.0, SIDEWALK_Y, false, [1, 0], [1, 1, 1, 1], [0, 0, 0, 0], 0, false, false);
-      }
+      kerbRun(kerb, rg.outer.flat(), 1, true);
+      for (const h of rg.holes || []) kerbRun(kerb, h.flat(), 1, true);
     }
-    this._addMeshBuf(kerb, this.mats.curb, 'Kerbs', null, false);
+    this._addMeshBuf(kerb, this.mats.kerb, 'Kerbs', null, false);
 
     const road = new MeshBuf();
     for (const m of d.road_mesh) road.flatPoly(m.v, m.i, 0.0);

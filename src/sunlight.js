@@ -30,7 +30,7 @@ export function patchSunlight(cascade) {
 		float _sh = ${near(0)};
 		#endif
 		#ifdef LEAF_LIGHT
-		_sh = 0.20 + 0.80 * _sh;   // a crown is not a solid body: some light always gets through the leaves
+		_sh = 0.30 + 0.70 * _sh;   // a crown is not a solid body: some light always gets through the leaves
 		#endif
 		directLight.color *= _sh;
 	}
