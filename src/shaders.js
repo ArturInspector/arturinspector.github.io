@@ -1897,7 +1897,7 @@ export function createCarpaintMaterial(detailTex = null, fixedPaint = null, useI
     side: THREE.DoubleSide,
   });
   mat.userData.isCarPaint = true;
-  const key = `chuy-carpaint-v2-${detailTex ? 1 : 0}-${useInstancingColor ? 1 : 0}`;
+  const key = `chuy-carpaint-v3-${detailTex ? 1 : 0}-${useInstancingColor ? 1 : 0}`;
   mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = (shader) => {
     let uPaintVal = new THREE.Vector4(-1, 0, 0, 0);
@@ -1908,6 +1908,7 @@ export function createCarpaintMaterial(detailTex = null, fixedPaint = null, useI
     shader.uniforms.uPaint = { value: uPaintVal };
     shader.uniforms.uDust = { value: 0.45 };
     shader.uniforms.uSnow = shared?.uSnow || { value: 0.0 };
+    shader.uniforms.uNight = shared?.uNight || { value: 0.0 };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec4 uPaint;\nvarying vec3 vLocal;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\nvarying vec4 vPaint;')
       .replace(
@@ -1928,7 +1929,7 @@ vWNorm = normalize(mat3(modelMatrix) * _snN);
 `,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform float uDust;\nuniform float uSnow;\nvarying vec3 vLocal;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\nvarying vec4 vPaint;`)
+      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform float uDust;\nuniform float uSnow;\nuniform float uNight;\nvarying vec3 vLocal;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\nvarying vec4 vPaint;`)
       .replace(
         '#include <color_fragment>',
         '// instanceColor handled inside map_fragment',
@@ -1943,7 +1944,9 @@ float _mp = clamp(vPaint.a, 0.0, 1.0);
 _pbase *= mix(vec3(1.0), diffuseColor.rgb, 0.55);
 #endif
 float _fl = h21(floor(vLocal.xz * 260.0 + vLocal.y * 220.0));
-vec3 _pcol = _pbase * (1.0 + (_fl - 0.5) * 0.025 * _mp);
+// metallic paint: deeper towards the edges, with a grain of flakes close by
+float _face = abs(dot(normalize(cameraPosition - vWPos), normalize(vWNorm)));
+vec3 _pcol = _pbase * mix(1.0, mix(0.55, 1.22, _face), _mp * 0.75) * (1.0 + (_fl - 0.5) * 0.30 * _mp * (1.0 - smoothstep(2.0, 9.0, distance(cameraPosition, vWPos))));
 float _pd = smoothstep(0.62, 0.14, vLocal.y + (fbm3(vLocal.xz * 3.0 + vLocal.y * 2.0) - 0.5) * 0.30);
 _pd = max(_pd * uDust, smoothstep(0.6, 0.8, fbm3(vLocal.xy * 1.5 + 4.0)) * 0.14 * uDust);
 _pcol = mix(_pcol, vec3(0.30, 0.26, 0.21), _pd * 0.72);
@@ -1966,7 +1969,14 @@ material.clearcoat = clamp((1.0 - _pd) * (1.0 - _psn), 0.0, 1.0);
 material.clearcoatRoughness = clamp(mix(0.06, 0.58, _pd), 0.05, 1.0);
 #endif
 `,
-      );
+      )
+      // street lamps run over the body at night
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+if (uNight > 0.01) {
+  vec3 _v = normalize(vWPos - cameraPosition), _n = normalize(vWNorm), _r = reflect(_v, dot(_v, _n) > 0.0 ? -_n : _n);
+  float _la = atan(_r.z, _r.x), _lp = pow(max(0.0, sin(_la * 9.0 + vWPos.x * 0.35 + vWPos.z * 0.35)), 60.0) * exp(-pow((_r.y - 0.24) / 0.045, 2.0));
+  totalEmissiveRadiance += vec3(1.0, 0.70, 0.36) * _lp * uNight * 1.6 * (1.0 - _pd) * (0.25 + 0.75 * pow(1.0 - abs(dot(_v, _n)), 2.0));
+}`);
   };
   return mat;
 }

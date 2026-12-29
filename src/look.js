@@ -14,6 +14,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { LOOK_CFG, FX_CFG, clamp, lerp } from './config.js';
 import { winterSky } from './winterSky.js';
 import { goldenSky } from './goldenSky.js';
+import { sunsetSky } from './sunsetSky.js';
 import { SunExtra } from './sunlight.js';
 
 // Clamped 5-tap AMD Contrast-Adaptive Sharpening (CAS lite) — keeps road/facade/sign detail crisp with zero ringing
@@ -339,15 +340,12 @@ export class LookSystem {
     this.apply(this.evening);
   }
 
-  // The evening sky is downloaded with the first evening, not at the start
+  // The evening sky is painted with the first evening, not at the start
   loadEvening() {
     this._eveningSky ??= (async () => {
-      const tex = await loadEnvTex(
-        '/assets/hdri/evening_road_01_puresky_2k.exr',
-        '/assets/hdri/qwantani_dusk_2_puresky_2k.hdr',
-      );
-      this.skyEvening = tex;
-      this.envEvening = this.pmrem.fromEquirectangular(tex).texture;
+      const E = LOOK_CFG.evening, west = sunDir(E.glowAzDeg, 1);
+      this.envEvening = this.pmrem.fromEquirectangular(sunsetSky(this.renderer, west, E.fogColor, false, true)).texture;
+      this.skyEvening = sunsetSky(this.renderer, west, E.fogColor, false, true, 2048);
       await this.eveningHdri?.();   // fx.js
       if (this.evening) this.apply(true);
     })().catch((e) => { console.warn('Evening sky not loaded', e); this._eveningSky = null; });
@@ -601,8 +599,9 @@ export class LookSystem {
     const thaw = this.season === 'winter' && !this.snowfall;                  // swept and driven: wet asphalt, slush at the kerb
     if (this.shared?.uThaw) this.shared.uThaw.value = thaw ? 1 : 0;
     const golden = this.goldenNow = Boolean(this.golden && !evening && FX_CFG.fx && !(this.wetness > 0.45) && !this.snowfall);
+    this.clearSunset = golden && this.smog < 0.3 && this.season !== 'winter';   // in winter and smog the sun sinks into haze
     const frost = this.frost = FX_CFG.yard && this.season === 'winter' && !evening && !this.snowfall && !golden;   // a clear winter day; snowfall is overcast
-    const cfg = evening ? LOOK_CFG.evening : golden ? LOOK_CFG.golden : frost ? LOOK_CFG.winter : LOOK_CFG.day;
+    const cfg = evening ? LOOK_CFG.evening : golden ? (this.clearSunset ? LOOK_CFG.sunset : LOOK_CFG.golden) : frost ? LOOK_CFG.winter : LOOK_CFG.day;
     const rainDim = (this.wetness > 0.45 || (this.snow > 0.35 && !frost && !golden)) && !evening ? 0.84 : 1.0;
     const overcast = (this.wetness > 0.45 && this.snow < 0.2) || (this.snowfall && this.snow > 0.2);
     const sunDim = overcast ? 0.22 : 1.0;   // rain, snowfall: overcast, the sun barely gets through
@@ -623,10 +622,11 @@ export class LookSystem {
     this.sun.color.setRGB(sr, sg, sb);
     this.sun.intensity = lerp(cfg.sunEnergy, C.sunEnergy, clear) * rainDim * smogDim * sunDim;
     this.hemi.color.setHex(evening ? 0x324166 : (this.snow > 0.35 ? 0xd0dae6 : (rainDim < 1 ? 0x94a8c0 : 0x8ab0e2)));
-    this.hemi.groundColor.setHex(evening ? 0x161412 : (this.snow > 0.35 ? 0x929cac : 0x5c4f40));
-    this.hemi.intensity = evening ? 0.24 : (this.snow > 0.35 ? 0.44 : 0.38);
+    this.hemi.groundColor.setHex(evening ? 0x4a3524 : (this.snow > 0.35 ? 0x929cac : 0x5c4f40));
+    this.hemi.intensity = evening ? 0.34 : (this.snow > 0.35 ? 0.44 : 0.38);
     if (frost) { this.hemi.color.setHex(0xd2d2d0); this.hemi.groundColor.setHex(0x9c948a); this.hemi.intensity = 0.95; }
     if (golden) { this.hemi.color.setHex(0x9fb0cc); this.hemi.groundColor.setHex(this.snow > 0.35 ? 0x8d8780 : 0x5c4f40); this.hemi.intensity = 0.55; }
+    if (this.clearSunset) { this.hemi.color.setHex(0x8c9fd6); this.hemi.groundColor.setHex(0x7a5a42); this.hemi.intensity = 0.42; }
     this.hemi.intensity *= lerp(1, C.hemi, clear);
     const smogFog = golden ? 0 : this.smog;                                  // the golden haze is smog already
     if (this.shared?.uSmog) this.shared.uSmog.value = smogFog;
@@ -645,17 +645,21 @@ export class LookSystem {
     this.bloomPass.strength = cfg.bloomStrength;
     this.bloomPass.threshold = cfg.bloomThreshold;
     this.bloomPass.radius = cfg.bloomRadius;
-    this.lutPass.lut = evening ? this.lutEvening : golden || frost ? this.lutPhone : this.lutDay;
+    this.lutPass.lut = evening ? this.lutEvening : (golden && !this.clearSunset) || frost ? this.lutPhone : this.lutDay;
     if (evening && !this.skyEvening) this.loadEvening();
     this.scene.background = (evening && this.skyEvening) || this.skyDay;
-    this.scene.backgroundIntensity = (evening ? 0.18 : (rainDim < 1 ? 0.80 : 1.0)) * (1.0 - this.smog * 0.28);
+    this.scene.backgroundIntensity = (evening ? 1.0 : (rainDim < 1 ? 0.80 : 1.0)) * (1.0 - this.smog * 0.28);
     this.scene.environment = (evening && this.envEvening) || this.envDay;
     this.scene.environmentIntensity = cfg.envIntensity * (1.0 - this.smog * 0.18);
     if (frost && this.skyDay) {
       if (!this.skyFrost) { this.skyFrost = winterSky(this._sunVec); this.envFrost = this.pmrem.fromEquirectangular(winterSky(this._sunVec, 0.62)).texture; }
       this.scene.background = this.skyFrost; this.scene.environment = this.envFrost;
     }
-    if (golden) {
+    if (this.clearSunset) {
+      this.skySunset ??= sunsetSky(this.renderer, this._sunVec, cfg.fogColor, true);
+      this.envSunset ??= this.pmrem.fromEquirectangular(sunsetSky(this.renderer, this._sunVec, cfg.fogColor, false)).texture;
+      this.scene.background = this.skySunset; this.scene.environment = this.envSunset; this.scene.backgroundIntensity = 1;
+    } else if (golden) {
       const key = this.snow > 0.3 ? 'skyGoldSnow' : 'skyGold';
       this[key] ??= this.pmrem.fromEquirectangular(goldenSky(this._sunVec, false, this.snow)).texture;
       this.scene.background = this.skyGoldBack ??= goldenSky(this._sunVec, true, 1);

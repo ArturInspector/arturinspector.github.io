@@ -294,7 +294,7 @@ export class CityBuilder {
 
     // Create clustered dynamic PointLight pool (10 warm/cool street lights following player at night)
     for (let i = 0; i < 10; i++) {
-      const pl = new THREE.PointLight(0xffb45c, 0, 28, 1.5);
+      const pl = new THREE.PointLight(0xffb45c, 0, 42, 1.1);
       pl.visible = false;
       this.scene.add(pl);
       this.lampPool.push(pl);
@@ -2309,7 +2309,7 @@ if (uSnow > 0.01) {
         const s = near[i].s;
         pl.position.set(s.x, s.y, s.z);
         pl.color.setHex(s.color);
-        pl.intensity = s.intensity * this.shared.uNight.value;
+        pl.intensity = s.intensity * 0.8 * this.shared.uNight.value;
       } else {
         pl.intensity = 0;   // stays visible: a changed light count makes three.js rebuild every material
       }

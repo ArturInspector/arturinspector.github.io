@@ -64,7 +64,7 @@ export class NightLamps {
         void main() {
           float r = length(vUv - 0.5) * 2.0;
           if (r > 1.0 || vA < 0.01) discard;
-          gl_FragColor = vec4(vC * 0.20 * pow(max(1.0 - r, 0.0), 1.8), vA);
+          gl_FragColor = vec4(vC * 0.34 * pow(max(1.0 - r, 0.0), 1.8), vA);
         }`,
     })));
     for (const o of [this.glow, this.pool]) { o.frustumCulled = false; o.renderOrder = 3; this.scene.add(o); }

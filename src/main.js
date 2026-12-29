@@ -32,6 +32,7 @@ import { SmallCull } from './smallCull.js';
 import { FX_CFG } from './config.js';
 import { patchHeightFog, installHdri, installFx } from './fx.js';
 import { patchSunlight } from './sunlight.js';
+import { patchStreet } from './streetRefl.js';
 import { EdgeDressing } from './edges.js';
 import { installWet } from './wet.js';
 import { Pause } from './pause.js';
@@ -93,6 +94,7 @@ async function boot() {
   installEarlyPictures();
   patchHeightFog();   // ?fx=1: before any material compiles
   patchSunlight(!LITE);   // sun / shade balance, shadows of the whole district; same rule
+  if (!LITE) patchStreet();   // houses and trees in the reflections; same rule
   if (!LITE && params.get('uptown') !== '0') patchTerrain();   // hills (src/terrain.js)
   const canvas = document.getElementById('gl');
   if (params.get('texbudget') !== '0') installTexBudget(canvas);   // ?texbudget=0: full-size model textures (4 GB)
