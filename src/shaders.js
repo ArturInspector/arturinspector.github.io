@@ -50,6 +50,20 @@ float fbm3(vec2 p) {
   }
   return s;
 }
+// a fallen leaf in one cell out of a grid: x = how much of it is here, y = its own random number. Pointed oval, a rib, a stalk. px = size of a pixel in cells
+vec2 fallenLeaf(vec2 p, float amount, float px) {
+  vec2 r = vec2(0.0);
+  for (int j = 0; j <= 1; j++) for (int i = 0; i <= 1; i++) {
+    vec2 c = floor(p - 0.5) + vec2(float(i), float(j)), h = h22(c + 17.3);
+    float y = fract(h.x * 57.31 + h.y * 23.7); if (y < 1.0 - amount) continue;
+    vec2 d = p - c - 0.5 - (h - 0.5) * 0.7; float a = h.x * 6.283, k = 0.72 + 0.5 * h.y;
+    d = mat2(cos(a), -sin(a), sin(a), cos(a)) * d / k; d.y += d.x * d.x * 0.5;
+    float t = clamp(d.x / 0.40 * 0.5 + 0.5, 0.0, 1.0), w = 0.19 * sin(3.1416 * pow(t, 0.75)) * (1.0 + 0.12 * sin(d.x * 60.0));
+    float body = smoothstep(px, -px, abs(d.y) - w) * step(0.001, t) * step(t, 0.999), stalk = smoothstep(px, -px, abs(d.y) - 0.012) * step(0.38, d.x) * step(d.x, 0.55);
+    float v = max(body, stalk); if (v > r.x) r = vec2(v * (0.72 + 0.28 * smoothstep(0.0, 0.035, abs(d.y))), y);
+  }
+  return r;
+}
 vec4 voronoi(vec2 p) {
   vec2 n = floor(p);
   vec2 f = fract(p);
@@ -426,8 +440,8 @@ if (_inside) {
 }
 
 float _lf_amt = clamp(_leaf_cover * (0.08 + uAutumn * 0.22) + smoothstep(1.0, 0.4, _d_road) * 0.04 * uAutumn, 0.0, 0.6);
-vec2 _lv = voronoiFast(_p * 13.0);
-float _leaf = smoothstep(0.38, 0.22, _lv.x) * step(1.0 - _lf_amt * 0.65, _lv.y);
+vec2 _lv = fallenLeaf(_p * 11.0, _lf_amt * 0.65, fwidth(_p.x) * 11.0 + 0.012);
+float _leaf = _lv.x;
 vec3 _leaf_col = mix(vec3(0.28, 0.16, 0.05), vec3(0.36, 0.28, 0.09), fract(_lv.y * 11.3));
 _leaf_col = mix(_leaf_col, vec3(0.18, 0.10, 0.05), step(0.7, fract(_lv.y * 5.7)));
 _col = mix(_col, _leaf_col, _leaf * 0.72);
@@ -637,8 +651,8 @@ _col = mix(_col, vec3(0.32, 0.30, 0.27), _grit);
 _rough = mix(_rough, 0.95, _gutter);
 
 if (_gutter * uAutumn > 0.0) {
-  vec2 _lv = voronoiFast(_p * 12.0);
-  float _leaf = smoothstep(0.42, 0.25, _lv.x) * step(1.0 - _gutter * uAutumn * 0.55, _lv.y);
+  vec2 _lv = fallenLeaf(_p * 10.0, _gutter * uAutumn * 0.55, fwidth(_p.x) * 10.0 + 0.012);
+  float _leaf = _lv.x;
   _col = mix(_col, mix(vec3(0.30, 0.17, 0.05), vec3(0.36, 0.29, 0.09), fract(_lv.y * 9.1)), _leaf);
 }
 
