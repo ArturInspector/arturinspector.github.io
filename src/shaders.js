@@ -733,7 +733,7 @@ _yc = mix(_yc, vec3(0.225, 0.190, 0.140) * (0.75 + 0.5 * vnoise(_p * 13.0)), _du
 _yc = mix(_yc, vec3(0.045), smoothstep(0.75, 0.85, fbm3(_p * 1.4 + 31.0)) * 0.7 * (1.0 - _dust));
 if (_dust > 0.0) { vec2 _lt = voronoiFast(_p * 9.0);
 _yc = mix(_yc, mix(vec3(0.20, 0.13, 0.05), vec3(0.24, 0.21, 0.08), fract(_lt.y * 9.1)), smoothstep(0.32, 0.2, _lt.x) * step(1.0 - _dust * 0.28, _lt.y)); } }
-_rough = max(_rough, 0.8 * _dust);` : 'vec3 _yc = _col * 0.46;'}
+_rough = max(_rough, 0.8 * _dust);` : 'vec3 _yc = _col * 0.66;'}
 ${'if (inApron(vWPos.xz)) _col = mix(_col, vec3(dot(_col, vec3(0.333))) * vec3(1.10, 1.02, 0.95), 0.6);'}
 float _nrA = 1.0 - smoothstep(3.0, 22.0, length(vWPos - cameraPosition));
 if (_nrA > 0.0 && uSnow < 0.5) {   // stones of the mix, a few paces round the camera: light chips and dark binder between them
@@ -1742,7 +1742,7 @@ vBUv = uv;`,
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-vec3 _b = mix(vec3(dot(diffuseColor.rgb, vec3(0.35, 0.5, 0.15))), diffuseColor.rgb, 0.42) * vec3(0.98, 0.92, 0.84);   // karagach bark is grey, warm only in the furrows
+vec3 _b = mix(vec3(dot(diffuseColor.rgb, vec3(0.35, 0.5, 0.15))), diffuseColor.rgb, 0.42) * vec3(1.75, 1.64, 1.48);   // karagach bark is grey, warm only in the furrows
 _b *= 0.72 + 0.5 * vnoise(vec2(vBUv.x * 22.0, vWy * 1.7 + vTid * 9.0));
 float _edge = 1.1 + vTid * 0.28 + (vnoise(vec2(vBUv.x * 9.0, vTid * 10.0)) - 0.5) * 0.14;
 float _lime = (1.0 - smoothstep(_edge - 0.04, _edge + 0.04, vWy)) * step(0.15, vTid) * (0.62 + 0.38 * vTid) * vLime;
