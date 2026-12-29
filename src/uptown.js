@@ -519,7 +519,7 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
   }
 
   _cars() {
-    const pool = this.b.carLib.filter((c) => !c.isBus && !c.isExotic && c.farParts?.length);
+    const pool = this.b.carLib.filter((c) => !c.isBus && !c.isExotic && !c.sign && c.farParts?.length);
     if (!pool.length) return;
     const bag = pool.flatMap((c, k) => Array(c.share || 1).fill(k));
     const N = this.d.parked.length, all = new Float32Array(N * 16), col = new Float32Array(N * 3), by = pool.map(() => []), c = new THREE.Color();

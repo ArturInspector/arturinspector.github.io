@@ -160,9 +160,10 @@ export class StreetLife {
       }
     }
 
-    const sedans = byShare(this.carLib.filter((c) => !c.isBus && !c.isExotic && protos.has(c.name))), mix = makeRng(4242);
+    const sedans = byShare(this.carLib.filter((c) => !c.isBus && !c.isExotic && !c.sign && protos.has(c.name))), mix = makeRng(4242);
     for (let i = sedans.length - 1; i > 0; i--) { const j = mix.int(0, i); [sedans[i], sedans[j]] = [sedans[j], sedans[i]]; }
     const buses = this.carLib.filter((c) => c.isBus && protos.has(c.name));
+    const van = this.carLib.find((c) => c.sign && protos.has(c.name));       // the marshrutka
     const exotics = this.carLib.filter((c) => c.isExotic && protos.has(c.name));
 
     // Exact Blender-measured wheel hubs for all 19 fused vehicles (camry70/fit2009/lc200/buses + 14 cars_extra)
@@ -343,7 +344,8 @@ export class StreetLife {
       // Grounded Bishkek mix: green CNG buses (1/7) + rare exotics (Ferrari 458 / Hypercar / Endurance / Rally Raid ~1/9) + real everyday fleet!
       const wantBus = buses.length > 0 && i % 7 === 0;
       const wantExotic = !wantBus && exotics.length > 0 && (i === 1 || i % 9 === 3);
-      const entry = wantBus
+      const marsh = Boolean(van) && !wantBus && !wantExotic && i % 7 === 4;
+      const entry = marsh ? van : wantBus
         ? buses[i % buses.length]
         : (wantExotic ? exotics[i === 1 ? 0 : (Math.floor(i / 9) % exotics.length)] : sedans[i % sedans.length]);
       const proto = protos.get(entry.name);
@@ -351,7 +353,8 @@ export class StreetLife {
       const isExotic = Boolean(entry.isExotic);
       const node = new THREE.Group();
       const vis = proto.scene.clone(true);
-      const paint = randomPaint(this.rng);
+      let paint = randomPaint(this.rng);
+      if (marsh) { const q = mix.next(); paint = q < 0.85 ? [0.86, 0.86, 0.84] : q < 0.93 ? [0.62, 0.64, 0.66] : [0.30, 0.05, 0.07]; }   // nearly all of them are white
       const exColor = EXOTIC_PAINTS[i % EXOTIC_PAINTS.length];
       let exMat = null;
       vis.traverse((obj) => {
@@ -421,6 +424,7 @@ export class StreetLife {
       const shadowMesh = new THREE.Mesh(sh.geo, sh.mat);
       shadowMesh.position.y = 0.03;
       if (isBus) shadowMesh.scale.set(1.15, 1, 1.95);
+      if (marsh) shadowMesh.scale.set(1.05, 1, 1.16);
       node.add(shadowMesh);
 
       const w = entry.width || 1.85;
@@ -438,7 +442,7 @@ export class StreetLife {
       node.add(headMesh, tailMesh, beam);
 
       this.group.add(node);
-      const aggr = this.rng.next();
+      const aggr = marsh ? 0.7 + 0.3 * this.rng.next() : this.rng.next();
       const c = {
         node, vis, model: entry.name, fleet: entry.fleet, look: [mix.next(), mix.next(), mix.int(0, PLATES - 1), 0], lit: [0, 0, 0, 0], side: 0, id: i, shadow: shadowMesh, gy: [0, 0, 0, 0], ground: 0,
         hubs: wheelSpecs.length ? wheelSpecs.map(([, x, r, z]) => [x, r, z]) : hubsOf(entry), far: false, paint: isExotic ? new THREE.Color(exColor) : new THREE.Color().setRGB(paint[0], paint[1], paint[2], THREE.SRGBColorSpace),
@@ -447,10 +451,11 @@ export class StreetLife {
         lane: -1,
         s: 0,
         v: 0,
-        vmax: this.rng.range(10.0, 15.0) * (isBus ? 0.75 : (isExotic ? 1.06 : 1.0)),
+        vmax: this.rng.range(10.0, 15.0) * (isBus ? 0.75 : (isExotic ? 1.06 : marsh ? 1.1 : 1.0)),
         len,
         width: w,
         bus: isBus,
+        marsh, fare: null, fareT: mix.next() * 25,
         exotic: isExotic,
         steerPivots,
         spinPivots,
@@ -677,7 +682,7 @@ export class StreetLife {
       c.s = s;
       c.v = c.vmax * 0.6;
       c.stuck = 0; c.bez = null; c.res = null; c.nextOf = -1;
-      c.lat = c.latT = c.sig = c.anger = c.wait = c.aSm = c.hazard = 0; c.pass = c.kick = null;
+      c.lat = c.latT = c.sig = c.anger = c.wait = c.aSm = c.hazard = 0; c.pass = c.kick = c.fare = null;
       c.yaw = Math.atan2(dx, dz);
       this._pose(c, px, pz, dx, dz, true);
       return;
@@ -1031,8 +1036,10 @@ export class StreetLife {
       // nobody starts in the same instant the light changes
       if (was === 'light' && c.why !== 'light' && c.v < 0.3) c.wait = Math.max(c.wait, c.react * (0.6 + 0.8 * this.rng.next()));
 
+      const fare = c.marsh ? this._fare(c, px, pz, fx, fz, dt) : null;
+      if (fare) v0 = Math.min(v0, fare.v);
       let a = this._idm(c, c.v, gap, c.v - lv, v0);
-      let side = 0;   // a pocket at the stop: the bus leaves its lane to the right
+      let side = fare ? fare.off : 0;   // a pocket at the stop: the bus leaves its lane to the right
       if (c.bus) {
         for (let bi = 0; bi < this.busStops.length; bi++) {
           const [bx, bz, yaw] = this.busStops[bi];
@@ -1073,7 +1080,7 @@ export class StreetLife {
       c.node.visible = cd2 < 210 * 210;
       c.beam.visible = nightOn && cd2 < 130 * 130;
       // cars beyond 85 m are a few pixels tall: one instanced silhouette for all instead of a 5-20k model each
-      const far = !c.bus && cd2 > (c.far ? 80 * 80 : 88 * 88);
+      const far = !c.bus && !c.marsh && cd2 > (c.far ? 80 * 80 : 88 * 88);
       if (far !== c.far) { c.far = far; c.vis.visible = !far; }
       const castC = cd2 < 44 * 44;
       if (c._cast !== castC) {
@@ -1084,7 +1091,7 @@ export class StreetLife {
       }
 
       c.lcCd -= dt;
-      if (c.lcCd <= 0 && !c.pass && !c.kick && !c.bez && !c.res && c.v > 2.0 && Math.abs(c.lat) < 0.1) {
+      if (c.lcCd <= 0 && !c.pass && !c.fare && !c.kick && !c.bez && !c.res && c.v > 2.0 && Math.abs(c.lat) < 0.1) {
         c.lcCd = 1.2;
         if (!c.bus) this._tryLaneChange(c, px, pz, fx, fz, a, c.v, v0);
       }

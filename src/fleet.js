@@ -71,8 +71,41 @@ function plateTexture() {
   return t;
 }
 
+// Route signs of the marshrutkas: number, street and the places on the way. One row per route: behind the windscreen, by the door
+export const ROUTES = [
+  { n: '164', by: 'по КИЕВСКОЙ', edge: '#f4c81c', at: ['УЛАН', 'КОК-ЖАР', 'ТАШРАБАТ', 'БИШКЕК ГАЗ', 'ТЕХНОПАРК', 'ГОР ГАИ', 'ЮГ-2', 'МОССОВ', 'BISHKEK PARK', 'ПЛОЩАДЬ', 'ОШ'] },
+  { n: '200', by: 'по АХУНБАЕВА', edge: '#f08a1c', at: ['БЕШ-КУНГОЙ', 'АК-ОРГО', 'ОНКОЛОГИЯ', 'УЛАН', 'БГУ', 'МЕД.АКАД', 'ПОЛИТЕХ', 'ASIA MALL', 'ГОСРЕГ', 'ШЛАГБ', 'ОШ'] },
+  { n: '138', by: 'по ЧУЙ', edge: '#2f9e44', at: ['АВТОРЫНОК', 'КОК-ЖАР', 'УЛАН', 'МАДИНА', 'ВОСТОК-5', 'ЦУМ', 'ПЛОЩАДЬ'] },
+  { n: '290', by: '', edge: '#f4c81c', at: ['КИРКОМСТРОМ', 'ЗАРЯ', 'Д-МОТОРС', 'ШЛАГБ', 'ОШ'] },
+];
+function signTexture() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 1024;
+  const g = cv.getContext('2d'), F = '"DejaVu Sans Condensed", "Arial Narrow", Arial', RED = '#c4161c', BLUE = '#17318f';
+  g.textBaseline = 'middle'; g.textAlign = 'center';
+  // text stretched to fill its box, as the sign makers do
+  const fit = (t, x, y, w, h, color) => {
+    g.save(); g.font = `bold 100px ${F}`; g.fillStyle = color; g.translate(x + w / 2, y + h / 2); g.scale(Math.min(w / g.measureText(t).width, (h / 74) * 1.15), h / 74); g.fillText(t, 0, 4); g.restore();
+  };
+  ROUTES.forEach((r, i) => {
+    const y = i * 256;
+    // the front one: a blue field with the number, the places in two columns
+    g.fillStyle = r.edge; g.fillRect(0, y, 640, 256); g.fillStyle = '#f7f7f2'; g.fillRect(9, y + 9, 622, 238);
+    g.fillStyle = BLUE; g.fillRect(9, y + 9, 250, 238); fit(r.n, 24, y + 34, 220, r.by ? 130 : 180, '#fff');
+    if (r.by) { g.fillStyle = '#ffe02e'; g.fillRect(9, y + 190, 250, 57); fit(r.by, 18, y + 203, 232, 32, RED); }
+    const two = r.at.length > 7, rows = two ? Math.ceil(r.at.length / 2) : r.at.length, h = 232 / rows, w = two ? 178 : 356;
+    r.at.forEach((t, k) => fit(t, 268 + (two && k >= rows ? w + 4 : 0), y + 13 + (k % rows) * h + h * 0.13, w - 4, h * 0.72, k % 2 ? BLUE : RED));
+    // the one by the door
+    g.fillStyle = r.edge; g.fillRect(660, y, 213, 256); g.fillStyle = '#f7f7f2'; g.fillRect(666, y + 6, 201, 244);
+    g.fillStyle = BLUE; g.fillRect(666, y + 6, 201, 104); fit(r.n, 690, y + 20, 153, 76, '#fff');
+    const few = r.at.slice(-6), s = 134 / few.length;
+    few.forEach((t, k) => fit(t, 676, y + 114 + k * s + s * 0.14, 181, s * 0.72, k % 2 ? BLUE : RED));
+  });
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
 const _mats = new Map();
-let _plateTex = null;
+let _plateTex = null, _signTex = null;
 function materials(shared, lit) {
   if (_mats.has(lit)) return _mats.get(lit);
   const snow = shared?.uSnow || { value: 0 };
@@ -86,6 +119,12 @@ function materials(shared, lit) {
   });
   const trim = patch(new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: 1.15 }), 'trim', lit, (sh) => {
     sh.uniforms.uSnow = snow;
+    // passengers carry the number of their seat in the alpha (0.05, 0.10 ...): every car leaves some seats empty
+    sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#ifdef USE_COLOR_ALPHA
+float _seat = floor(color.a * 20.0 + 0.5);
+if (_seat < 19.0 && flH(vec2(_seat * 3.7, vCar.z + 1.3)) > 0.35 + 0.6 * vCar.x) transformed = vec3(0.0, 1.0, 0.0);
+#endif
+#include <project_vertex>`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow;')
       .replace('#include <color_fragment>', `#include <color_fragment>
 float _mud = smoothstep(0.75, 0.05, vLc.y) * (0.12 + 0.6 * vCar.x * vCar.x);
@@ -128,7 +167,16 @@ float _pi = floor(flH(floor(instanceMatrix[3].xz * 4.0) + 41.0) * ${PLATES}.0);
 vMapUv = vec2((mod(_pi, 4.0) + uv.x) * 0.25, 1.0 - (floor(_pi * 0.25) + 1.0 - uv.y) / 16.0);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.17, 0.14), 0.45 * vCar.x * vCar.x);');
   });
-  const m = { paint, trim, glass, plate };
+  const sign = patch(new THREE.MeshStandardMaterial({ map: _signTex ||= signTexture(), roughness: 0.6 }), 'sign', lit, (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+#ifdef FLEET_LIT
+float _ri = mod(aCar.z, ${ROUTES.length}.0);
+#else
+float _ri = 0.0;
+#endif
+vMapUv = vec2(uv.x, 1.0 - (_ri + 1.0 - uv.y) / 4.0);`);
+  });
+  const m = { paint, trim, glass, plate, sign };
   _mats.set(lit, m);
   return m;
 }
@@ -162,17 +210,23 @@ function plates([fz, fy, rz, ry]) {
   return mergeGeometries([q(fz + 0.012, fy, false), q(rz - 0.012, ry, true)]);
 }
 
+// the route: low behind the windscreen on the passenger's side, and on the body by the sliding door
+function signs() {
+  const q = (w, h, u0, u1) => { const g = new THREE.PlaneGeometry(w, h), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setX(i, u0 + (u1 - u0) * u.getX(i)); return g; };
+  return mergeGeometries([q(0.62, 0.25, 0, 0.625).rotateX(-0.818).rotateY(-0.1).translate(-0.42, 1.53, 1.742), q(0.30, 0.36, 660 / 1024, 873 / 1024).rotateY(-Math.PI / 2).translate(-0.962, 1.17, 0.47)]);
+}
+
 export async function loadFleet(loader, shared) {
   const db = await (await fetch(`${URL}fleet.json`)).json();
   return new Map(await Promise.all(Object.entries(db).map(async ([name, info]) => {
     const g = await loader.loadAsync(`${URL}${name}.glb`), G = {};
     g.scene.traverse((o) => { if (o.isMesh) G[o.name] = floats(o.geometry); });
-    const plate = plates(info.plate), man = info.seat && driver(info.seat), lit = materials(shared, true), still = materials(shared, false);
+    const plate = plates(info.plate), sign = info.sign && signs(), man = info.seat && driver(info.seat), lit = materials(shared, true), still = materials(shared, false);
     const wheels = (L) => info.hubs.map(([x, y, z]) => { const w = G[`${L}_wheel`].clone(); if (x < 0) w.rotateY(Math.PI); return w.translate(x, y, z); });
     // moving: wheels apart. standing: wheels are part of the trim
     const move = ['L0', 'L1', 'L2'].map((L, i) => [
-      ['paint', G[`${L}_paint`]], ['trim', man && i < 2 ? mergeGeometries([G[`${L}_trim`], man]) : G[`${L}_trim`]], ['glass', G[`${L}_glass`]], ...(i < 2 ? [['plate', plate]] : []),
-    ].map(([k, geometry]) => ({ geometry, material: lit[k], paint: k === 'paint', cast: k !== 'glass' && k !== 'plate' })).concat({ geometry: G[`${L}_wheel`], material: lit.trim, wheel: true, cast: false }));
+      ['paint', G[`${L}_paint`]], ['trim', man && i < 2 ? mergeGeometries([G[`${L}_trim`], man]) : G[`${L}_trim`]], ['glass', G[`${L}_glass`]], ...(i < 2 ? [['plate', plate]] : []), ...(sign ? [['sign', sign]] : []),
+    ].map(([k, geometry]) => ({ geometry, material: lit[k], paint: k === 'paint', cast: k === 'paint' || k === 'trim' })).concat({ geometry: G[`${L}_wheel`], material: lit.trim, wheel: true, cast: false }));
     const park = ['L0', 'L1', 'L2'].map((L, i) => [
       { geometry: G[`${L}_paint`], material: still.paint }, { geometry: mergeGeometries([G[`${L}_trim`], ...wheels(L)]), material: still.trim }, { geometry: G[`${L}_glass`], material: still.glass }, ...(i < 2 ? [{ geometry: plate, material: still.plate }] : []),
     ]);
