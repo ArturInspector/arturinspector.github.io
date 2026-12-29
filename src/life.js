@@ -13,11 +13,11 @@ import { FleetDraw, PLATES } from './fleet.js';
 // Port of ChuyLife.gd (incl. commit 48678f8 ring recycler + 1fa1009 lamp inset):
 // - 60 AI cars (incl. green Zhongtong CNG buses) recycled into 80–260m ring around player
 // - 70 animated pedestrians recycled into 40–130m ring; far ones freeze mixers & shadows!
-const CAR_COUNT = 60;
+const CAR_COUNT = new URLSearchParams(globalThis.location?.search).get('lite') === '1' ? 60 : 84;
 const PED_COUNT = 70;
 const CAR_RECYCLE_FAR = 330.0;
-const CAR_SPAWN_MIN = 80.0;
-const CAR_SPAWN_MAX = 260.0;
+const CAR_SPAWN_MIN = 70.0;
+const CAR_SPAWN_MAX = 240.0;
 const PED_RECYCLE_FAR = 170.0;
 const PED_SPAWN_MIN = 40.0;
 const PED_SPAWN_MAX = 130.0;

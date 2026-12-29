@@ -11,6 +11,7 @@ import { SignalsSystem } from './signals.js';
 import { StreetLife } from './life.js';
 import { Chaos } from './chaos.js';
 import { WheelFx } from './wheelFx.js';
+import { FarTraffic } from './farTraffic.js';
 import { Dressing } from './dressing.js';
 import { StreetAir } from './streetAir.js';
 import { Ask } from './ask.js';
@@ -223,7 +224,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null;   // after the whole city stands, see below
+  let ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, farTraffic = null;   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -855,6 +856,8 @@ async function boot() {
     look.setWetness(0.4);
   }
   fx = new WheelFx(scene, physics, look, shared);
+  if (window.__CHUY__?.dbg) window.__CHUY__.dbg.fx = fx;
+  if (params.get('lite') !== '1' && params.get('far') !== '0') farTraffic = new FarTraffic(scene, shared, data.lanes);
   if (street && params.get('air') !== '0') air = new StreetAir({ scene, physics, shared, life, spots: street.spots });
   // a hard blow: sparks, splinters of the lamps, a cloud of dust
   car.onDent = (d, v) => {
@@ -991,6 +994,7 @@ async function boot() {
     crowd.update(dt);
     chaos.update(dt);
     fx.ride(dt, player, car, bike);
+    farTraffic?.update(life.closed);
     air?.update(dt, camera, player, car, bike);
     if (welcomeEl.classList.contains('hidden')) {
       dialogue.update(dt);

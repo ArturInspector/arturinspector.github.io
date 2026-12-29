@@ -11,6 +11,8 @@ const KIND = {
   dust: { c: [0.50, 0.41, 0.30], a: 0.30, b: 1.7, t: 1.15, o: 0.26, up: 0.25, k: 2.2 },
   water: { c: [0.74, 0.79, 0.84], a: 0.16, b: 0.95, t: 0.6, o: 0.34, up: -1.4, k: 1.4 },
   snow: { c: [0.92, 0.95, 1.0], a: 0.16, b: 1.2, t: 0.85, o: 0.36, up: -0.9, k: 1.5 },
+  engine: { c: [0.13, 0.13, 0.14], a: 0.24, b: 2.1, t: 2.3, o: 0.5, up: 1.4, k: 0.9 },
+  steam: { c: [0.92, 0.94, 0.97], a: 0.16, b: 1.5, t: 1.6, o: 0.42, up: 1.2, k: 1.1 },
   breath: { c: [0.86, 0.88, 0.92], a: 0.09, b: 0.75, t: 1.0, o: 0.15, up: 0.5, k: 1.6 },
 };
 
@@ -96,6 +98,19 @@ export class WheelFx {
     }
   }
 
+  // discs that glow behind the spokes after hard braking, and cool in the wind of the drive
+  _brakes(dt, c) {
+    const v = Math.hypot(c.vx, c.vz), was = this._bv ?? v, loss = dt > 0 ? Math.max(0, (was - v) / dt) : 0; this._bv = v;
+    this.heat = clamp((this.heat || 0) + (loss > 3.5 && loss < 30 ? loss * v * 0.0018 * dt : 0) - (this.heat || 0) * (0.10 + v * 0.008) * dt, 0, 1);
+    if (this.heat < 0.12) { if (this.discs) this.discs.visible = false; return; }
+    if (!this.discs) {
+      this.glow = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }); this.discs = new THREE.Group(); const g = new THREE.RingGeometry(0.07, 0.165, 24).rotateY(Math.PI / 2);
+      c.wheels.forEach((w, i) => { if (!w.basePos || Math.abs(w.basePos.z) < 0.1) return; for (const s of [1, -1]) { const m = new THREE.Mesh(s > 0 ? g : g.clone().rotateY(Math.PI), this.glow); m.position.set(w.basePos.x + Math.sign(w.basePos.x) * 0.045, w.basePos.y || 0.33, w.basePos.z); this.discs.add(m); } });
+      this.discs.name = 'HotDiscs'; c.root.add(this.discs);
+    }
+    const h = (this.heat - 0.12) / 0.88; this.discs.visible = true; this.glow.color.setRGB(1.15 * h, 0.2 * h * h, 0.02 * h * h * h);
+  }
+
   // once a frame: the vehicle the player rides
   ride(dt, player, car, bike) {
     if (player.biking && !player.fallen) {
@@ -114,6 +129,10 @@ export class WheelFx {
         const { x: a, z: b } = w.basePos, D = c.drive.w[i]; if (!D) return;
         this.wheel(`c${i}`, dt, P.x + fz * a + fx * (b - 0.2), w.gy || 0, P.z - fx * a + fz * (b - 0.2), c.vx, c.vz, D.slide * (i > 1 || D.slide > 3 ? 1 : 0.8), c.wet, c.snow, (w.gy || 0) > 0.05);
       });
+      this._brakes(dt, c);
+      // a beaten radiator steams, a wrecked engine smokes black
+      const hurt = c.dents?.sum || 0;
+      if (hurt > 5) for (let i = this._n('eng', Math.min(24, 6 + (hurt - 4) * 1.8), dt); i > 0; i--) this.puff(hurt > 11 ? 'engine' : 'steam', P.x + fx * 1.45 + rnd(0.3), P.y + 0.95, P.z + fz * 1.45 + rnd(0.3), c.vx * 0.55, 0.9, c.vz * 0.55, 1.1, clamp((hurt - 4) / 8, 0.35, 1));
       if (c.rub && c.rub.v > 2.5) for (let i = this._n('rub', 9 * c.rub.v, dt); i > 0; i--) this.sparks(c.rub.x, P.y + 0.35 + Math.random() * 0.35, c.rub.z, c.vx, c.vz, 1, 1.2);
       if ((c.snow > 0.1 || (this.shared.uSmog?.value || 0) > 0.25) && c.speed < 9) for (let i = this._n('ex', 11, dt); i > 0; i--) this.puff('breath', P.x - fz * 0.46 - fx * 2.38, P.y + 0.3, P.z + fx * 0.46 - fz * 2.38, -fx * 0.8 + c.vx * 0.5, 0.3, -fz * 0.8 + c.vz * 0.5);
     }

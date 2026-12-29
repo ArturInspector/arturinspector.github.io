@@ -297,7 +297,7 @@ export class LookSystem {
     // one NaN / Inf pixel in the HDR buffer would be blurred over most of the screen (black flashes): drop it before the bloom
     const hp = this.bloomPass.materialHighPassFilter;
     hp.fragmentShader = hp.fragmentShader.replace(/vec4 texel = texture2D\( tDiffuse, vUv \);/,
-      '$& if (!all(lessThan(abs(texel), vec4(65000.0)))) texel = vec4(0.0, 0.0, 0.0, 1.0);');
+      '$& if (!all(lessThan(abs(texel), vec4(65000.0)))) texel = vec4(0.0, 0.0, 0.0, 1.0); texel.rgb *= min(1.0, 7.0 / max(max(texel.r, texel.g), max(texel.b, 0.001)));   // a glint on wet paint glows, it does not blind');
     this.outputPass = new OutputPass();
     this.lutPass = new LUTPass({ lut: this.lutDay, intensity: 1.0 });
     this.casPass = new ShaderPass(CAS_SHADER);
