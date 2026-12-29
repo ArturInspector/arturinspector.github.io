@@ -8,7 +8,7 @@ export class RoadCars {
 
   // lv: 0 the finest, for cars seen from two metres
   model(names, hex, lv = 1) {
-    const e = names.map((n) => this.carLib.find((c) => c.name === n)).find((c) => c?.farParts?.length) || this.carLib.find((c) => !c.isBus && c.farParts?.length);
+    const e = names.map((n) => this.carLib.find((c) => c.name === n)).find((c) => c?.farParts?.length) || this.carLib.find((c) => !c.isBus && !c.sign && c.farParts?.length);
     const g = new THREE.Group(), parts = (e.fleet && e.levels?.[lv]?.parts) || e.heroParts || e.farParts, col = new THREE.Color(hex), id = new THREE.Matrix4();
     for (const p of parts) {
       const m = new THREE.InstancedMesh(p.geometry, p.material, 1); m.setMatrixAt(0, id); m.setColorAt(0, col);

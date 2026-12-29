@@ -105,6 +105,60 @@ export const Drivers = {
     }
   },
 
+  // The marshrutka: somebody waves by the kerb or wants out, so it pulls over wherever it happens to be, stands there with the
+  // hazards on and pushes back in. Returns { off, v }: how far aside and how fast at most, or null while it just drives.
+  _fare(c, px, pz, fx, fz, dt) {
+    const f = c.fare;
+    if (f) {
+      if (c.bez || c.pass || c.lane !== f.lane) { c.fare = null; c.fareT = 8; return null; }
+      const left = f.s - c.s;
+      f.t += dt;
+      if (!f.stand) {
+        if (left < 0.7 || (c.v < 0.3 && left < 3)) { f.stand = true; c.wait = f.wait; c.hazard = this._now + f.wait + 0.8; }
+        else if (f.t > 20) { c.fare = null; c.fareT = 6; return null; }
+      } else if (!(c.wait > 0)) {
+        // lets the nearest one from behind go by, but not for long
+        const [x, z] = this._lanePoint(c.lane, c.s), [g, o] = this._follower(c, x, z, fx, fz, 1.4);
+        if (o && g < 3 + o.v * 1.5 && o.v > 1 && f.t < 22) c.wait = 0.4;
+        else { c.fare = null; c.fareT = 15 + 30 * this.rng.next(); return null; }
+      }
+      return { off: left < 24 ? f.off : 0, v: Math.max(0.8, Math.sqrt(3 * Math.max(0, left))) };
+    }
+    c.fareT -= dt;
+    if (c.bez || c.res || c.pass || c.kick || c.v < 4 || (c.fareTry || 0) > this._now) return null;
+    c.fareTry = this._now + 0.6;
+    const brake = Math.max(12, (c.v * c.v) / 3 + 5);
+    let ahead = c.fareT <= 0 ? brake : 0;
+    if (!ahead && c.fareT < 25) for (const [bx, bz] of this.busStops) {      // a bus stop is worth a look earlier
+      const dx = bx - px, dz = bz - pz, ah = dx * fx + dz * fz, right = dz * fx - dx * fz;
+      if (ah > brake && ah < 38 && right > 1.5 && right < 9.5) { ahead = ah; break; }
+    }
+    const total = this.laneLen[c.lane].at(-1), s = c.s + ahead;
+    if (!ahead || s + 25 > total || this.signals?.stopDistance(px, pz, fx, fz) < 45) return null;
+    if (this.signals?.boxAhead(px, pz, fx, fz, ahead + 10) || this._boxAhead(px, pz, fx, fz, ahead + 10)) return null;
+    const near = (this.lanes[c.lane].nbr || []).map((n) => { const q = this._lanePoint(n, this._project(n, px, pz)), p = this._lanePoint(c.lane, c.s); return (q[0] - p[0]) * p[3] - (q[1] - p[1]) * p[2]; });
+    if (near.some((l) => l < -1.5)) return null;                              // not from the second row
+    const off = this._kerbRoom(c, s);
+    if (off > -0.9 && !near.some((l) => l > 1.5)) return null;               // nobody could get past
+    c.fare = { lane: c.lane, s, off, t: 0, stand: false, wait: 3 + 3.5 * this.rng.next() };
+    return null;
+  },
+
+  // how far to the right of its lane c can stand around s: up to the kerb, a parked car or a post (0 .. -3.4)
+  _kerbRoom(c, s) {
+    const h = c.width * 0.5;
+    let best = 0;
+    for (let off = -0.2; off >= -3.4; off -= 0.2) {
+      for (let k = -9; k <= c.len * 0.5 + 1; k += 1.5) {
+        const [x, z, dx, dz] = this._lanePoint(c.lane, s + k), o = off * Math.min(1, (k + 10) / 6), X = x + dz * o, Z = z - dx * o;   // coming in at a slant
+        const e = h + 0.2, up = this.physics ? this.physics.groundHeight(X - dz * e, Z + dx * e, c.y) - this.physics.groundHeight(x, z, c.y) : 0;
+        if (Math.abs(up) > 0.05 || this.physics?.resolveCircle(X, Z, h + 0.1, c.y).hit) return best;
+      }
+      best = off;
+    }
+    return best;
+  },
+
   // Nose to side, each waiting for the other: the one with less right to go reverses a couple of metres
   _backOff(c, fx, fz, dt) {
     if (!(c.back > 0)) {
@@ -248,7 +302,7 @@ export const Drivers = {
     for (const c of this.cars) {
       if (c.lane < 0 || c.far || !c.node.visible) continue;
       const hz = c.hazard > this._now, on = (this._now * 1.5 + c.vmax) % 1 < 0.5;
-      const side = c.side = c.pass ? Math.sign(c.latT) : Math.abs(c.lat) > 0.8 ? -Math.sign(c.lat) : (c.sig || 0);
+      const side = c.side = c.pass ? Math.sign(c.latT) : c.fare ? -1 : Math.abs(c.lat) > 0.8 ? -Math.sign(c.lat) : (c.sig || 0);
       const blink = on && (hz || (side && c.style > 0.12));
       if (!blink && !c.braking) continue;
       c.node.updateMatrix();

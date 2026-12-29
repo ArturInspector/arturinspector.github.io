@@ -1493,7 +1493,7 @@ if (uSnow > 0.01) {
     const parked = this.data.parked || [];
     if (!parked.length || !this.carLib.length) return;
 
-    const nonBus = this.carLib.filter((c) => !c.isBus && !c.isExotic && c.farParts?.length);
+    const nonBus = this.carLib.filter((c) => !c.isBus && !c.isExotic && !c.sign && c.farParts?.length);
     const pool = byShare(nonBus.length ? nonBus : this.carLib);
     // Spatial chunking (380m cells) cuts draw calls while culling distant parked cars cleanly
     const CELL = 380;
