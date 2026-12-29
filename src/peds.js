@@ -328,6 +328,7 @@ export class Crowd {
   _postsRound(cx, cz) {
     const out = this.nearPosts = [], r = Math.ceil(POST_R / 60), gx = Math.floor(cx / 60), gz = Math.floor(cz / 60);
     for (let i = gx - r; i <= gx + r; i++) for (let j = gz - r; j <= gz + r; j++) for (const q of this.posts.get(i * 10007 + j) || []) if (!(q.summer && this.season === 'winter') && Math.hypot(q.x - cx, q.z - cz) < POST_R) out.push(q);
+    this.nearSellers = out.filter((q) => q.seller);
   }
 
   _takePost(p, q) {
@@ -1131,7 +1132,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     };
     if (roll < 0.34 && this.nearPosts.length) {
       for (let k = 0; k < 10; k++) {
-        const q = this.nearPosts[this.rng.int(0, this.nearPosts.length - 1)];
+        const L = k < 5 && this.nearSellers.length ? this.nearSellers : this.nearPosts, q = L[this.rng.int(0, L.length - 1)];   // no stall without its seller
         if (q.used) continue;
         const d = Math.hypot(q.x - cx, q.z - cz);
         if (!initial && d < 120 && (d < 25 || this._inView(q.x, q.z, cam))) continue;

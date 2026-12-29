@@ -75,7 +75,7 @@ function melons() {
     const r = 0.155 + 0.035 * rnd(n, 3), x = -0.82 + l * 0.17 + i * 0.33, z = -0.40 + l * 0.17 + j * 0.35, y = 0.26 + l * 0.24, yellow = i >= 4 - (l > 0 ? 1 : 0); n++;
     out.push(yellow ? ball(r * 0.94, x, y, z, rnd(n, 1) < 0.5 ? 0xd9a93a : 0xc9b45a, 0.6, 1, 11) : stripes(ball(r, x, y, z, 0x4f8a3a, 0.35, 0.93, 16), x, y, z));
   }
-  out.push(paint(new THREE.SphereGeometry(0.17, 14, 8, 0, PI).rotateX(-0.5).translate(0.2, 1.0, 0.42), 0x3f7a30, 0.5), paint(new THREE.CircleGeometry(0.155, 16).rotateX(-0.5).translate(0.2, 1.003, 0.425), 0xd8303a, 0.5));
+  out.push(paint(new THREE.SphereGeometry(0.17, 14, 8, 0, PI).rotateX(-0.5).translate(0.2, 0.99, 0.16), 0x3f7a30, 0.5), paint(new THREE.CircleGeometry(0.155, 16).rotateX(-0.5).translate(0.2, 0.993, 0.165), 0xd8303a, 0.5));
   out.push(box(0.5, 0.72, 0.4, 1.38, 0.36, -0.3, 0x8c6a42, 0.9), box(0.34, 0.09, 0.28, 1.38, 0.77, -0.3, 0xdedede, 0.4), box(0.36, 0.02, 0.30, 1.38, 0.83, -0.3, 0xb8bcc0, 0.25, 0.8));
   return join(out);
 }
