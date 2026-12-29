@@ -1,3 +1,4 @@
+import { FARWALL_GLSL } from './farWall.js';
 import { ERK_GLSL, ERK_PAVE_GLSL, ERK_ON } from './erkindik.js';
 import { SQUARE_GLSL, PAVE_GLSL } from './square.js';
 import { LIFT_FN, lifted } from './terrain.js';
@@ -345,10 +346,11 @@ float _sq = 0.0;
 ${contextMode ? '' : `_sq = squareKind(_p);
 if (_sq < 0.5) _sq = erkKind(_p);
 if (_sq > 1.5 && _sq < 2.5 && _w_gran < 0.5) _sq = 0.0;
+if (squareLawn(_p)) { _sq = 0.0; _w_pave = 0.0; _w_asph = 0.0; _w_grass = 1.0; }
 if (_sq > 0.5) {
   vec2 _sqn;
   if (_sq > 3.5) { _pave = erkPave(_p); _sqn = vec2(0.0); _w_pave = 1.0; _w_gran = 1.0; }
-  else if (_sq > 1.5) { _pave = slabPave(_p, _sqn); if (_sq > 2.5) { _w_pave = 1.0; _w_gran = 1.0; _pave *= 0.9; } }
+  else if (_sq > 1.5) { _pave = slabPave(_p, _sqn); if (_sq > 2.5) { _w_pave = 1.0; _w_gran = 1.0; if (_sq < 3.1) _pave *= 0.9; } }
   else { _pave = cloverPave(_p, _sqn); _w_pave = 1.0; _w_gran = 1.0; }
   _parm = vec3(0.95, _sq > 1.5 && _sq < 3.5 ? 0.66 : 0.86, 0.0);
   _pnrm = vec3(0.5 + _sqn, 1.0);
@@ -539,6 +541,7 @@ vec2 _buv = (_p - block_rect.xy) / block_rect.zw;
 bool _inside = _buv.x > 0.0 && _buv.y > 0.0 && _buv.x < 1.0 && _buv.y < 1.0;
 float _d_in = _inside ? texture2D(aux_tex, _buv).a * 4.0 : 4.0;
 float _d_lane = _inside ? texture2D(lane_tex, _buv).r * 2.5 : 2.5;
+if (inApron(_p)) { _d_in = 4.0; _d_lane = 2.5; }
 vec2 _uv = vec2(_p.x, -_p.y) / 4.0;
 vec2 _uv_b = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * vec2(_p.x, -_p.y) / 5.3 + 0.37;
 float _mixb = smoothstep(0.35, 0.65, fbm3(_p * 0.04 + 2.0));
@@ -566,6 +569,7 @@ _nrm = mix(_nrm, _n3, 0.30 + 0.55 * _wz);
 _rgh = mix(_rgh, _r3, 0.45 * _wz);
 #endif
 _base = mix(_base, _base * vec3(0.80, 0.82, 0.88), smoothstep(0.4, 0.7, fbm3(_p * 0.11 + 4.0)));
+_base *= mix(vec3(1.0), vec3(1.06, 0.95, 0.86), smoothstep(190.0, 110.0, abs(_p.x)) * smoothstep(120.0, 70.0, abs(_p.y - 40.0)));
 
 float _tw = exp(-pow((_d_lane - 0.85) / 0.36, 2.0)) * smoothstep(2.4, 1.8, _d_lane);
 // noise is counted only where its mask lets it show (the same picture, a good part of the work gone); textures stay outside the branches
@@ -683,7 +687,7 @@ _yc = mix(_yc, vec3(0.045), smoothstep(0.75, 0.85, fbm3(_p * 1.4 + 31.0)) * 0.7 
 if (_dust > 0.0) { vec2 _lt = voronoiFast(_p * 9.0);
 _yc = mix(_yc, mix(vec3(0.20, 0.13, 0.05), vec3(0.24, 0.21, 0.08), fract(_lt.y * 9.1)), smoothstep(0.32, 0.2, _lt.x) * step(1.0 - _dust * 0.28, _lt.y)); } }
 _rough = max(_rough, 0.8 * _dust);` : 'vec3 _yc = _col * 0.34;'}
-${'if (inApron(vWPos.xz)) _col = mix(_col, vec3(dot(_col, vec3(0.333))) * vec3(1.62, 1.50, 1.36), 0.85);'}
+${'if (inApron(vWPos.xz)) _col = mix(_col, vec3(dot(_col, vec3(0.333))) * vec3(1.10, 1.02, 0.95), 0.6);'}
 diffuseColor.rgb = mix(_yc, _col, clamp(uSnow * 1.15, 0.0, 1.0));
 `,
       )
@@ -782,6 +786,7 @@ uniform vec3 fac_mean[4];
 uniform vec4 fac_size;
 #endif
 
+${FARWALL_GLSL}
 float bay_of(int t) {
   if (t == 0) return 3.0;
   if (t == 1) return 3.3;
@@ -1221,6 +1226,18 @@ if (_giant) {
 if (_l.in_win > 0.5 && _l.zone == 1.0) {
   _col *= mix(0.55, 1.0, smoothstep(0.0, 0.12, 1.0 - _l.wl.y));
 }
+vec2 _fpx = fwidth(vFuv);
+if (!_arcade && !_giant) {   // from afar the grid is averaged over the pixel instead of shimmering
+  float _ffw = smoothstep(0.16, 0.36, length(_fpx) / max(_l.bw, 1.5)), _flw = 0.0;
+  if (_ffw > 0.0) {
+    vec2 _ws = win_size(_t); float _x0 = 0.5 - _ws.x * 0.5, _y0 = (1.0 - _ws.y) * 0.55;
+    vec3 _fc = farWall(vec2(_u - MARGIN, _v - _plinth), _fpx, _l.bw, _fh, vec4(_x0 * _l.bw, _y0 * _fh, (1.0 - _x0) * _l.bw, (_y0 + _ws.y) * _fh), _l.levels * _fh + 1.0, _t == 3 ? vec3(0.50, 0.50, 0.48) : _t == 2 && _bh > 0.45 ? vec3(0.52, 0.50, 0.46) : _plaster, _seed - floor(_seed), _L < 2.5, _flw);
+    if (_l.zone == 0.0) _fc = _col;
+    _col = mix(_col, _fc, _ffw); _frough = mix(_frough, 0.8, _ffw);
+    _emit = mix(_emit, _flw * farLit(vec2(_l.bi, _l.fi), _seed, _fpx, _l.bw) * uNight * vec3(1.0, 0.7, 0.4) * 0.6, _ffw);
+  }
+}
+_emit += farFill(_col, length(vViewPosition), uNight);
 diffuseColor.rgb = _col;
 `,
       )

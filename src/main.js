@@ -35,6 +35,7 @@ import { EdgeDressing } from './edges.js';
 import { installWet } from './wet.js';
 import { Pause } from './pause.js';
 import { squareData } from './square.js';
+import { alaTooData } from './alatoo.js';
 import { installGrade, ResolutionGovernor } from './post.js';
 import { installTouch, MOBILE } from './touch.js';
 import { Settings } from './settings.js';
@@ -121,6 +122,7 @@ async function boot() {
   ]);
 
   squareData(data);
+  alaTooData(data);
   const streetPts = data.street_pts || [];
   const nearestStreet = (x, z) => {
     let best = '', bd = 2600;

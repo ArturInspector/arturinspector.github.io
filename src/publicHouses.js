@@ -3,6 +3,7 @@ import { NOISE_GLSL } from './shaders.js';
 import { MS, MS_PARS, MIRROR_PARS, mirrorGlass } from './weather.js';
 import { SIDEWALK_Y } from './config.js';
 import { footprintObb } from './typicalHouses.js';
+import { FARWALL_GLSL } from './farWall.js';
 
 // Schools, institutes, offices, shops, malls and glass towers of the upper city on arbitrary OSM footprints.
 //   record -> style (describe) -> edges of the footprint -> floors x cells -> modules
@@ -105,7 +106,7 @@ export function describe(b) {
     h.pitched = q3 < 0.5; h.blankEnds = true;
     if (/лицей|колледж|училищ/i.test(nm)) h.label = /лицей/i.test(nm) ? 19 : 13;
   } else if (kind === 'inst') {
-    const v = lv <= 4 && q < 0.42 ? 'grid' : q < 0.62 ? 'pil' : q < 0.84 ? 'strip' : 'sun';
+    const v = b.skin?.v || (lv <= 4 && q < 0.42 ? 'grid' : q < 0.62 ? 'pil' : q < 0.84 ? 'strip' : 'sun');
     Object.assign(h, { fh: 3.4, fh0: 3.5, P: 0.65 });
     wall = pick(q3, [[0.86, 0.80, 0.68], [0.84, 0.82, 0.78], [0.80, 0.74, 0.64], [0.88, 0.78, 0.62], [0.78, 0.80, 0.80]]);
     if (v === 'grid') { Object.assign(h, { win: [1.5, 1.9], tr: 0.7, surround: true, belts: true, pitched: true, blankEnds: q2 < 0.5 }); h.plinth = [0.42, 0.36, 0.32]; if (q2 < 0.35) { h.wk = 1; wall = pick(q3, [[0.66, 0.40, 0.29], [0.80, 0.74, 0.62]]); } }
@@ -951,6 +952,7 @@ const FAR_VP = `attribute vec4 aF0;\nattribute vec4 aF1;\nattribute vec4 aF2;\na
 const FAR_VB = `vec3 transformed = position;\nvF0 = aF0; vF1 = aF1; vF2 = aF2; vF3 = aF3; vF4 = aF4; vF5 = aF5;\nvLen = length(instanceMatrix[0].xyz);\nvQ = position.xy * vec2(vLen, length(instanceMatrix[1].xyz));\n`;
 const FAR_FP = /* glsl */ `
 ${NOISE_GLSL}
+${FARWALL_GLSL}
 uniform float uNight;
 ${FV}
 float rc(vec2 p, vec4 r) { return step(r.x, p.x) * step(p.x, r.z) * step(r.y, p.y) * step(p.y, r.w); }
@@ -994,9 +996,13 @@ void pubFar(out vec3 alb, out float rough, out vec3 em) {
   if (glz > 0.5) { alb = vec3(0.02, 0.055, 0.075) * (sp > 0.5 ? 1.7 : 1.0); rough = 0.06; em = sp > 0.5 ? vec3(0.0) : step(h1, 0.4) * uNight * vec3(0.75, 0.78, 0.7) * 0.5; }
   alb *= mix(0.8, 1.0, smoothstep(0.5, 1.8, q.y));
   // sub-pixel grid -> its average
-  float fw = smoothstep(0.22, 0.55, fwidth(q.x) / cw + fwidth(q.y) / fh);
-  vec3 avg = gl ? vec3(0.05, 0.075, 0.09) : mode == 1 || mode == 4 ? wall : mix(wall, vec3(0.05), 0.3);
-  alb = mix(alb, avg, fw); rough = mix(rough, 0.6, fw); em *= 1.0 - fw;
+  vec2 px = fwidth(q);
+  float fw = gl ? smoothstep(0.05, 0.14, length(px) / cw) : smoothstep(0.16, 0.36, length(px) / cw), lw = 0.0;
+  vec3 avg = farWall(vec2(q.x, yy - fh0), px, cw, fh, vF1, (lv - 1.0) * fh + 0.8, vF3.rgb, seed, mode == 1 || mode == 4, lw);
+  if (gl) { float m = ptrain(q.x, cw * 3.0, 0.0, 0.5, px.x), s = ptrain(yy - fh0, fh, 0.0, 0.95, px.y); avg = mix(mix(vec3(0.085, 0.12, 0.145), vec3(0.15, 0.185, 0.205), s), vec3(0.34, 0.36, 0.37), m); lw = 0.5 * (1.0 - s); }
+  if (pil > 0.0 && !gl) avg = mix(avg, vF4.rgb, 0.85 * ptrain(q.x + pil, cw, 0.0, 2.0 * pil, px.x));
+  if (yy < 0.0 || q.y > top) avg = alb;
+  alb = mix(alb, avg, fw); rough = mix(rough, gl ? 0.35 : 0.7, fw); em = mix(em, lw * farLit(vec2(ci, f), seed, px, cw) * uNight * vec3(0.85, 0.72, 0.5) * 0.55, fw) + farFill(alb, length(vViewPosition), uNight);
 }
 `;
 

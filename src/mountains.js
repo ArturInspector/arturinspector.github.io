@@ -42,6 +42,7 @@ vec3 hillLight(vec3 n, vec3 sun, float night) {
   return mix(vec3(0.46, 0.60, 0.84), vec3(0.17, 0.22, 0.36), night) * (0.40 + 0.22 * n.y) + mix(vec3(1.42, 1.28, 1.08), vec3(0.52, 0.42, 0.50), night) * lit;
 }
 `;
+const SKYLINE = new URLSearchParams(globalThis.location?.search || '').get('skyline') !== '0';   // the near hills give way to the foothills of skyline.js
 export const airUniforms = { uAir: { value: new THREE.Color(0.47, 0.60, 0.77) }, uAirK: { value: 1 }, uAirSun: { value: new THREE.Vector4(0, 1, 0, 0) } };
 
 function rangeMaterial(sat, relief, shared) {
@@ -59,6 +60,8 @@ function rangeMaterial(sat, relief, shared) {
         vUv = uv;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorld = wp.xyz;
+        // from the centre the crest stands about 6 degrees over the roofs (photos of the square); it rises on the way up to the gorge
+        wp.y = max(wp.y, 0.0) * mix(${SKYLINE ? 'mix(0.02, 0.50, smoothstep(9500.0, 14500.0, wp.z))' : '0.50'}, 1.0, smoothstep(1500.0, 7000.0, cameraPosition.z)) + min(wp.y, 0.0);
         wp.y -= terrainH(cameraPosition.xz);   // seen from higher up the range sinks
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
@@ -83,6 +86,8 @@ function rangeMaterial(sat, relief, shared) {
 
         // hills: grass, darker brush on the shaded sides of the gullies, straw in autumn
         vec3 col = hillCol(smoothstep(0.46, 0.66, r.b + (n2 - 0.5) * 0.25 + smoothstep(700.0, 1900.0, y) * 0.14), n1, 0.62 + 1.5 * sat, uAutumn);
+        float far = smoothstep(1800.0, 4500.0, length(vWorld - cameraPosition));
+        col = mix(col, vec3(0.255, 0.205, 0.120) * (0.55 + 1.3 * sat), 0.62 * far * (1.0 - smoothstep(0.1, 0.5, uSnow)));   // burnt grass, as seen from the city in September
         // alpine meadow gives way to rock
         vec3 rock = mix(vec3(0.070, 0.074, 0.084), vec3(0.150, 0.143, 0.136), n2) * (0.7 + 0.9 * sat);
         col = mix(col, rock, smoothstep(1500.0, 2700.0, y + (n1 - 0.5) * 700.0 + steep * 900.0));
@@ -131,8 +136,9 @@ export async function buildMountains(loadTex, shared, scene) {
   m.onBeforeRender = () => {
     if (!scene.fog) return;
     airUniforms.uAir.value.copy(scene.fog.color);
+    if (SKYLINE && shared.uNight.value < 0.1) { const c = airUniforms.uAir.value; c.r *= 0.96; c.g *= 1.03; c.b *= 0.985; }   // the far haze of the valley is a little greener than the air of the streets
     const sun = shared.uSunDir.value; airUniforms.uAirSun.value.set(sun.x, sun.y, sun.z, sun.y < 0.185 ? 1 : 0);
-    airUniforms.uAirK.value = Math.max(0.6, Math.sqrt(scene.fog.density / 0.00022));
+    airUniforms.uAirK.value = 2.5 * Math.max(0.6, Math.sqrt(scene.fog.density / 0.00022));   // the valley air is never clear
   };
   return m;
 }

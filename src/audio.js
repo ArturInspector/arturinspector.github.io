@@ -101,15 +101,15 @@ export class AudioSystem {
       this.beeper = this._startLoop3D('crosswalk', -18, 12, 42);
       this.flagLoop = this._startLoop3D('flag_flap', -18, 18, 85);
       if (this.flagLoop?.panner) {
-        this.flagLoop.panner.positionX.value = 12;
-        this.flagLoop.panner.positionY.value = 18;
+        this.flagLoop.panner.positionX.value = -26;
+        this.flagLoop.panner.positionY.value = 36;
         this.flagLoop.panner.positionZ.value = -28;
       }
       this.fountainLoop = this._startLoop3D('amb_fountain', -16, 16, 65);
       if (this.fountainLoop?.panner) {
-        this.fountainLoop.panner.positionX.value = 12;
+        this.fountainLoop.panner.positionX.value = 1;
         this.fountainLoop.panner.positionY.value = 1.5;
-        this.fountainLoop.panner.positionZ.value = 2;
+        this.fountainLoop.panner.positionZ.value = 94;
       }
       this._lastGear = 0;
       this.rain = 0;

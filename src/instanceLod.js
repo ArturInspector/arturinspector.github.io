@@ -216,6 +216,7 @@ vTreeId = 0.5;
       .replace('#include <map_fragment>', `#include <map_fragment>
 float _leaf = smoothstep(0.0, 0.006, diffuseColor.g - max(diffuseColor.r, diffuseColor.b));
 float _lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.00, 0.90, 0.58), _leaf * (1.0 - uSnow));   // far crowns are olive, not mint
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.62, 0.50, 0.14), vec3(0.56, 0.28, 0.07), step(0.7, vTreeId)) * (0.25 + _lum * 3.0), _leaf * clamp(uAutumn * 1.4 - 0.5 + (vTreeId - 0.5) * 0.5, 0.0, 1.0));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.46, 0.50, 0.55), _leaf * uSnow * 0.70);`);
   };

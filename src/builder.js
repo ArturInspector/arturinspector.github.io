@@ -2,6 +2,9 @@ import { lighter, shade } from './lod.js';
 import { buildArcade } from './arcade.js';
 import { AGROPROM_ID, buildAgroprom } from './agroprom.js';
 import { buildSquare, isSquareLamp, lanternLamp } from './square.js';
+import { ALATOO, buildAlaToo, worldMat } from './alatoo.js';
+import { SKYLINE, buildFoothills, buildSites } from './skyline.js';
+import { buildMuseum } from './museum.js';
 import { NightLamps } from './nightLamps.js';
 import * as THREE from 'three';
 import { buildMountains } from './mountains.js';
@@ -482,6 +485,7 @@ export class CityBuilder {
       [0.72, 0.64, 0.50], [0.70, 0.58, 0.44], [0.66, 0.60, 0.56],
       [0.58, 0.58, 0.56], [0.74, 0.68, 0.58], [0.68, 0.52, 0.46],
     ];
+    if (ALATOO) mixPalette.splice(0, 6, [0.86, 0.82, 0.74], [0.84, 0.77, 0.66], [0.80, 0.78, 0.74], [0.76, 0.76, 0.75], [0.90, 0.87, 0.81], [0.78, 0.68, 0.60]);   // as seen from above the square: a pale city
 
     for (const [key, blds] of cells.entries()) {
       const walls = new MeshBuf(true);
@@ -1700,7 +1704,7 @@ if (uSnow > 0.01) {
     const greyGranite = new THREE.MeshStandardMaterial({ color: 0x6b6663, roughness: 0.45 });
     this._buildDomes(holder);
     this._buildRoofExtras(holder);
-    this._buildSouthFountain(holder, greyGranite);
+    if (ALATOO) await buildAlaToo(this, holder); else this._buildSouthFountain(holder, greyGranite);
 
     // 1b. Point landmarks (OSM nodes with "pos": Manas, state flagpole) from web-three/assets/landmarks
     // Founder: the square keeps the old museum, flag and Manas; the S5 square heroes only with ?heroes=s5
@@ -1743,6 +1747,7 @@ if (uSnow > 0.01) {
     // 2. State History Museum + 45m Kyrgyz Flag + honour-guard booths
     for (const lb of this.data.buildings) {
       if (s5Museum || Number(lb.id) !== 36823758) continue;
+      if (ALATOO) { holder.add(buildMuseum(lb.outer, this.shared, this.physics)); this.stats.landmarks++; continue; }
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       for (const p of lb.outer) {
         minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]);
@@ -1793,7 +1798,7 @@ if (uSnow > 0.01) {
       }
     }
 
-    if (s5Manas) return;  // S5 Manas monument placed in 1b
+    if (s5Manas || ALATOO) return;  // S5 Manas monument placed in 1b
     // 3. Manas equestrian bronze on red-granite stepped stele
     const mbase = new THREE.Vector3(MANAS_POS[0], SIDEWALK_Y, MANAS_POS[2]);
     const steleMat = granite.clone();
@@ -2246,6 +2251,7 @@ if (uSnow > 0.01) {
     } catch (err) {
       console.warn('Ala-Too range missing', err);
     }
+    if (ALATOO && SKYLINE) { this.root.add(buildFoothills(this.shared)); buildSites(this, worldMat(this.shared, 'site', { vertexColors: true, roughness: 0.8 }, 'diffuseColor.rgb *= 0.88 + 0.2 * vnoise(vW.xz * 0.7 + vW.y * 0.9);')); }
   }
 
   // --------------------------------------------------------- dynamic updates

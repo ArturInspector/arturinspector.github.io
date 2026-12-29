@@ -1,3 +1,4 @@
+import { FARWALL_GLSL } from './farWall.js';
 import { eliteLook, genLook, mansard, FAR_LOOK } from './eliteLooks.js';
 import * as THREE from 'three';
 import { NOISE_GLSL } from './shaders.js';
@@ -857,10 +858,10 @@ function styleUp(h, q) {
   h.slate = series === 'brick' && k === 0 && !h.mates.length && h.o.D <= 16;
   h.top = h.wallTop + (h.slate ? 2.6 : S.parapet);
   h.seed = H(1);
-  const base = series === 'brick' ? BRICKS[Math.floor(H(2) * 4)] : q.walls[Math.floor(H(2) * q.walls.length)];
+  const base = rec.tints ? rec.tints[0] : series === 'brick' ? BRICKS[Math.floor(H(2) * 4)] : q.walls[Math.floor(H(2) * q.walls.length)];
   const j = 0.96 + H(3) * 0.08;
   h.tint = lin(base.map((v) => Math.min(1, v * j)));
-  h.accent = lin(q.accent[Math.floor(H(4) ** 1.3 * q.accent.length)]);
+  h.accent = lin(rec.tints ? rec.tints[1] : q.accent[Math.floor(H(4) ** 1.3 * q.accent.length)]);
   h.soft = h.tint.map((v, i) => v * 0.5 + h.accent[i] * 0.5);
   h.scheme = series === 'brick' ? 0 : q.scheme[Math.floor(H(5) * 4)];
   h.mask0 = series === 's104' || series === 's105' || series === 's106' ? 8 : H(6) < 0.35 ? 8 : 0;
@@ -2243,6 +2244,7 @@ varying vec2 vQm;
 varying vec3 vWPos;
 uniform float uSnow;
 float inRect(vec2 p, vec4 r) { return step(r.x, p.x) * step(p.x, r.z) * step(r.y, p.y) * step(p.y, r.w); }
+${FARWALL_GLSL}
 // upper city: types 4 .. 8 (1-464, brick, 104, 105, 106)
 void sovFarUp(int type, int flags, out vec3 alb, out float rough, out vec3 emis) {
   float seed = vF2.y, cw = vF0.x, fh = vF0.y, P = vF0.z, n = floor(vF0.w / 32.0 + 0.001), lv = vF0.w - n * 32.0;
@@ -2284,11 +2286,14 @@ void sovFarUp(int type, int flags, out vec3 alb, out float rough, out vec3 emis)
     rough = 0.1;
     emis = step(h1, 0.3) * uNight * vec3(1.0, 0.7, 0.4) * 0.6;
   }
-  float fw = smoothstep(0.25, 0.6, length(fwidth(vQm)) / cw);
+  vec2 px = fwidth(vQm);
+  float fw = smoothstep(0.16, 0.36, length(px) / cw), lw;
   if (win > 0.5 && fw < 0.5) gMir = 1.0;
-  alb = mix(col, mix(tint * 0.9, vec3(0.06), blank ? 0.0 : endw ? 0.08 : 0.3), fw);
+  vec3 fcol = farWall(vec2(vQm.x, yy), px, cw, fh, vF1, lv * fh + 1.0, scheme == 3 && fl > lv - 1.5 ? soft : tint, seed, blank || endw, lw);
+  if (yy < 0.0) fcol = col;
+  alb = mix(col, fcol, fw);
   rough = mix(rough, 0.8, fw);
-  emis *= 1.0 - fw;
+  emis = mix(emis, lw * farLit(vec2(ci, fl), seed, px, cw) * uNight * vec3(1.0, 0.7, 0.4) * 0.6, fw) + farFill(alb, length(vViewPosition), uNight);
 }
 ${FAR_LOOK}
 void sovFar(out vec3 alb, out float rough, out vec3 emis) {
@@ -2360,12 +2365,14 @@ void sovFar(out vec3 alb, out float rough, out vec3 emis) {
     }
   }
   // past ~400 m the grid is under a few pixels a cell: fade it into its average (a tinted box) instead of shimmering
-  float fw = smoothstep(0.25, 0.6, length(fwidth(q)) / cw);
-  float wf = blank ? 0.0 : 0.3;
+  vec2 px = fwidth(q);
+  float fw = smoothstep(0.16, 0.36, length(px) / cw), lw;
   if (fw > 0.5) gMir = 0.0;
-  alb = mix(c, mix(tint * 0.9, vec3(0.06), wf), fw);
+  vec3 fcol = farWall(vec2(q.x, yy - fh0), px, cw, fh, vF1, (lv - 1.0) * fh + 1.0, tint, seed, blank, lw);
+  if (yy < 0.0) fcol = c;
+  alb = mix(c, fcol, fw);
   rough = mix(r, 0.75, fw);
-  emis = e * (1.0 - fw);
+  emis = mix(e, lw * farLit(vec2(ci, fl), seed, px, cw) * uNight * vec3(1.0, 0.7, 0.4) * 0.6, fw) + farFill(alb, length(vViewPosition), uNight);
 }
 `;
 

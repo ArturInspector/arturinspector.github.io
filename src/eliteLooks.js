@@ -17,6 +17,7 @@ const LOOKS = {
 // after describe() / linkUp(): only free-standing rectangular houses
 export function eliteLook(h, hashN) {
   h.look = 0;
+  if (h.kind === 'elit' && h.rec?.tints) { h.tint = lin(h.rec.tints[0]); h.tint2 = lin(h.rec.tints[1]); h.cass = null; }
   if (h.kind !== 'elit' || h.mates?.length || h.L < 13 || h.D > 30) return;
   const q = hashN(h.id, 301), H = (n) => hashN(h.id, n);
   h.look = h.rec?.look ? h.rec.look : h.levels <= 10 && h.levels >= 5 && h.D <= 24 && q < 0.55 ? 1 : h.levels >= 9 && h.levels <= 18 && q > 0.45 ? 2 : 0;
@@ -32,7 +33,7 @@ export function eliteLook(h, hashN) {
     h.tint2 = C.white;
     h.roofTint = lin(at([[0.25, 0.15, 0.12], [0.25, 0.15, 0.12], [0.42, 0.20, 0.14], [0.17, 0.27, 0.22]], H(303)));
   } else [h.tint, h.tint2] = at([[[0.78, 0.67, 0.49], [0.58, 0.26, 0.17]], [[0.78, 0.67, 0.49], [0.58, 0.26, 0.17]], [[0.86, 0.80, 0.68], [0.40, 0.25, 0.18]], [[0.60, 0.29, 0.20], [0.85, 0.78, 0.63]]], H(302)).map(lin);
-  if (h.rec?.tints) [h.tint, h.tint2] = h.rec.tints.map(lin);
+  if (h.rec?.tints) { [h.tint, h.tint2] = h.rec.tints.map(lin); if (h.look === 1) h.roofTint = lin([0.24, 0.17, 0.14]); }
 }
 
 const columnOf = (h, side, i, n) => {
@@ -206,9 +207,12 @@ void sovFarLook(int type, int flags, out vec3 alb, out float rough, out vec3 emi
     rough = 0.1;
     emis = step(h1, 0.3) * uNight * vec3(1.0, 0.7, 0.4) * 0.6;
   }
-  float fw = smoothstep(0.25, 0.6, length(fwidth(vQm)) / cw);
-  alb = mix(col, mix(avg, vec3(0.08), 0.28), fw);
+  vec2 px = fwidth(vQm);
+  float fw = smoothstep(0.16, 0.36, length(px) / cw), lw;
+  vec3 fcol = farWall(vec2(vQm.x, yy - fh0), px, cw, fh, wr, (lv - 1.0) * fh + (type == 9 ? 0.6 : 1.4), avg, seed, false, lw);
+  if (yy < 0.0) fcol = col;
+  alb = mix(col, fcol, fw);
   rough = mix(rough, 0.8, fw);
-  emis *= 1.0 - fw;
+  emis = mix(emis, lw * farLit(vec2(ci, fl), seed, px, cw) * uNight * vec3(1.0, 0.7, 0.4) * 0.6, fw) + farFill(alb, length(vViewPosition), uNight);
 }
 `;

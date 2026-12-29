@@ -8,17 +8,22 @@ import { box, cyl, tint, merge } from './shapes.js';
 
 const ON = new URLSearchParams(globalThis.location?.search || '').get('square') !== '0';
 const Z0 = 58.416, K = 0.02674;                       // the south kerb of Chuy: z = Z0 + K x
-const X0 = -48.4, X1 = 57.2, DEPTH = 9.8;             // the pocket
-const ROW = 1.55;                                     // between the rows of granite
+const X0 = -48.4, X1 = 57.2, DEPTH = 5.0;             // the pocket
+const ROW = 1.0;                                     // between the rows of granite
 const zAt = (x, d) => Z0 + K * x + d;
 
-export const inApron = (x, z) => { const d = z - Z0 - K * x; return ON && x > X0 && x < X1 && d > -0.4 && d < DEPTH; };
+// the parade ground (alatoo.js): asphalt from Chuy north to the monument, no kerb in between
+const PARADE = ON && new URLSearchParams(globalThis.location?.search || '').get('alatoo') !== '0';
+export const PARADE_Z = 9.3, PARADE_K = 0.047;
+const inParade = (x, z) => PARADE && x > -59 && x < 76.5 && z < 39.6 && z > PARADE_Z + PARADE_K * x;
+export const paradeRing = () => [[-56.2, 6.66], [-56.9, 11.1], [-57.55, 27.8], [-57.4, 29.3], [-56.8, 31.4], [-55.5, 33.2], [-53.7, 34.5], [-51.7, 35.3], [-50.3, 35.4], [65.5, 38.6], [67.7, 38.3], [69.1, 37.8], [70.8, 36.7], [71.7, 35.6], [72.9, 33.1], [74.5, 13.6], [74.55, 12.8]];
+export const inApron = (x, z) => { const d = z - Z0 - K * x; return ON && ((x > X0 && x < X1 && d > -0.4 && d < DEPTH) || inParade(x, z)); };
 const inSquare = (x, z) => x > -116 && x < 116 && z > -185 && z < 200;
 
 const f = (v) => v.toFixed(4);
 export const SQUARE_GLSL = `
 float sqD(vec2 p) { return p.y - ${f(Z0)} - ${f(K)} * p.x; }
-bool inApron(vec2 p) { float d = sqD(p); return ${ON} && p.x > ${f(X0)} && p.x < ${f(X1)} && d > -0.4 && d < ${f(DEPTH)}; }
+bool inApron(vec2 p) { float d = sqD(p); return ${ON} && ((p.x > ${f(X0)} && p.x < ${f(X1)} && d > -0.4 && d < ${f(DEPTH)}) || (${PARADE} && p.x > -59.0 && p.x < 76.5 && p.y < 39.6 && p.y > ${f(PARADE_Z)} + ${f(PARADE_K)} * p.x)); }
 bool pinkKerb(vec2 p) { return ${ON} && p.x > -76.0 && p.x < 77.0 && p.y > 20.0 && p.y < 72.0; }
 `;
 // needs h21, vnoise, fbm3
@@ -46,6 +51,7 @@ vec3 cloverPave(vec2 p, out vec2 nrm) {
   c = mix(c, vec3(0.10, 0.085, 0.07), joint * 0.75);
   c = mix(c, vec3(0.285, 0.255, 0.23), smoothstep(0.35, 1.0, aa));
   nrm = vec2(0.0);
+  if (p.y > 60.0 && p.y < 175.0 && abs(p.x) < 80.0) c = c * vec3(1.62, 1.30, 1.12) + vec3(0.02, 0.006, 0.0);   // the salmon strip along the arcades
   return c * (0.86 + 0.2 * vnoise(p * 7.0)) * (0.92 + 0.14 * vnoise(p * 90.0) * near) * (0.88 + 0.2 * fbm3(p * 0.3));
 }
 // long sawn slabs laid with a shift; a dark band every few metres
@@ -54,25 +60,33 @@ vec3 slabPave(vec2 p, out vec2 nrm) {
   float row = floor(q.y); q.x += 0.5 * mod(row, 2.0);
   vec2 id = vec2(floor(q.x), row), e = min(fract(q), 1.0 - fract(q)) * vec2(1.2, 0.6);
   float aa = clamp(fwidth(p.x) + fwidth(p.y), 0.001, 1.0), r = h21(id + 5.0);
-  vec3 c = mix(vec3(0.315, 0.30, 0.275), vec3(0.315, 0.255, 0.225), step(0.80, h21(id + 31.0))) * (0.86 + 0.22 * r);
-  c = mix(c, vec3(0.19, 0.18, 0.175) * (0.9 + 0.2 * r), step(mod(row, 16.0), 0.5));
+  vec3 c = mix(vec3(0.475, 0.455, 0.415), vec3(0.455, 0.405, 0.36), step(0.93, h21(id + 31.0))) * (0.90 + 0.13 * r);
   c *= 0.93 + 0.14 * vnoise(p * 55.0) * (1.0 - smoothstep(0.02, 0.1, aa));
   float joint = (1.0 - smoothstep(0.004, 0.012 + aa, min(e.x, e.y))) * (1.0 - smoothstep(0.05, 0.4, aa));
   nrm = vec2(0.0);
-  return mix(c, vec3(0.12, 0.11, 0.10), joint * 0.75) * (0.9 + 0.16 * fbm3(p * 0.14));
+  return mix(c, vec3(0.20, 0.19, 0.175), joint * 0.6) * (0.86 + 0.24 * fbm3(p * 0.14)) * (1.0 - 0.10 * smoothstep(0.55, 0.75, fbm3(p * 0.6 + 9.0)));
 }
-// 0 nothing, 1 clover, 2 slabs
+// lawns round the museum, a walk of slabs left along its podium; two more in the court of «Агропром»
+bool squareLawn(vec2 p) {
+  if (!${PARADE}) return false;
+  if (p.x > -60.0 && p.x < 49.0 && p.y > 204.0 && p.y < 214.0) { float cx = abs(p.x + 6.0); return cx > 22.0 && cx < 22.0 + (p.y - 204.0) * 1.6; }
+  if (p.x < -43.0 || p.x > 71.0 || p.y < -181.0 || p.y > -112.0) return false;
+  vec2 q = p - vec2(18.7, -147.0); q = vec2(q.x * 0.9976 + q.y * 0.0694, q.y * 0.9976 - q.x * 0.0694);
+  float d = max(abs(q.x) - 26.8, abs(q.y) - 27.3);
+  return d > 11.0 && abs(p.x - 14.0) > 40.0;
+}
+// 0 nothing, 1 clover, 2 slabs, 3 and 3.2 slabs whatever the map says
 float squareKind(vec2 p) {
   // the court of «Агропром» across the street: slabs, a pink terrace at the arches, two lawns in front of the slabs
   if (${ON} && p.x > -60.0 && p.x < 49.0 && p.y > 198.5 && p.y < 268.0) {
     float cx = p.x + 6.0;
-    if (p.y < 214.0 && p.y > 204.0 && abs(cx) > 22.0 && abs(cx) < 22.0 + (p.y - 204.0) * 1.6) return 0.0;
     return abs(cx) < 30.0 && p.y > 236.0 + 3.4 * (1.0 - cx * cx / 520.0) ? 1.0 : p.y > 203.5 ? 3.0 : 0.0;
   }
   if (!${ON} || p.x < -78.0 || p.x > 79.0 || p.y < -185.0 || p.y > 190.0) return 0.0;
+  if (squareLawn(p)) return 0.0;
+  if (p.x > -48.0 && p.x < 75.0 && p.y > -183.0 && p.y < 9.0) return 3.2;   // no old brick or bare soil between the monument and the museum
   float d = sqD(p);
-  if (d > -1.5 && d < ${f(DEPTH + ROW * 2 + 0.2)}) return 1.0;
-  if (d >= 0.0 && d < 113.0 && (p.x > ${f(X1)} || p.x < ${f(X0)})) return 1.0;
+  if (d > 12.0 && d < 113.0 && (p.x > 58.0 || p.x < -58.0)) return 1.0;
   return 2.0;
 }
 `;
@@ -85,7 +99,6 @@ export function squareData(data) {
   data.crossings = data.crossings.filter((c) => !(c[3] > 15 && c[1] > 40 && c[1] < 56 && inner(c[0])));
   data.signs = data.signs.filter((s) => !(s[3] === 'crossing' && s[1] > 55 && s[1] < 62 && inner(s[0])));
   data.lamps = data.lamps.filter(([x, z, , k]) => !(k !== 2 && x > X0 && x < X1 && z > 56 && z < 62) && !(k === 2 && z > 60 && z < 90 && x > -65 && x < 72));
-  data.lamps.push([38, 82.3, 0, 2], [61.8, 83.7, 0, 2], [-44.3, 77.7, 0, 2], [-20.9, 79, 0, 2]);
   // paved over: the grass ditches along both kerbs and four dry little basins under the arcades
   const ditch = (o) => o.every(([x, z]) => x > -80 && x < 80 && z > 32.5 && z < 64);
   const basin = (o) => o.every(([x, z]) => Math.abs(x) > 62 && x > -72 && x < 76 && z > 86 && z < 124);
@@ -155,21 +168,6 @@ export function buildSquare(builder) {
   });
   im.receiveShadow = true; im.name = 'SquareGranite'; im.computeBoundingSphere();
   g.add(im);
-
-  // cracks filled with tar wander over the old asphalt
-  const tar = [];
-  for (const [x, d, a, len] of [[-40, 1.5, 0.35, 26], [-16, 8.2, -0.25, 30], [8, 0.8, 0.45, 18], [22, 8.6, -0.3, 27], [47, 1.2, 1.2, 8], [-28, 4, 1.35, 5]]) {
-    let px = x, pz = zAt(x, d), dir = a;
-    for (let s = 0; s < len; s += 0.55) {
-      dir += rng.range(-0.5, 0.5); dir += (a - dir) * 0.35;
-      const nx = px + Math.cos(dir) * 0.55, nz = pz + Math.sin(dir) * 0.55;
-      if (!inApron(nx, nz)) break;
-      tar.push([new THREE.PlaneGeometry(0.62, rng.range(0.035, 0.085)).rotateX(-Math.PI / 2).rotateY(-dir).translate((px + nx) / 2, 0.012, (pz + nz) / 2), 0x17181a]);
-      px = nx; pz = nz;
-    }
-  }
-  const tarMesh = new THREE.Mesh(merge(tar), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-  tarMesh.receiveShadow = true; g.add(tarMesh);
 
   // flower drums on the corners: red salvia, floss flowers, yellow marigold round a shrub
   const drums = [], plants = [];

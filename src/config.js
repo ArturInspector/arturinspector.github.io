@@ -107,7 +107,7 @@ export const LOOK_CFG = {
     sunColor: [1.0, 0.89, 0.74],
     sunEnergy: 3.10,
     envIntensity: 0.78,
-    fogColor: [0.47, 0.60, 0.77],
+    fogColor: [0.55, 0.655, 0.765],   // milky valley air (drone photo of the square, September)
     fogDensity: 0.00022,
     bloomStrength: 0.04,
     bloomThreshold: 2.2,

@@ -3,6 +3,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SIDEWALK_Y, makeRng } from './config.js';
 import { box, cyl, tint } from './shapes.js';
 import { materials, archPanel, slabUv, flatShape } from './arcade.js';
+import { ALATOO } from './alatoo.js';
+import { marble } from './marble.js';
+import { bannerGeometry } from './banners.js';
 
 // «Агропром», the grey marble building that closes Ala-Too square from the south (OSM 36823762), after photos of 2012-2021:
 // two long office slabs with taller heads towards the square, and between them a concave portal of five arches one can ride
@@ -42,8 +45,8 @@ function shrub(rng, s) {
 }
 
 export function buildAgroprom(shared, physics) {
-  const base = materials(shared), B = { marble: [], painted: [], glass: [], gold: [], lamp: [], screen: [] };
-  const mats = { ...base, marble: Object.assign(base.marble.clone(), { color: new THREE.Color(0xe4e2dc) }), screen: screenMaterial() };
+  const base = materials(shared), B = { marble: [], painted: [], glass: [], gold: [], lamp: [], screen: [], banner: [] };
+  const mats = { ...base, marble: ALATOO ? marble(shared, { seam: 1.86, tone: 1.10, key: 'agro', slab: ['0.93', '0.62'], bounce: 1.7 }) : Object.assign(base.marble.clone(), { color: new THREE.Color(0xe4e2dc) }), screen: screenMaterial() };
   // a wall frame: x along the wall, z out of the building (away from `inside`)
   const face = (a, b, inside) => {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]); let u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], o = a;
@@ -77,6 +80,16 @@ export function buildAgroprom(shared, physics) {
   // sun ledges over the ribbon windows of the inner sides
   const ledges = (f, s0, s1, rows, d) => { for (const y of rows) for (const e of [-0.32, 1.98]) push('marble', box(s1 - s0, 0.34, d, (s0 + s1) / 2, y + e, d / 2), f); };
 
+  // what the years hung on the walls: split air conditioners with a pipe, drainpipes, a dark coping along the top
+  const wear = makeRng(4402), dress = (f, s0, s1, top, rows, share) => {
+    if (!ALATOO) return;
+    push('painted', box(s1 - s0 + 0.1, 0.1, 0.75, (s0 + s1) / 2, top + 0.04, -0.2), f, 0x6b6a66);
+    for (const y of rows) for (let s = s0 + 1.6; s < s1 - 1.2; s += 3.2) if (wear.next() < share) {
+      const x = s + wear.range(-0.5, 0.5), Y = y - 0.62; push('painted', box(0.86, 0.6, 0.34, x, Y, 0.32), f, [0xe6e5df, 0xd6d4cb, 0xc9c8c4][Math.floor(wear.next() * 3)]);
+      push('painted', new THREE.CylinderGeometry(0.22, 0.22, 0.03, 16).rotateX(Math.PI / 2).translate(x - 0.12, Y, 0.5), f, 0x3b3f41); push('painted', box(0.05, wear.range(0.8, 2.4), 0.05, x + 0.48, Y - 0.6, 0.06), f, 0xb9b8b2);
+    }
+    for (let s = s0 + 7; s < s1 - 3; s += 14) push('painted', cyl(0.07, 0.07, top - 0.4, s, 0.2, 0.12, 8), f, 0x9da09f);
+  };
   const centre = (r) => [r.reduce((a, p) => a + p[0], 0) / r.length, r.reduce((a, p) => a + p[1], 0) / r.length];
   const slab = (r, front, corner, inner) => {
     const c = centre(r), top = H + 0.9;
@@ -98,11 +111,23 @@ export function buildAgroprom(shared, physics) {
         push('marble', box(hs[1] - hs[0], HEAD - H + 1.5, T, (hs[0] + hs[1]) / 2, HEAD - (HEAD - H) / 2 - 0.15, -11), f);
         push('painted', box(hs[1] - hs[0] - 0.4, 0.3, 12, (hs[0] + hs[1]) / 2, HEAD - 0.1, -5), f, ROOF);
         solid(f, ...hs, -1, 1.1, HEAD);
+        if (ALATOO) {
+          // plates of the head stand a hand apart; a tall frame round the glass; the big cloth on the blind wall
+          const hw = hs[1] - hs[0], X = (t) => S(t), plate = (t0, t1, y0, y1, d) => push('marble', box(t1 - t0, y1 - y0, d, X((t0 + t1) / 2), (y0 + y1) / 2, 1.1 + d / 2), f);
+          plate(14.9, 7.9 + hw - 0.2, 5.0, 12.6, 0.16); plate(14.9, 7.9 + hw - 0.2, 12.9, 19.7, 0.16); plate(8.1, 7.9 + hw - 0.2, 20.0, HEAD + 0.3, 0.16); plate(8.1, 14.6, 13.4, 17.8, 0.16);
+          push('painted', box(hw + 0.2, 0.12, 0.9, (hs[0] + hs[1]) / 2, HEAD + 0.66, 0.8), f, 0x6b6a66);
+          for (const y of [8.6, 13.0]) push('marble', box(6.3, 0.18, 0.34, X(11.25), y, 1.25), f);
+          for (const t of [8.2, 14.3]) push('marble', box(0.18, 4.4, 0.34, X(t), 10.8, 1.25), f);
+          const bx = X(17.6), bw = 3.9, bh = 9.2; push('banner', bannerGeometry(bx - bw / 2, 18.4, bw, bh, 1.42, 6, front), f);
+          for (const y of [18.4, 18.4 - bh]) push('painted', box(bw + 0.2, 0.08, 0.08, bx, y, 1.4), f, 0x777a7c);
+          for (let y = 0.8; y < 3.4; y += 0.85) push('painted', box(f.L - 14.6, 0.05, 0.1, X((8.5 + f.L - 6) / 2), y, 0.62), f, FRAME);
+        }
         return;
       }
-      if (i === inner) { wall(f, 0, f.L, 0, top, 0, ribbons(0.6, f.L - 0.6, RIBS, 1.75, 7)); ledges(f, 0.3, f.L - 0.3, RIBS, 0.95); return; }
+      if (i === inner) { wall(f, 0, f.L, 0, top, 0, ribbons(0.6, f.L - 0.6, RIBS, 1.75, 7)); ledges(f, 0.3, f.L - 0.3, RIBS, 0.95); dress(f, 0, f.L, top, [], 0); return; }
       const rows = f.L > 60 ? [1.0, ...RIBS] : RIBS;
       wall(f, 0, f.L, 0, top, 0, ribbons(0.6, f.L - 0.6, rows));
+      dress(f, 0, f.L, top, RIBS, 0.42);
       if (f.L > 60) for (let k = 0, n = Math.round((f.L - 1.2) / 6.4); k <= n; k++) push('marble', box(0.5, H - 1, 0.8, 0.6 + (f.L - 1.2) * k / n, (H - 1) / 2, 0.4), f);
     });
   };
@@ -175,6 +200,7 @@ export function buildAgroprom(shared, physics) {
   const node = new THREE.Group(); node.name = 'Agroprom';
   for (const [k, list] of Object.entries(B)) {
     for (const g of list) for (const a of Object.keys(g.attributes)) if (!['position', 'normal', k === 'painted' ? 'color' : 'uv'].includes(a)) g.deleteAttribute(a);
+    if (!list.length) continue;
     const m = new THREE.Mesh(mergeGeometries(list), mats[k]);
     m.castShadow = k === 'marble' || k === 'painted' || k === 'gold'; m.receiveShadow = true; m.name = `Agroprom_${k}`;
     if (mats[k].onBeforeRender) m.onBeforeRender = mats[k].onBeforeRender;

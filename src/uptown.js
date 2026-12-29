@@ -1,3 +1,5 @@
+import { ALATOO } from './alatoo.js';
+import { skylineData } from './skyline.js';
 import { uploadPictures } from './pictures.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -141,6 +143,7 @@ export class Uptown {
   inRect(x, z) { const [x0, z0, x1, z1] = this.d.rect; return x > x0 && x < x1 && z > z0 && z < z1; }
 
   mergeBuildings(data) {
+    if (ALATOO) this.d.buildings = skylineData(this.d.buildings);
     // a 14-storey block that OSM knows only as an outline (the generator guessed two floors)
     // and the teahouse across the street from the shop
     if (FX_CFG.yard) { const find = (id) => this.d.buildings.find((b) => Number(b.id) === id); this.tower = find(ASIA_TOWER); this.teahouse = find(CHAIKHANA); this.vefa = find(VEFA); if (this.vefa) prepareVefa(this.d); this.d.handmade = [this.tower, this.teahouse, this.vefa, ERK_ON && find(STATION_ID)].filter(Boolean); this.d.buildings = this.d.buildings.filter((b) => !this.d.handmade.includes(b)); data.ctx_buildings = (data.ctx_buildings || []).filter((b) => Number(b.id) !== ASIA_TOWER && Number(b.id) !== CHAIKHANA && Number(b.id) !== VEFA && !(ERK_ON && Number(b.id) === STATION_ID)); }
