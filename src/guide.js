@@ -80,6 +80,14 @@ export class RouteGuide {
     return best;
   }
 
+  // close by and nothing in between: straight there, the graph of paths may go round the whole block
+  _clear(me, tp) {
+    const dx = tp[0] - me.x, dz = tp[2] - me.z, d = Math.hypot(dx, dz), n = Math.ceil(d / 0.6);
+    if (d > 40) return false;
+    for (let i = 1; i < n; i++) { const x = me.x + dx * i / n, z = me.z + dz * i / n, c = this.physics.resolveCircle(x, z, 0.5); if (Math.hypot(c.x - x, c.z - z) > 0.05) return false; }
+    return true;
+  }
+
   _pointAt(dist) {
     let acc = 0;
     for (let i = 1; i < this.route.length; i++) {
@@ -111,25 +119,26 @@ export class RouteGuide {
     const mode = this.player.driving ? true : (this.player.biking ? 'bike' : false);
     this._t -= dt;
     this._navCd = Math.max(0, this._navCd - dt);
-    const off = this._track(me.x, me.z) > (this.player.driving ? 12 : 7) && this._t <= 0;
+    const line = goal?.path;                                     // a race: the way is given, nothing to find or to say
+    const off = !line && this._track(me.x, me.z) > (this.player.driving ? 12 : 7) && this._t <= 0;
 
-    if (key !== this._targetKey) {
+    if (line) { this.plan = line; this._seg = goal.seg; this._targetKey = ''; } else if (key !== this._targetKey) {
       this._saidArrive = false;
       this._saidTurn = null;
       if (goal) this._say('nav_go', { place: goal.label }, true);
       else this._say('nav_start');
-    } else if (off && this._navCd <= 0 && this.route.length > 1 && !this._offSaid) {
+    } else if (off && mode && mode === this._mode && this._navCd <= 0 && this.route.length > 1 && !this._offSaid) {
       this._offSaid = true;
       this._reroutes++;
       if (this._reroutes % 2 === 1) this._say('nav_reroute');
     }
 
-    if (key !== this._targetKey || off || mode !== this._mode) {
+    if (!line && (key !== this._targetKey || off || mode !== this._mode)) {
       this._targetKey = key;
       this._mode = mode;
       this._t = 1.5;
       this.nav.y = me.y;
-      this.plan = this.nav.route(me.x, me.z, tp[0], tp[2], mode);
+      this.plan = mode !== true && this._clear(me, tp) ? [[me.x, me.z], [tp[0], tp[2]]] : this.nav.route(me.x, me.z, tp[0], tp[2], mode);
       this._seg = 0;
       this._offSaid = false;
     }
@@ -144,7 +153,7 @@ export class RouteGuide {
 
     // TriGIS callouts
     const dGoal = Math.hypot(me.x - tp[0], me.z - tp[2]);
-    if (dGoal < 28 && !this._saidArrive) {
+    if (line) { /* silent */ } else if (dGoal < 28 && !this._saidArrive) {
       this._saidArrive = true;
       if (goal) {
         this._say('nav_here', { place: goal.label }, true);

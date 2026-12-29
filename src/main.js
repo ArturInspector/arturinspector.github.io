@@ -14,6 +14,7 @@ import { Ask } from './ask.js';
 import { Police } from './police.js';
 import { RoadCars } from './roadCars.js';
 import { WildJobs } from './wild.js';
+import { Race } from './race.js';
 import { Crowd } from './peds.js';
 import { PlayerController } from './player.js';
 import { PlayerCar } from './car.js';
@@ -45,11 +46,13 @@ import { patchTerrain } from './terrain.js';
 import { Uptown, PLACES } from './uptown.js';
 import { installTexBudget } from './texBudget.js';
 import { BACK, LIGHT, TITLE, remember, toTitle } from './comeback.js';
+import { loaded, playing } from './stats.js';
 
 const params = new URLSearchParams(window.location.search);
 const FRESH_SAVE = params.get('new') === '1';
 const FREE_DRIVE = params.get('drive') === '1';
 const AUTO_START = params.get('autostart') === '1';
+const PLAY = params.get('play');                 // ?play=ride|work|race: past the start screen, for links and checks
 const LITE = params.get('lite') === '1';   // phones: set by index.html (?mobile=0 for the full look)
 const FIXED_DT = 1 / 60;
 
@@ -90,7 +93,7 @@ async function boot() {
   if (!LITE && params.get('uptown') !== '0') patchTerrain();   // hills (src/terrain.js)
   const canvas = document.getElementById('gl');
   if (params.get('texbudget') !== '0') installTexBudget(canvas);   // ?texbudget=0: full-size model textures (4 GB)
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LIGHT ? 1 : 2.0));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
 
@@ -208,7 +211,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let ask = null, police = null, wild = null, chaos = null;   // after the whole city stands, see below
+  let ask = null, police = null, wild = null, chaos = null, race = null;   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -398,7 +401,7 @@ async function boot() {
     const put = (v, px, pz) => { v.yaw = d.yaw; v.speed = 0; v.vx = v.vz = v.angVel = 0; v.steer = 0; v.position.set(px, physics.groundHeight(px, pz, d.y), pz); };
     if (!player.driving && !player.biking) player.enterBike();
     if (player.driving) { car.teleport(d.x, d.z, d.yaw, d.y); put(bike, d.x + rx * 3, d.z + rz * 3); }
-    else { put(bike, d.x + rx * 1.5, d.z + rz * 1.5); car.teleport(d.x - Math.sin(d.yaw) * 9, d.z - Math.cos(d.yaw) * 9, d.yaw); }
+    else { put(bike, d.x + rx * 1.5, d.z + rz * 1.5); car.teleport(d.x - Math.sin(d.yaw) * 17, d.z - Math.cos(d.yaw) * 17, d.yaw); }   // clear of the camera
     player.camYaw = Math.atan2(at[0] - d.x, at[1] - d.z) + Math.PI; player._pivInit = false;
     stuckT = 0;
   };
@@ -426,12 +429,44 @@ async function boot() {
     hud.setMode(!freeDrive);
     if (freeDrive && !onBike) player.enterCar();
     else player.enterBike();
-    if (freeDrive && !AUTO_START && !MOBILE && !BACK) hud.showToast(document.pointerLockElement || navigator.userActivation?.isActive ? 'Tab — места и работа' : 'Кликни — включатся звук и мышь. Tab — места и работа', 6);
-    await audio.unlock({ camera, player, car, life, nav, signals, hud, delivery, dialogue, guide });
+    if (onBike && !BACK) { const x = bike.position.x + Math.sin(bike.yaw) * 14, z = bike.position.z + Math.cos(bike.yaw) * 14; bike.position.set(x, physics.groundHeight(x, z), z); player._pivInit = false; }   // away from the cars parked at the start point
+    if (onBike) car.teleport(bike.position.x - Math.sin(bike.yaw) * 17, bike.position.z - Math.cos(bike.yaw) * 17, bike.yaw);   // not under the camera
+    // the sounds may take a while on a slow line: the mouse, the radio and the audio itself need the click that started all this
+    const sounds = audio.unlock({ camera, player, car, life, nav, signals, hud, delivery, dialogue, guide });
     if (!AUTO_START) {
+      playing(() => !pause.open);
+      radio.attach(audio.ctx);
       radio.start();
       safePointerLock();
     }
+    await sounds;
+  };
+
+  // The first order: on foot a few steps from the cafe door, the moped at the kerb behind him. -> the cafe
+  story.placeFirst = () => {
+    const free = (x, z, r) => { const c = physics.resolveCircle(x, z, r); return Math.hypot(c.x - x, c.z - z) < 0.05; };
+    const way = (a, b) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.6); for (let i = 1; i < n; i++) if (!free(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n, 0.45)) return false; return true; };
+    const near = delivery.pickups.map((q) => ({ q, d: Math.hypot(q.x - data.spawn.x, q.z - data.spawn.z), road: nav.closestDriveNode(q.x, q.z) }))
+      .map((c) => ({ ...c, off: Math.hypot(c.road.x - c.q.x, c.road.z - c.q.z) })).filter((c) => c.d < 900 && c.off < 45).sort((a, b) => a.d + Math.max(0, a.off - 14) * 40 - b.d - Math.max(0, b.off - 14) * 40);   // on a street, not in a back yard
+    for (const { q, road } of near) {
+      const to = Math.atan2(road.x - q.x, road.z - q.z), at = (x, z, a, r) => [x + Math.sin(a) * r, z + Math.cos(a) * r];
+      for (const r of [9, 8, 10, 7, 6]) for (const turn of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2, 1.57, -1.57]) {
+        const me = at(q.x, q.z, to + turn, r);
+        if (!free(...me, 0.7) || !way(me, [q.x, q.z])) continue;
+        for (const side of [1.2, -1.2, 0.7, -0.7, 1.7, -1.7, 0]) {
+          const m = at(...me, to + turn + side, 2.6);
+          if (!free(...m, 1.1) || !way(me, m)) continue;
+          if (player.driving) player.exitCar(); if (player.biking) player.exitBike();
+          const face = Math.atan2(q.x - me[0], q.z - me[1]);
+          bike.speed = 0; bike.yaw = road.yaw; bike.position.set(m[0], physics.groundHeight(...m), m[1]); bike.setActive(false);
+          player.root.position.set(me[0], physics.groundHeight(...me) + 0.05, me[1]); player.vx = player.vy = player.vz = 0;
+          player.yaw = face; if (player.avatarYaw) player.avatarYaw.rotation.set(0, face, 0);
+          player.camYaw = face + Math.PI; player._pivInit = false;
+          return q;
+        }
+      }
+    }
+    return near[0]?.q;
   };
 
   // the page was lost in the middle of a ride (comeback.js): the same place, vehicle and job
@@ -456,6 +491,7 @@ async function boot() {
   const recover = () => {
     const v = player.driving ? car : player.biking ? bike : null;
     if (!v || player.fallen) return;
+    if (race?.active) { race.putBack(); stuckT = 0; return; }
     const d = nav.closestDriveNode(v.position.x, v.position.z, v.position.y);
     v.yaw = d.yaw; v.speed = 0; v.vx = v.vz = v.angVel = 0; v.steer = 0;
     v.position.set(d.x, physics.groundHeight(d.x, d.z, d.y), d.z);
@@ -466,7 +502,7 @@ async function boot() {
   const watchStuck = (dt) => {
     const v = player.driving ? car : player.biking ? bike : null;
     const push = v && (keys.has('KeyW') || keys.has('ArrowUp') || keys.has('KeyS') || keys.has('ArrowDown'));
-    stuckT = push && !player.fallen && !police.asking && Math.abs(v.speed) < 0.6 ? stuckT + dt : 0;
+    stuckT = push && !race?.frozen && !player.fallen && !police.asking && Math.abs(v.speed) < 0.6 ? stuckT + dt : 0;
     if (stuckT > 2) { hud.showToast('Застрял? T — вернуться на дорогу', 3.0); stuckT = -6; }
   };
 
@@ -491,13 +527,14 @@ async function boot() {
     radio,
     items: [
       { id: 'go', label: 'Продолжить', run: () => pause.toggle(false) },
-      { id: 'phone', label: 'Телефон', shown: () => !hud.phoneTaken, run: () => { phoneNext = true; pause.toggle(false); hud.togglePhone(); } },
+      { id: 'race', label: 'Выйти из гонки', shown: () => Boolean(race?.on), run: () => { pause.toggle(false); race.leave(); } },
+      { id: 'phone', label: 'Телефон', shown: () => !hud.phoneTaken && !race?.on, run: () => { phoneNext = true; pause.toggle(false); hud.togglePhone(); } },
       { id: 'settings', label: 'Настройки', run: () => settings.toggle(true) },
       { id: 'help', label: 'Подсказки по клавишам', shown: () => !MOBILE, run: () => hud.toggleHelp(true) },
       { id: 'road', label: 'Застрял, на дорогу', shown: () => player.driving || player.biking, run: () => { recover(); pause.toggle(false); } },
       { id: 'quit', label: 'На главный экран', sure: () => (story.freeDrive ? '' : 'Точно? Текущий заказ пропадёт'), run: toTitle },
     ],
-    canOpen: () => welcomeEl.classList.contains('hidden') && !settings.open && !hud.phoneOpen && !hud.helpOpen,
+    canOpen: () => welcomeEl.classList.contains('hidden') && !race?.panel && !settings.open && !hud.phoneOpen && !hud.helpOpen,
     status: () => { const p = player.getFocusPosition(); return `${tr(nearestStreet(p.x, p.z) || 'центр Бишкека')} · ${tr(eveningWanted ? 'вечер' : 'день')}`; },
     onOpen: () => { keys.clear(); dragging = false; if (document.pointerLockElement) document.exitPointerLock(); audio.ctx?.suspend(); },
     onClose: () => {
@@ -521,7 +558,7 @@ async function boot() {
   // the game starts by itself, and a browser gives sound only after the first touch
   const wake = () => {
     if (AUTO_START || !welcomeEl.classList.contains('hidden') || pause.open) return;
-    if (audio.ctx?.state === 'suspended') audio.ctx.resume();
+    if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume();   // iPhone: also 'interrupted', after a call
     if (radio.enabled && !radio.playing) radio.start();
   };
   for (const ev of ['pointerup', 'touchend', 'keydown']) window.addEventListener(ev, wake);
@@ -536,7 +573,9 @@ async function boot() {
     maybeStartRadio();
     if (pause.open) keys.clear();
 
-    if (e.code === 'KeyF') {
+    if (e.code === 'KeyF' && race?.on) {
+      hud.showToast('В гонке из машины не выходят', 2);
+    } else if (e.code === 'KeyF') {
       if (player.driving) player.exitCar();
       else if (player.biking) player.exitBike();
       else {
@@ -623,7 +662,7 @@ async function boot() {
 
   let lockRetry = 0;
   const safePointerLock = () => {
-    if (MOBILE || pause.open || document.pointerLockElement || !canvas.requestPointerLock) return;
+    if (MOBILE || pause.open || race?.panel || document.pointerLockElement || !canvas.requestPointerLock) return;
     try {
       const res = canvas.requestPointerLock();
       if (res && typeof res.catch === 'function') {
@@ -669,7 +708,16 @@ async function boot() {
   window.addEventListener('resize', () => { look.resize(window.innerWidth, window.innerHeight); });
 
   const $id = (id) => document.getElementById(id);
-  $id('btn-play').addEventListener('click', () => startGame(true, true));
+  // the start screen: three ways into the city. Nothing waits for the sounds
+  const begin = (what) => {
+    startGame(true, true);
+    if (what === 'work') work(false);
+    else if (what === 'race') race.menu(TITLE ? '' : params.get('race') || '');
+    else hud.showToast(MOBILE ? 'Води левым пальцем: вверх — газ, вбок — руль' : 'W A S D — ехать. Tab — места, гонка и работа', 7);
+  };
+  $id('btn-play').addEventListener('click', () => begin('ride'));
+  $id('btn-deliver').addEventListener('click', () => begin('work'));
+  $id('btn-start-race').addEventListener('click', () => begin('race'));
   $id('btn-lang').textContent = LANG === 'ru' ? 'English' : 'Русский';
   $id('btn-lang').addEventListener('click', () => setLang(LANG === 'ru' ? 'en' : 'ru'));
 
@@ -677,6 +725,7 @@ async function boot() {
   let saved = !FRESH_SAVE && StoryDirector.hasSave();
   const syncWork = () => {
     $id('btn-work').textContent = tr(saved ? 'Продолжить работу' : 'Начать работу');
+    $id('btn-deliver').lastChild.textContent = tr(saved ? 'Продолжить с того же места' : 'Первый заказ в двух шагах от тебя');
     $id('btn-new').textContent = tr('Начать заново'); delete $id('btn-new').dataset.sure;
     $id('btn-new').classList.toggle('hidden', !saved);
   };
@@ -693,11 +742,13 @@ async function boot() {
     if (nb.dataset.sure) work(true);
     else { nb.dataset.sure = '1'; nb.textContent = tr('Точно? Весь прогресс сгорит'); }
   });
-  $id('btn-quit').addEventListener('click', () => {
+  const quitWork = () => {
     if (hud.phoneOpen) hud.togglePhone();
     mom.stop(); story.stopWork(); hud.setMode(false); syncWork(); free.next = 1;
-  });
+  };
+  $id('btn-quit').addEventListener('click', quitWork);
 
+  $id('btn-tour').addEventListener('click', () => { hud.togglePhone(); free.showCity(!free.tour); $id('btn-tour').textContent = tr(free.tour ? 'Хватит показывать' : 'Покажи город'); });
   for (const p of SIGHTS) {
     const b = document.createElement('button');
     b.textContent = tr(p.label);
@@ -794,8 +845,10 @@ async function boot() {
   roads = new RoadCars({ scene, physics, nav, life, carLib });
   ask = new Ask(); const menus = () => hud.phoneOpen || hud.helpOpen || settings.open;
   police = new Police({ roads, chaos, player, nav, delivery, dialogue, ask, hud, sfx: chaos.sfx, busy: () => menus() || Boolean(ask.on) });
-  wild = new WildJobs({ scene, physics, nav, roads, chaos, player, bike, guide, free, story, delivery, dialogue, ask, hud, audio, blocked: () => menus() || police.stars > 0 });
-  Object.assign(window.__CHUY__.dbg, { chaos, police, wild, roads });
+  wild = new WildJobs({ scene, physics, nav, roads, chaos, player, bike, guide, free, story, delivery, dialogue, ask, hud, audio, blocked: () => menus() || Boolean(race?.panel) || police.stars > 0 });
+  race = new Race({ scene, camera, physics, roads, life, player, car, guide, free, story, police, wild, chaos, ask, hud, audio, keys, stopWork: quitWork, freeMouse: () => { if (document.pointerLockElement) document.exitPointerLock(); } });
+  document.getElementById('btn-race').addEventListener('click', () => race.menu());
+  Object.assign(window.__CHUY__.dbg, { chaos, police, wild, roads, race });
   if (!CAM && params.get('warm') !== '0') {
     // without this the shaders were built while driving: stalls of 0.2-0.5 s at the first tree, parked car or wire (?warm=0 = before)
     progress(0.96, 'Готовим шейдеры…');
@@ -803,6 +856,7 @@ async function boot() {
     if (params.get('warm') !== '1') await warmUp();
   }
   progress(1.0, 'Готово!');
+  if (!CAM && !AUTO_START) loaded();
   window.__EARLY__?.left.clear();
   setTimeout(() => uptown?.loadLate(renderer), 1500);
   if (CAM || AUTO_START) loadEl.classList.add('hidden');
@@ -867,9 +921,12 @@ async function boot() {
   }
   if (AUTO_START) {
     await startGame(FREE_DRIVE);
-  } else if (!TITLE) {
-    await startGame(true, !BACK?.car);      // loaded: straight into the city, no button
-    if (BACK) comeBack();
+  } else if (BACK) {
+    startGame(true, !BACK.car);             // back to the same place, no questions
+    comeBack();
+    if (params.has('race')) race.menu(params.get('race'));
+  } else if (!TITLE && (PLAY || params.has('race'))) {
+    begin(params.has('race') ? 'race' : PLAY);   // came by a link to a room or to a mode
   } else {
     welcomeEl.classList.remove('hidden');
   }
@@ -880,7 +937,7 @@ async function boot() {
   const titleSince = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);
-    if (pause.open) {   // the city stands still; a few frames a second, so that a new season or evening shows behind the menu
+    if (pause.open && !(race?.on && !race.solo)) {   // the city stands still; a few frames a second, so that a new season or evening shows behind the menu
       pausedMs += now - last; last = now;
       if (now - pausedDraw > 120) { pausedDraw = now; const p = player.getFocusPosition(); look.update(0.12, p); builder.updateNightLights(p); look.render(); }
       return;
@@ -897,9 +954,10 @@ async function boot() {
     let steps = 0;
     while (physAccum >= FIXED_DT && steps < 6) {
       chaos.step(FIXED_DT);
-      car.update(FIXED_DT, keys);
-      bike.update(FIXED_DT, keys);
-      player.update(FIXED_DT, keys);
+      const K = race?.on ? race.hands() : keys;
+      car.update(FIXED_DT, K);
+      bike.update(FIXED_DT, K);
+      player.update(FIXED_DT, K);
       physAccum -= FIXED_DT;
       steps++;
     }
@@ -919,7 +977,7 @@ async function boot() {
       free.update(dt);
       hud.blips.length = 0;
       police.update(dt);
-      wild.update(dt); rideSave(dt);
+      wild.update(dt); race.update(dt); rideSave(dt);
       if (!pause.open && !hud.phoneOpen) ask.update(dt);
       for (const c of police.cops) hud.blips.push({ x: c.x, z: c.z, c: '#4b8cff' });
       guide.update(dt, shared.uTime.value);
@@ -937,6 +995,7 @@ async function boot() {
       builder.updateNightLights(focus);
     }
     look.render();
+    race?.after(renderer.domElement);
   }
   requestAnimationFrame(frame);
 }

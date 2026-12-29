@@ -69,6 +69,7 @@ class GradePass extends Pass {
         uGrain: { value: FX_CFG.fx ? FX_CFG.grain : 0 }, texel: { value: new THREE.Vector2() }, toneMappingExposure: { value: 1 } },
       vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false, toneMapped: false,
     });
+    this.aa = this.material.uniforms.uAA.value;
     this.quad = new FullScreenQuad(this.material);
   }
 
@@ -80,8 +81,9 @@ class GradePass extends Pass {
     u.uWet.value = wet?.on ? 1 : 0; u.tWet.value = wet?.rt.texture ?? null;
     u.toneMappingExposure.value = renderer.toneMappingExposure;
     u.lut.value = lut; u.lutSize.value = lut.image.width;
-    u.uSharp.value = this.look.renderScale < 0.95 ? 0.7 : 0.24;   // more sharpening when upscaling
-    u.uUp.value = this.look.renderScale < 0.95 ? 1 : 0;
+    u.uSharp.value = this.look.pixelScale < 0.95 ? 0.7 : 0.24;   // more sharpening when upscaling
+    u.uUp.value = this.look.pixelScale < 0.95 ? 1 : 0;
+    if (this.aa) u.uAA.value = this.look.highQuality || this.look.renderScale > 0.5 ? 1 : 0;   // the weakest phones: every sample counts
     u.uTime.value = (u.uTime.value + 0.618034) % 1;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
@@ -106,7 +108,7 @@ export function installGrade(look) {
 export class ResolutionGovernor {
   constructor(look) {
     this.look = look;
-    this.steps = [1, 0.85, 0.72, 0.6];
+    this.steps = [1, 0.85, 0.72, 0.6, 0.45];
     this.i = 0; this.t = []; this.time = 0; this.trial = null; this.wait = 0; this.pause = 20; this.probe = 30; this.easy = 0;
     const pin = Number(new URLSearchParams(window.location.search).get('scale'));
     this.fixed = pin > 0;
@@ -115,7 +117,7 @@ export class ResolutionGovernor {
 
   // never below about 1.4 megapixels: a small window has nothing to give away, a 4K one has
   get last() {
-    const c = this.look.renderer.domElement, k = this.look.highQuality ? Math.sqrt(1.4e6 / Math.max(1, c.width * c.height)) : 0;   // phones and «Быстро»: speed first
+    const c = this.look.renderer.domElement, k = this.look.highQuality ? Math.max(0.6, Math.sqrt(1.4e6 / Math.max(1, c.width * c.height))) : 0;   // phones and «Быстро»: speed first
     let n = 0;
     while (n < this.steps.length - 1 && this.steps[n + 1] >= k) n++;
     return n;

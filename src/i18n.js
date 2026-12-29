@@ -1,10 +1,10 @@
-// Язык игры: английский по умолчанию, русский в настройках или ?lang=ru.
+// Язык игры: русский по умолчанию, английский на стартовом экране, в настройках или ?lang=en.
 // Код пишет строки по-русски, а t() переводит их на выходе, перед показом. Названия без перевода идут латиницей.
 const KEY = 'bishkek_lang_v1';
 const q = new URLSearchParams(location.search).get('lang');
 let saved = null;
 try { saved = localStorage.getItem(KEY); } catch { /* ignore */ }
-export const LANG = [q, saved].find((x) => x === 'ru' || x === 'en') || 'en';
+export const LANG = [q, saved].find((x) => x === 'ru' || x === 'en') || 'ru';
 export function setLang(l) {
   try { localStorage.setItem(KEY, l); } catch { /* ignore */ }
   const u = new URL(location.href);
@@ -17,10 +17,14 @@ export function setLang(l) {
 export const SPEAKERS = { Beka: 'Бека', Taalay: 'Таалай', Mom: 'Апа', Zhanna: 'Жанна', Nurik: 'Нурик', Cashier: 'Кассир' };
 
 const D = {
+  'Нет': 'No',
+  // гонки
+  'Гонка с друзьями': "Race your friends", 'Кинешь ссылку, и друзья в твоей комнате. До шести человек. Как тебя подписать?': "Send the link and your friends are in your room. Up to six drivers. What is your name?", 'Тебя ждут в комнате. Как тебя подписать?': "They are waiting for you in the room. What is your name?", 'Имя': "Name", 'Создать комнату': "Create a room", 'Войти': "Join", 'Не сейчас': "Not now", 'Подключаемся…': "Connecting\u2026", 'Отмена': "Cancel", 'Ещё раз': "Again", 'начинает': "host", 'в следующей': "next race", 'едет': "driving", 'не доехал': "did not finish", 'Ссылка на комнату': "Room link", 'Ждём остальных': "Waiting for the others", 'Гонка уже идёт. Ты стартуешь в следующей': "The race is on. You start in the next one", 'начинает гонку': "starts the race", 'Старт': "Start", 'Проехать одному': "Drive alone", 'Карточка в сторис': "Story card", 'Позвать друга': "Invite a friend", 'Выйти': "Leave", 'Выйти из гонки': "Leave the race", 'Ссылка скопирована': "Link copied", 'Скопируй ссылку сверху': "Copy the link above", 'Гоняем по Бишкеку. Заходи в мою комнату': "Racing through Bishkek. Join my room", 'Гонщик': "Driver", 'Финиш': "Finish", 'Погнали!': "Go!", 'Связь пропала, возвращаемся в комнату': "Connection lost, going back to the room", 'В комнате уже шесть человек': "There are already six drivers in this room", 'Комната закрылась: долго никого не было': "The room closed: nobody did anything for a while", 'Сервер гонок не отвечает. Город работает и без него': "The race server does not answer. The city works without it", 'Ты съехал с трассы. T — вернуться': "You left the track. T to go back", 'В гонке из машины не выходят': "No getting out during a race", 'Бишкек, Чуй. Обгонишь?': "Bishkek, Chuy Avenue. Can you beat it?",
   // старт
   'Жаднекс Еда': 'Greedex Eats', 'Ж': 'G', 'Загружаем квартал…': 'Loading the city…', 'Начать смену': 'Start shift', 'Продолжить смену': 'Continue shift',
   'Просто покататься': 'Just drive around', 'Начать заново': 'Start over', 'Точно? Весь прогресс сгорит': 'Sure? All progress will be lost',
   'Ты въехал в Лексус Беки и должен ему': "You crashed into Beka's Lexus and owe him", '. Развози еду и верни долг.': '. Deliver food and pay it back.',
+  'Загружаем город…': 'Loading the city…', 'Загружаем текстуры…': 'Loading textures…', 'Развозить еду': "Deliver food", 'Первый заказ в двух шагах от тебя': "The first order is two steps away", 'Продолжить с того же места': "Carry on from where you stopped", 'Гонка': "Race", 'Круг по центру против четверых': "A lap of the centre against four", 'Просто кататься': "Just ride", 'Весь город, без заданий': "The whole city, no jobs", 'Круг по центру: ЦУМ, Ала-Тоо и обратно, 2,8 км': "A lap of the centre: TsUM, Ala-Too and back, 2.8 km", 'Против ботов': "Against bots", 'С друзьями': "With friends", 'Ты': "You", 'Покажи город': "Show me the city", 'Хватит показывать': "Stop the tour", 'Ты съехал с трассы. Пауза → «Застрял, на дорогу»': "You left the track. Pause, then \"Stuck, back to the road\"", 'W A S D — ехать. Tab — места, гонка и работа': "W A S D to drive. Tab for places, races and work", 'Води левым пальцем. Плов ждёт в жёлтом круге': "Move with your left thumb. The plov is in the yellow circle", 'Плов у тебя. Подойди к мопеду и нажми «Сесть»': "You have the plov. Go to the moped and tap \"Get on\"", 'Вези плов по зелёной линии': "Take the plov along the green line", 'W — идти, мышь — смотреть. Плов ждёт в жёлтом круге': "W to walk, mouse to look. The plov is in the yellow circle", 'Плов у тебя. Подойди к мопеду и нажми F': "You have the plov. Go to the moped and press F", 'W — газ · S — тормоз. Вези плов по зелёной линии': "W is gas, S is brake. Take the plov along the green line",
   'Поехали кататься': 'Go for a ride', 'Tab — места и работа': 'Tab for places and work', 'Места': 'Places', 'Кликни — включатся звук и мышь. Tab — места и работа': 'Click for sound and mouse look. Tab for places and work', 'Видеокарта перегрузилась. Едем дальше с того же места, картинка чуть легче': 'The graphics card was reset. Same place, slightly lighter picture', 'Работа': 'Work', 'Работа курьером': 'Courier job',
   'Ты въехал в Лексус и должен хозяину 120 000 сом. Развози еду и верни долг.': 'You crashed into a Lexus and owe its owner 120 000 som. Deliver food and pay it back.',
   'Навигатор': 'Navigator', 'Говорит': 'Talks', 'Молчит': 'Silent',
@@ -138,6 +142,7 @@ const D = {
 };
 const CYR = /[А-Яа-яЁёӨөҮүҢң«]/;
 const P = [
+  [/^(\d)-е место$/, (m) => `${m[1]}${['st', 'nd', 'rd'][m[1] - 1] || 'th'} place`],
   [/^Лови барана: (\d+) м$/, (m) => `Catch the ram: ${m[1]} m`], [/^Догони джип с кольцами: (\d+) с$/, (m) => `Catch the jeep with the rings: ${m[1]} s`], [/^Штраф: минус (\d+) сом$/, (m) => `Fine: minus ${m[1]} som`], [/^\+(\d+) сом$/, (m) => `+${m[1]} som`],
   [/^([+\d\s−-]+) сом$/, (m) => `${m[1]} som`], [/^(\d+) м$/, (m) => `${m[1]} m`], [/^(\d+) с$/, (m) => `${m[1]} s`], [/^([\d.]+) из 5$/, (m) => `${m[1]} out of 5`],
   [/^(.+), звонок$/, (m) => `${t(m[1])}, call`], [/^(.+), голосовое$/, (m) => `${t(m[1])}, voice message`], [/^Enter — дальше$/, () => 'Enter to skip'],

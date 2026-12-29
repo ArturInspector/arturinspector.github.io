@@ -977,11 +977,13 @@ export class StreetLife {
     const pc = this.playerCarRef?.position || { x: 1e6, z: 1e6 };
     let wCount = 0;
     this._now += dt;
+    if (this.closed) for (const c of this.cars) c.lane = -1;
     const users = this._roadUsers(dt, fp, pc);
 
     for (const c of this.cars) {
       if (c.lane < 0) {
         c.node.visible = false;
+        if (this.closed) continue;                          // the streets are closed for a race
         if ((c.retry = (c.retry || 0) - dt) <= 0) { this._respawnCar(c, false); if (c.lane < 0) c.retry = 1; }
         continue;
       }

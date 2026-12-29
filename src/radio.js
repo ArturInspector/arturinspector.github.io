@@ -54,7 +54,16 @@ export class RadioPlayer {
   }
 
   _applyVol() {
-    this.audio.volume = Math.max(0, Math.min(1, this.baseVol * (this.track?.gain ?? 1) * (this.ducked ? 0.35 : 1)));
+    const v = Math.max(0, Math.min(1, this.baseVol * (this.track?.gain ?? 1) * (this.ducked ? 0.35 : 1)));
+    if (this.gain) this.gain.gain.value = v; else this.audio.volume = v;
+  }
+
+  // iPhone: a page may not set the volume of a song, it plays at full; there it goes through the mixer of the game
+  attach(ctx) {
+    if (!ctx || this.gain || this.mixed !== undefined) return;
+    const was = this.audio.volume; this.audio.volume = 0.5; this.mixed = Math.abs(this.audio.volume - 0.5) > 0.01; this.audio.volume = was;
+    if (!this.mixed) return;
+    this.gain = ctx.createGain(); ctx.createMediaElementSource(this.audio).connect(this.gain); this.gain.connect(ctx.destination); this._applyVol();
   }
 
   setDucked(on) { this.ducked = on; this._applyVol(); }

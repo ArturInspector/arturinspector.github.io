@@ -7,6 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { LUTPass } from 'three/addons/postprocessing/LUTPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { LIGHT } from './comeback.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
@@ -674,7 +675,8 @@ export class LookSystem {
 
   setQuality(high) {
     this.highQuality = high;
-    const dpr = high ? Math.min(window.devicePixelRatio || 1, 2.0) : 0.85;
+    const dpr = Math.min(window.devicePixelRatio || 1, LIGHT ? (high ? 1 : 1.25) : 2.0);   // phones too: a canvas smaller than the screen is stretched by the browser into soap
+    if (!high && this.useMsaa) for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) { rt.samples = 2; rt.dispose(); }
     this.renderer.setPixelRatio(dpr);
     if (this.gtaoPass) this.gtaoPass.enabled = this.aoEnabled && high;
     if (this.casPass) this.casPass.enabled = high;
@@ -724,9 +726,11 @@ export class LookSystem {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
-    const k = this.renderScale || 1;   // 3D resolution (post.js governor); the canvas keeps the full one
-    this.composer.setPixelRatio(dpr * k);
-    this.composer.setSize(w, h);
+    // 3D resolution (post.js governor); the canvas keeps the full one. Phones and «Быстро» start from 1.3 megapixels at most.
+    // Whole pixels only: a buffer of 2488.32 points shifts every sample of the last pass a little, and the picture blurs
+    const most = this.highQuality ? 1 : Math.sqrt(1.3e6 / (rw * rh)), k = this.pixelScale = (this.renderScale || 1) * (most > 0.9 ? 1 : most);
+    this.composer.setPixelRatio(1);
+    this.composer.setSize(Math.max(1, Math.round(rw * k)), Math.max(1, Math.round(rh * k)));
     if (this.gtaoPass) this.gtaoPass.setSize(halfW, halfH);
     if (this.casPass) this.casPass.material.uniforms.resolution.value.set(1 / rw, 1 / rh);
     if (this.fxaaPass) this.fxaaPass.material.uniforms.resolution.value.set(1 / rw, 1 / rh);

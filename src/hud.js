@@ -194,6 +194,7 @@ export class HudSystem {
   }
 
   togglePhone() {
+    if (this.noPhone && !this.phoneOpen) return;   // a race is on
     if (this.phoneTaken) { this.showToast('Телефон у апы. Жди.', 2); return; }
     this.phoneOpen = !this.phoneOpen;
     document.body.classList.toggle('phone-open', this.phoneOpen);
@@ -300,7 +301,7 @@ export class HudSystem {
     }
 
     if (this._bannerTimer > 0 && (this._bannerTimer -= dt) <= 0) $('banner').className = 'hidden';
-    this._setBody('working', !story.freeDrive);
+    this._setBody('working', !story.freeDrive); this._setBody('first-steps', story._first());
     this._setBody('talking', Boolean(dialogue.current));
     this._setBody('riding', player.driving || player.biking);
 
@@ -444,7 +445,8 @@ export class HudSystem {
       this._setHidden('speed-box', true);
       const dBike = bike ? Math.hypot(me.x - bike.position.x, me.z - bike.position.z) : Infinity;
       const dCar = Math.hypot(me.x - car.position.x, me.z - car.position.z);
-      if (dBike < 2.8 && dBike <= dCar) {
+      if (story._hintStep === 'first') this._setHidden('lbl-prompt', true);   // the plov first, then the moped
+      else if (dBike < 2.8 && dBike <= dCar) {
         this._setText('lbl-prompt', MOBILE ? 'Нажми «Сесть»' : 'F — сесть на мопед');
         this._setHidden('lbl-prompt', false);
       } else if (dCar < 3.8) {

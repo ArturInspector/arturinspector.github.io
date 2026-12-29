@@ -6,9 +6,10 @@ import { getCarShadowParts } from './cars.js';
 export class RoadCars {
   constructor({ scene, physics, nav, life, carLib }) { Object.assign(this, { scene, physics, nav, life, carLib }); this.cars = []; this.self = null; }
 
-  model(names, hex) {
+  // lv: 0 the finest, for cars seen from two metres
+  model(names, hex, lv = 1) {
     const e = names.map((n) => this.carLib.find((c) => c.name === n)).find((c) => c?.farParts?.length) || this.carLib.find((c) => !c.isBus && c.farParts?.length);
-    const g = new THREE.Group(), parts = (e.fleet && e.levels?.[1]?.parts) || e.heroParts || e.farParts, col = new THREE.Color(hex), id = new THREE.Matrix4();
+    const g = new THREE.Group(), parts = (e.fleet && e.levels?.[lv]?.parts) || e.heroParts || e.farParts, col = new THREE.Color(hex), id = new THREE.Matrix4();
     for (const p of parts) {
       const m = new THREE.InstancedMesh(p.geometry, p.material, 1); m.setMatrixAt(0, id); m.setColorAt(0, col);
       m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m);

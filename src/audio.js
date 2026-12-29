@@ -7,6 +7,8 @@ import { clamp, lerp } from './config.js';
 // - 4 nearest AI traffic/bus spatial PannerNode loops
 // - Crosswalk beeper, random Bishkek horns (single/double), footsteps, crashes, doors, phone/order UI
 const N_TRAFFIC = 4;
+// Safari before 18.4 cannot read .ogg: the hosted build keeps an .mp3 next to each of them (scripts/web/build_static.mjs)
+const EXT = new Audio().canPlayType('audio/ogg; codecs="vorbis"') ? 'ogg' : 'mp3';
 
 function dbToLin(db) {
   return Math.pow(10, db / 20);
@@ -148,7 +150,7 @@ export class AudioSystem {
   async _load(name) {
     if (!this.ctx || !this.available.has(name) || this.buffers.has(name)) return this.buffers.get(name) || null;
     try {
-      const res = await fetch(`/assets/audio/chuy/${name}.ogg`);
+      const res = await fetch(`/assets/audio/chuy/${name}.${EXT}`);
       if (!res.ok) return null;
       const arr = await res.arrayBuffer();
       const buf = await this.ctx.decodeAudioData(arr);
@@ -163,7 +165,7 @@ export class AudioSystem {
     const name = file.replace(/\.(ogg|mp3)$/, '');
     if (!this.ctx || this.buffers.has(name)) return this.buffers.get(name) || null;
     try {
-      const res = await fetch(`/web-assets/audio_extra/${file}`);
+      const res = await fetch(`/web-assets/audio_extra/${file.replace('.ogg', `.${EXT}`)}`);
       if (!res.ok) return null;
       const arr = await res.arrayBuffer();
       const buf = await this.ctx.decodeAudioData(arr);
@@ -320,7 +322,7 @@ export class AudioSystem {
       L.positionX.value = camera.position.x;
       L.positionY.value = camera.position.y;
       L.positionZ.value = camera.position.z;
-    }
+    } else L.setPosition?.(camera.position.x, camera.position.y, camera.position.z);   // Firefox
 
     // Ambience mix
     this._tMix -= dt;

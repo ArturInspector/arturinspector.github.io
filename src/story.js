@@ -43,16 +43,16 @@ const RANKS = [
 ];
 
 const HINTS = MOBILE ? {
-  walk: 'Води левым пальцем: вверх — газ, вбок — руль',
-  follow: 'Езжай по линии на дороге',
-  carry: 'Еда у тебя. Вези к зелёной точке',
+  first: 'Води левым пальцем. Плов ждёт в жёлтом круге',
+  mount: 'Плов у тебя. Подойди к мопеду и нажми «Сесть»',
+  ride: 'Вези плов по зелёной линии',
   tab: 'Заказ и чаты — в телефоне',
   car: 'Подойди к машине и нажми «Сесть»',
   drive: 'Води левым пальцем, тормоз справа',
 } : {
-  walk: 'W — газ · S — тормоз · A и D — руль',
-  follow: 'Езжай по линии на дороге',
-  carry: 'Еда у тебя. Вези к зелёной точке',
+  first: 'W — идти, мышь — смотреть. Плов ждёт в жёлтом круге',
+  mount: 'Плов у тебя. Подойди к мопеду и нажми F',
+  ride: 'W — газ · S — тормоз. Вези плов по зелёной линии',
   tab: 'Tab — твой телефон',
   car: 'Подойди к машине и нажми F',
   drive: 'W — газ · S — тормоз · Space — ручник · F — выйти',
@@ -152,7 +152,12 @@ export class StoryDirector {
     delivery.on('crashed', (o) => this._onCrashed(o));
     dialogue.onSceneFinished((id) => this._onSceneFinished(id));
     player.onEnterCar(() => { if (!this.freeDrive) this._onEnteredCar(); });
+    player.onEnterBike(() => { if (this._first() && delivery.state === DeliveryState.TO_DROPOFF) this._setHint('ride'); });
+    player.onExitBike(() => { if (this._first() && delivery.state === DeliveryState.TO_DROPOFF) this._setHint('mount'); });
   }
+
+  // the very first delivery: on foot at the cafe door, the moped stands by; one step on the screen at a time
+  _first() { return !this.freeDrive && this.chapter === 0; }
 
   debtLeft() { return DEBT_TOTAL - this.debtPaid; }
   chapterData() { return CHAPTERS[Math.min(this.chapter, CHAPTERS.length - 1)]; }
@@ -192,9 +197,9 @@ export class StoryDirector {
       if (newTier !== this.tier && !resumed) this._bringCar();
       this.tier = newTier;
       this._applyTier();
-      this._waitingScene = ch.intro;
       this.dialogue.play(ch.intro);
-      if (this.chapter === 0) this._setHint('walk');
+      if (this.chapter === 0) { this._enterPhase(Phase.STORY); return; }   // the plov does not wait for the end of the call
+      this._waitingScene = ch.intro;
     } else if (p === Phase.REGULAR) {
       if (ch.regular <= this.regularDone) { this._enterPhase(Phase.STORY); return; }
       this.delivery.auto = true;
@@ -228,25 +233,13 @@ export class StoryDirector {
     let pk = s.pickup && this.chainLeft === total ? this.delivery.findPickup(s.pickup) : null;
     let door = s.door ? this.delivery.findDoor(s.door) : null;
     if (this.chapter === 0) {
-      const me = this.player.getFocusPosition();
-      // Pick the shortest ACTUALLY WALKABLE café (avoids sending first order 400m around a building!)
-      const cands = this.delivery.pickups
-        .map((q) => ({ q, d: Math.hypot(q.x - me.x, q.z - me.z) }))
-        .filter((x) => x.d > 25 && x.d < 260)
-        .sort((a, b) => a.d - b.d)
-        .slice(0, 8);
-      let best = cands[0]?.q || this.delivery.pickups[0], bestLen = Infinity;
-      for (const c of cands) {
-        const r = this.nav ? this.nav.route(me.x, me.z, c.q.x, c.q.z, 'bike') : [];
-        let rl = 0;
-        for (let i = 1; i < r.length; i++) rl += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]);
-        if (rl > 0 && rl < bestLen) { bestLen = rl; best = c.q; }
-      }
-      pk = best;
+      pk = this.placeFirst?.() || this.delivery.pickups[0];   // main.js: puts him at the door of the nearest cafe
       let bd2 = Infinity;
       for (const dd of this.delivery.doors) {
         const dist = Math.hypot(dd.x - pk.x, dd.z - pk.z);
-        if (dist >= 90 && dist <= 220 && dist < bd2) { bd2 = dist; door = dd; }
+        if (dist < 90 || dist > 320) continue;
+        const r = this.nav.closestDriveNode(dd.x, dd.z), cost = dist + Math.max(0, Math.hypot(r.x - dd.x, r.z - dd.z) - 14) * 12;   // a door on a street
+        if (cost < bd2) { bd2 = cost; door = dd; }
       }
       if (!door) door = this.delivery.doors[0];
     }
@@ -309,7 +302,7 @@ export class StoryDirector {
       this.dialogue.bark('push_new_order');
       for (const m of o.mods || []) this.dialogue.bark(`mod_${m}`);
     }
-    if (this.chapter === 0) this._setHint('follow');
+    if (this.chapter === 0) this._setHint('first');
     else if (!this._tabHintDone && this.chapter === 1) { this._tabHintDone = true; this._setHint('tab'); }
   }
 
@@ -317,11 +310,12 @@ export class StoryDirector {
     this._vars(o);
     if (o.story) {
       const s = this.chapterData().story;
+      if (this.chapter === 0) this.dialogue.clear();   // what is said belongs to what is done
       if (s.on_pickup && this.chainLeft === (s.chain || 1)) this.dialogue.play(s.on_pickup);
     } else {
       this.dialogue.bark('say_pickup');
     }
-    if (this.chapter === 0) this._setHint('carry');
+    if (this.chapter === 0) this._setHint(this.player.biking || this.player.driving ? 'ride' : 'mount');
   }
 
   _onDelivered(o, info) {
@@ -351,6 +345,7 @@ export class StoryDirector {
     const s = this.chapterData().story;
     this.chainLeft--;
     if (this.chainLeft > 0) { this._startStoryOrder(); return; }
+    if (this.chapter === 0) this.dialogue.clear();
     if (s.on_drop) this.dialogue.play(s.on_drop);
     if (this.chapter === 0) {
       this._setHint('');
@@ -405,7 +400,6 @@ export class StoryDirector {
     if (this.freeDrive) return;
     this._hintT += dt;
     if ((this._hintStep === 'tab' || this._hintStep === 'drive') && this._hintT > 12) this._setHint('');
-    if (this._hintStep === 'carry' && this._hintT > 10) this._setHint('');
     if (this.phase === Phase.REGULAR && this.chapter === 2 && !this.player.driving && !this._carHintDone && !this._hintStep) {
       this._setHint('car');
     }

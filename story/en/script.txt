@@ -4,24 +4,16 @@
 == prologue_call
 @call Beka
 Beka: Hello. Was it you who rode a bicycle into my Lexus yesterday?
-Nurik: I didn't ride into it. It was just standing there.
-Beka: It was standing there because it was PARKED, genius. Anyway. Repairs: one hundred and twenty thousand.
-Beka: The rental bike is scrap too, but that's between you and the rental guys, brother.
-Nurik: I don't have a hundred and twenty thousand.
-Beka: You will. I hear Greedex Eats hires any idiot. Congratulations, you qualify.
-@say
-Nurik: Well, that's not great.
+Nurik: It was just standing there.
+Beka: Repairs: one hundred and twenty thousand. Don't have it? Then deliver food, Greedex hires anyone.
 
 == prologue_order
 @push
-Zhanna: Welcome, serf! Oops. Partner. Your first order: {what} from "{pickup}". Follow the line on the road.
-Zhanna: Your company moped is already under you. The rent comes out of your tips. Don't thank us.
+Zhanna: Your first order, serf! Oops. Partner. {what}, from "{pickup}". It's right in front of you.
 
 == prologue_pickup
 @say
-Cashier: You're new? It shows. Keep the box level, plov doesn't like being shaken.
-Nurik: Who does?
-Cashier: Nobody, brother. So don't shake it.
+Cashier: New here? Keep the box level, plov hates being shaken. That's your moped over there.
 
 == prologue_drop
 @say
@@ -335,39 +327,40 @@ Zhanna: Final payment taken: {inst} som. Debt to "Beka Bakirovich": 0. We're hap
 - Zhanna: The lift in the customer's building is broken. We added time. A little. Very little.
 
 == pool:nav_start
-- TriGIS: Route ready. That doesn't mean it's right. It means it's ready.
-- TriGIS: Let's go. TriGIS knows the way. Roughly.
-- TriGIS: Route ready. Alternative route: pray.
-- TriGIS: Taking the shortest way. Shortest for TriGIS, not for you.
-- TriGIS: TriGIS: one more GIS than the competition. Let's go.
+- TriGIS: Got a route. Follow the line, leave the rest to me.
+- TriGIS: Let's go. I know the roads better than a taxi driver, and I skip the politics.
+- TriGIS: Route's up. Stick to the line, no improvising.
+- TriGIS: Found a short way. Same number of potholes.
+- TriGIS: Off we go. I promise to get you there. I don't promise your suspension.
 
 == pool:nav_turn
-- TriGIS: In {dist} metres turn {side}. {street}. If there are roadworks, don't blame TriGIS.
-- TriGIS: In {dist} metres turn {side}. Or don't. Kidding. Turn {side}.
-- TriGIS: Turn {side} in {dist} metres. Use your indicator. Nobody does here, so surprise them.
-- TriGIS: In {dist} metres turn {side}, {street}. Let the minibus through. It won't let you.
-- TriGIS: Get ready: {side} in {dist}. TriGIS can see the pothole on the corner. City hall can't.
-- TriGIS: In {dist} metres turn {side}. The taxi behind isn't honking at you. Well, it is.
-- TriGIS: Turn {side} in {dist} metres. Miss it and TriGIS won't mind. The customer will.
-- TriGIS: In {dist} metres turn {side}. Pedestrians there. They're immortal, you're not.
+- TriGIS: In {dist} metres turn {side}. {street}.
+- TriGIS: In {dist} metres turn {side}. Use the indicator, shock the neighbourhood.
+- TriGIS: In {dist} metres turn {side}. The minibus won't let you in, don't wait.
+- TriGIS: {dist} metres, then {side}. There's a pothole. It's older than you.
+- TriGIS: In {dist} metres turn {side}. {street}, if the sign's still up.
+- TriGIS: In {dist} metres turn {side}. Someone's honking behind. Just for the mood.
+- TriGIS: Get ready, {side} in {dist} metres. No second chance, it's one-way.
+- TriGIS: In {dist} metres turn {side}. A taxi will turn from the third lane. Let the artist work.
+- TriGIS: {dist} metres and {side}. Don't race the yellow, everyone else does.
 
 == pool:nav_reroute
-- TriGIS: Route changed. TriGIS knew you'd take the wrong turn. TriGIS always knows.
-- TriGIS: Where are you going, donkey? Fine. Rerouting.
-- TriGIS: New route. The old one was better, but who listens to TriGIS.
-- TriGIS: You have left the route. Also your mom's plan for your life.
-- TriGIS: Rerouting. Breathe. TriGIS is breathing too. Through a fan.
-- TriGIS: Went off the road? It's fine. Half of Bishkek drives like that.
+- TriGIS: Missed it. Fine, there's another way.
+- TriGIS: Rerouted. Now this is right too.
+- TriGIS: Wrong way. But confident, I respect that.
+- TriGIS: Found a detour. This yard will remember us.
+- TriGIS: Your own way again. Rerouting.
+- TriGIS: New route. The old one says hi.
 
 == pool:nav_arrive
-- TriGIS: You have arrived. Probably. Look around, TriGIS isn't sure either.
-- TriGIS: Finish. Look for the person who sees you as their last hope.
-- TriGIS: You're here. No parking. Park.
-- TriGIS: Arrived. Well done TriGIS. You too. But mostly TriGIS.
+- TriGIS: We're here. Stop at the circle.
+- TriGIS: Arrived. Entrance is round the back, as always.
+- TriGIS: This is it. No parking, but when did that stop anyone.
+- TriGIS: Here. The intercom's broken, just shout.
 
 == pool:nav_straight
-- TriGIS: Straight on for {dist} metres. Just straight. Even you can do it.
-- TriGIS: Going straight. Don't touch anything, all is well.
+- TriGIS: Straight on for {dist} metres. Relax.
+- TriGIS: All straight. You can even skip blinking.
 
 == pool:push_dark
 - Zhanna: You delivered 3 more orders. Your reward: the chance to deliver 3 more.
@@ -389,44 +382,45 @@ Zhanna: Final payment taken: {inst} som. Debt to "Beka Bakirovich": 0. We're hap
 
 # Riding with no job: the navigator shows the city, Greedex won't leave you alone
 == pool:nav_go
-- TriGIS: Going to: {place}. Why? You're a slacker anyway.
-- TriGIS: {place}. Let's go before TriGIS changes its mind.
-- TriGIS: Taking you here: {place}. There's no road, but drive anyway.
-- TriGIS: Next stop: {place}. Don't miss the turn, you blind mole.
-- TriGIS: {place}. Locals never go there. Locals are smart.
-- TriGIS: Stop daydreaming. {place}, follow the line on the road.
+- TriGIS: {place}. Follow the line, I'll show you.
+- TriGIS: Next stop: {place}. Getting off is optional.
+- TriGIS: Taking you to see {place}. Entry is free, so is parking, if you're quick.
+- TriGIS: {place}. Locals pass it every day and never look. You should.
+- TriGIS: Next up, {place}. Mom would approve.
 
 == pool:nav_here
-- TriGIS: {place}. Look, beautiful. OK, you looked, let's go.
-- TriGIS: You made it: {place}. You drove like a kitchen stool, but you made it.
-- TriGIS: {place}. Send your mom a photo, tell her you're at work.
-- TriGIS: Here it is: {place}. TriGIS found it. You just held the gas.
-- TriGIS: {place}. Five stars. Minus one because of you.
+- TriGIS: {place}. Pretty, right? Take the photo before someone walks in.
+- TriGIS: Here: {place}. One minute to admire, then onwards.
+- TriGIS: {place}. Just like the postcard, plus the wires.
+- TriGIS: Arrived: {place}. Send it to mom, say it's for work.
+- TriGIS: {place}. Five stars, one review, and it's mine.
 
 == pool:nav_fun
-- TriGIS: Straight on. Straight, donkey. Well done.
-- TriGIS: Pothole ahead. Pothole behind. It's Bishkek, relax.
-- TriGIS: Speed camera in two hundred metres. Smile, ugly.
-- TriGIS: Minibus on the left. Minibus on the right. Pray.
-- TriGIS: You're so slow, a grandma selling sunflower seeds just overtook you.
-- TriGIS: No traffic jams. TriGIS is shocked too.
-- TriGIS: That light has been red since 2010. Kidding. Since 2009.
-- TriGIS: If you get lost, TriGIS will say it was the plan.
-- TriGIS: TriGIS could have been a doctor. Instead it's driving a clown like you around.
-- TriGIS: Today's air has notes of coal. Breathe deep, it's free.
+- TriGIS: Pothole ahead. One behind too. Keep to the middle.
+- TriGIS: Speed camera in two hundred metres. Smile.
+- TriGIS: No traffic. Take a screenshot, nobody will believe it.
+- TriGIS: Minibus on the left. It's in charge, this is not up for debate.
+- TriGIS: Long light, this one. People have got married waiting.
+- TriGIS: The air's thick today. You could spread it on bread.
+- TriGIS: You can see the mountains. So it's a good day, and work is forbidden.
+- TriGIS: The taxi driver next to you knows how to fix the economy. Keep the window shut.
+- TriGIS: Fresh asphalt. They'll dig it up soon.
+- TriGIS: Ditch on the right. It loves phones, careful.
+- TriGIS: We're passing samsa. I don't eat, but I feel for you.
+- TriGIS: Grandma on the crossing. She won't stop. You will.
 
 == pool:nav_stand
-- TriGIS: Why did you stop, you log?
-- TriGIS: Up is gas. That tip was free.
-- TriGIS: TriGIS can wait. TriGIS has no personal life.
-- TriGIS: Did you fall asleep, vegetable?
+- TriGIS: We're standing. Standing beautifully.
+- TriGIS: No rush. The line is just lonely.
+- TriGIS: W is gas. On a phone, thumb up.
+- TriGIS: If you're waiting for a sign, this is it: go.
 
 == pool:nav_bump
-- TriGIS: Fuck! Open your eyes!
-- TriGIS: That wasn't a turn. That was a pole.
-- TriGIS: Insurance? What insurance, dummy, it's a moped.
-- TriGIS: Careful, butterfingers, TriGIS is on this moped too.
-- TriGIS: Bang. TriGIS saw nothing.
+- TriGIS: Fuck! That was not a turn.
+- TriGIS: That pole stood here since '76. Until you.
+- TriGIS: Bang. I saw nothing.
+- TriGIS: Careful, I'm on this moped too.
+- TriGIS: No insurance. We have a plaster.
 
 == pool:push_free
 - Zhanna: Riding around? With our bag? With no order? The nerve of you!
