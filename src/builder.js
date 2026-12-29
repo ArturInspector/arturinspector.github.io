@@ -8,6 +8,7 @@ import { SKYLINE, buildFoothills, buildSites } from './skyline.js';
 import { buildMuseum } from './museum.js';
 import { NightLamps } from './nightLamps.js';
 import * as THREE from 'three';
+import { hedgeField } from './hedge.js';
 import { buildMountains } from './mountains.js';
 import { uptownOwner } from './uptownOwner.js';
 import { onErkindik } from './erkindik.js';
@@ -1580,7 +1581,7 @@ if (uSnow > 0.01) {
         const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
         q.setFromAxisAngle(up, yaw);
         if (kind === 'hedge') {
-          hedges.push(new THREE.Matrix4().compose(pos.set(mx, SIDEWALK_Y + 0.55, mz), q, sc.set(1, 1.1, L)));
+          hedges.push([ax, az, bx, bz]);
           continue;
         }
         const h = kind === 'fence' ? 1.6 : 2.2;
@@ -1600,7 +1601,7 @@ if (uSnow > 0.01) {
     }
     this.lodSets.push(new InstanceLodSet(holder, 'FencePosts', posts, [{ parts: [{ geometry: new THREE.BoxGeometry(0.06, 1, 0.06), material: this.mats.iron }], maxDist: 150 }], { cell: 200 }));
     this._spawnInstanced(holder, 'FenceRails', new THREE.BoxGeometry(0.04, 0.04, 1), this.mats.iron, rails, false);
-    this._spawnInstanced(holder, 'Hedges', new THREE.BoxGeometry(0.9, 1, 1), this.mats.hedge, hedges, true);
+    if (hedges.length) this.lodSets.push(hedgeField(holder, 'Hedges', hedges, SIDEWALK_Y, LITE_GLASS));
   }
 
   // --------------------------------------------------------------- landmarks

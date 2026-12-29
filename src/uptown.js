@@ -12,6 +12,7 @@ import { makeCarProxy } from './instanceLod.js';
 import { randomPaint, getCarShadowParts } from './cars.js';
 import { seat } from './chassis.js';
 import { Field, putXf } from './field.js';
+import { hedgeField } from './hedge.js';
 import { buildPolytech } from './polytech.js';
 import { buildPrivateHouses } from './privateHouses.js';
 import { buildPublicHouses } from './publicHouses.js';
@@ -577,22 +578,15 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
     const by = [[], []];
     for (const h of this.d.hedges || []) by[h[4]].push(h);
     const box = (w, h, y) => new THREE.BoxGeometry(1, h, w).translate(0, y, 0);
-    // clipped by hand: bulging sides, an uneven top, leaves in light and shade
-    const bush = new THREE.BoxGeometry(1, 0.8, 0.8, 24, 3, 3).translate(0, 0.4, 0), P = bush.attributes.position, C = new Float32Array(P.count * 3);
-    for (let i = 0; i < P.count; i++) {
-      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), end = Math.abs(x) > 0.49, n = hash2(Math.round(x * 24) * 1.3 + y * 9.1, z * 7.7 + y * 3.1);
-      if (!end && y > 0.05) P.setXYZ(i, x + (n - 0.5) * 0.02, y * (0.94 + 0.12 * n) - 0.1 * (y > 0.7) * Math.abs(z) / 0.4, z * (0.86 + 0.24 * n));
-      const s = (0.45 + 0.55 * y / 0.8) * (0.6 + 0.8 * hash2(n * 31.7, x * 19.3));
-      C.set([0.075 * s, 0.115 * s, 0.035 * s], i * 3);
-    }
-    bush.setAttribute('color', new THREE.BufferAttribute(C, 3));
-    bush.computeVertexNormals();
-    const green = new THREE.MeshLambertMaterial({ vertexColors: true }), paint = new THREE.MeshLambertMaterial({ color: 0x2f7a4a });
+    const paint = new THREE.MeshLambertMaterial({ color: 0x2f7a4a });
     const shapes = [
-      ['UpHedges', [{ geometry: bush, material: green }], 260],
+      null,
       ['UpRails', [{ geometry: mergeGeometries([box(0.05, 0.05, 0.85), box(0.05, 0.05, 0.25), ...[-0.5, -0.25, 0, 0.25].map((x) => new THREE.BoxGeometry(0.009, 0.9, 0.06).translate(x, 0.45, 0))]), material: paint }], 160],
     ];
-    shapes.forEach(([name, parts, far], k) => {
+    if (by[0].length) this.fields.push(hedgeField(this.root, 'UpHedges', by[0], SIDEWALK_Y, new URLSearchParams(location.search).get('lite') === '1'));
+    shapes.forEach((shape, k) => {
+      if (!shape) return;
+      const [name, parts, far] = shape;
       const M = new Float32Array(by[k].length * 16);
       by[k].forEach(([ax, az, bx, bz], i) => {
         const len = Math.hypot(bx - ax, bz - az), yaw = -Math.atan2(bz - az, bx - ax);
