@@ -296,11 +296,12 @@ vec2 _p = vWPos.xz;
 ${cut ? 'if (arykCut(_p) > 0.0 || winterCut(_p)) discard;' : ''}
 ${contextMode ? '' : 'if (inApron(_p)) discard;'}
 vec2 _buv = (_p - block_rect.xy) / block_rect.zw;
-bool _inside = _buv.x > 0.0 && _buv.y > 0.0 && _buv.x < 1.0 && _buv.y < 1.0 && context_mode < 0.5;
-vec4 _sp4 = _inside ? texture2D(splat_tex, _buv) : vec4(0.0, 0.45, 0.15, 0.0);
+${contextMode ? `bool _inside = false;   // no maps out there: two samplers less, 16 is the limit
+vec4 _sp4 = vec4(0.0, 0.45, 0.15, 0.0);` : `bool _inside = _buv.x > 0.0 && _buv.y > 0.0 && _buv.x < 1.0 && _buv.y < 1.0;
+vec4 _sp4 = _inside ? texture2D(splat_tex, _buv) : vec4(0.0, 0.45, 0.15, 0.0);`}
 vec3 _sp = _sp4.rgb;
 float _w_gran = ${real ? '0.0' : 'smoothstep(0.4, 0.6, _sp4.a)'};   // uptown keeps the lane distance there (scripts/lane_mask.py)
-vec4 _ax = _inside ? texture2D(aux_tex, _buv) : vec4(1.0, 1.0, 0.3, 1.0);
+vec4 _ax = ${contextMode ? '' : '_inside ? texture2D(aux_tex, _buv) : '}vec4(1.0, 1.0, 0.3, 1.0);
 float _d_road = _ax.r * 8.0;
 float _d_wall = _ax.g * 6.0;
 float _leaf_cover = _ax.b;

@@ -1,6 +1,7 @@
 import { ERK_GLSL } from './erkindik.js';
 import { SQUARE_GLSL } from './square.js';
 import * as THREE from 'three';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { SIDEWALK_Y } from './config.js';
 import { NOISE_GLSL } from './shaders.js';
 import { ARYK, LAWN_GLSL, lawnUniforms, preciseNoise, WINTER, WINTER_GLSL, winterUniforms } from './lawn.js';
@@ -29,6 +30,43 @@ function tuft(n, spread, rng) {
   return g;
 }
 
+// Where grass can stand at all, one byte per STEP metres, worked out from the ground maps by the graphics card and read back
+// once per district: squares of tufts over roads and paving are left out before they are drawn. Generous on purpose, the
+// exact line is the shader's business. (Not a 2D canvas: the maps use alpha for data, and a canvas wipes colour where it is 0.)
+const STEP = 2;
+const _maps = new WeakMap();
+function grassMap(q, renderer) {
+  const old = _maps.get(q), of = `${q.splat?.version} ${q.aux?.version}`;
+  if (!renderer || !q.splat?.image?.width || !q.aux?.image?.width) return old || null;
+  if (old?.of === of) return old;
+  const [x, z, w, h] = q.rect, W = Math.ceil(w / STEP), H = Math.ceil(h / STEP), rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false });
+  const quad = new FullScreenQuad(new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false, toneMapped: false, uniforms: { uS: { value: q.splat }, uA: { value: q.aux }, uP: { value: new THREE.Vector2(0.25 / W, 0.25 / H) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+    fragmentShader: `varying vec2 vUv; uniform sampler2D uS, uA; uniform vec2 uP;
+void main() {
+  float on = 0.0;
+  for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) {
+    vec2 u = vUv + vec2(i, j) * uP; vec4 s = textureLod(uS, u, 0.0);
+    if (s.g > 0.10 && s.r < 0.62 && s.b < 0.52 && textureLod(uA, u, 0.0).r > 0.045) on = 1.0;
+  }
+  gl_FragColor = vec4(on);
+}` }));
+  const was = renderer.getRenderTarget(), px = new Uint8Array(W * H * 4), on = new Uint8Array(W * H);
+  renderer.setRenderTarget(rt); quad.render(renderer); renderer.readRenderTargetPixels(rt, 0, 0, W, H, px); renderer.setRenderTarget(was);
+  rt.dispose(); quad.material.dispose(); quad.dispose();
+  for (let i = 0; i < on.length; i++) on[i] = px[i * 4];
+  const m = { of, x, z, W, H, sx: W / w, sz: H / h, on };
+  _maps.set(q, m);
+  return m;
+}
+function grows(m, x, z, r) {
+  if (!m) return true;
+  const i0 = Math.max(0, Math.floor((x - r - m.x) * m.sx)), i1 = Math.min(m.W - 1, Math.floor((x + r - m.x) * m.sx)), j1 = Math.min(m.H - 1, Math.floor((z + r - m.z) * m.sz));
+  for (let j = Math.max(0, Math.floor((z - r - m.z) * m.sz)); j <= j1; j++) for (let i = i0; i <= i1; i++) if (m.on[j * m.W + i]) return true;
+  return false;
+}
+
 // The grid of tufts moves with the camera in whole cells; every tuft is a pure function of its world cell, so nothing swims.
 class GrassLayer {
   constructor(root, shared, zoneU, o) {
@@ -43,7 +81,7 @@ class GrassLayer {
     }
     this.all = new Float32Array(c);
     this.at = new THREE.InstancedBufferAttribute(this.all.slice(), 2).setUsage(THREE.DynamicDrawUsage);
-    this.seen = '';
+    this.seen = null;
     this.rad = o.cell * (TILE * 0.7072 + 1.4) + 1.2;   // of a tile, with the spread of a tuft and the bend and height of its blades
     g.setAttribute('aC', this.at);
     g.instanceCount = c.length / 2;
@@ -106,7 +144,7 @@ totalEmissiveRadiance = vTint * vH * _thru * 0.5;`);
     root.add(this.mesh);
   }
 
-  update(x, z, fx, fz, planes) {
+  update(x, z, fx, fz, planes, map) {
     const k = this.R * 0.8;   // the disc sits ahead of the camera: tufts behind it are never drawn
     this.u.uBase.value.set(Math.floor((x + fx * k) / this.cell), Math.floor((z + fz * k) / this.cell));
     this.u.uEye.value.set(x, z);
@@ -117,7 +155,7 @@ totalEmissiveRadiance = vTint * vH * _thru * 0.5;`);
       const tx = bx + T[i][0], tz = bz + T[i][1];
       let ok = true;
       for (const p of planes) if (p.normal.x * tx + p.normal.y * SIDEWALK_Y + p.normal.z * tz + p.constant < -r) { ok = false; break; }
-      if (ok) { pick.push(T[i]); key += String.fromCharCode(i); }
+      if (ok && grows(map, tx, tz, this.cell * (TILE / 2 + 1))) { pick.push(T[i]); key += String.fromCharCode(i); }
     }
     if (key === this.seen) return;
     this.seen = key;
@@ -256,7 +294,7 @@ export function installRealYard(up, zones) {
   ];
   buildAryk(root, up.b);
   const light = new YardLight(up.b.scene, up.b.shared);
-  let inZone = false;
+  let inZone = false, map = null;
   const dir = new THREE.Vector3(), list = Object.values(zones);
   // per frame, not per LOD step: the disc follows the view direction. Before the scene is sorted, so that the tufts picked here
   // are the ones drawn in this frame
@@ -268,12 +306,12 @@ export function installRealYard(up, zones) {
     const l = Math.hypot(dir.x, dir.z) || 1, p = cam.position;
     fr.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const sides = [fr.planes[0], fr.planes[1]];   // left and right: enough, and the relief does not matter for them
-    for (const y of layers) if ((y.mesh.visible = Boolean(y.weed) || shared.uSnow.value < 0.5)) y.update(p.x, p.z, dir.x / l, dir.z / l, sides);
+    for (const y of layers) if ((y.mesh.visible = Boolean(y.weed) || shared.uSnow.value < 0.5)) y.update(p.x, p.z, dir.x / l, dir.z / l, sides, map);
     light.update(p.x, p.z);
   };
   const pick = (x, z) => {
     const q = list.find(({ rect: [a, b, w, h] }) => x >= a && z >= b && x < a + w && z < b + h);
-    inZone = Boolean(q);
+    inZone = Boolean(q); map = q ? grassMap(q, up.b.renderer) : null;
     for (const y of layers) y.mesh.visible = inZone;
     if (!q) { light.update(x, z); return; }
     zu.uSplat.value = q.splat; zu.uAux.value = q.aux; zu.uRect.value.set(...q.rect); zu.uLush.value = q === zones.strip ? 1 : 0;

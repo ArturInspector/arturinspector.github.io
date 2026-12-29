@@ -55,7 +55,7 @@ export class SunExtra {
   constructor(look) {
     this.look = look;
     const l = this.light = new THREE.DirectionalLight(0xffffff, 1);
-    l.castShadow = this.on = farShadow.on;
+    l.castShadow = this.active = farShadow.on;
     const s = l.shadow, c = s.camera;
     s.mapSize.set(SIZE, SIZE); s.radius = 1.4; s.bias = -0.00025; s.normalBias = 0.45;
     s.autoUpdate = false; s.needsUpdate = true;
@@ -76,12 +76,12 @@ export class SunExtra {
 
   // before the frame: true when the far map is drawn in it
   begin() {
-    if (!this.on || !this.due || !this.dir) return false;
+    if (!this.active || !this.due || !this.dir) return false;
     this.due = false;
     const { light: l, dir: d } = this;
     l.target.position.set(this.x, 0, this.z); l.target.updateMatrixWorld();
     l.position.set(this.x + d.x * 1000, d.y * 1000, this.z + d.z * 1000); l.updateMatrixWorld();
-    const on = this.on = [], off = this.off = [];
+    const on = this.lent = [], off = this.held = [];
     this.look.scene.traverseVisible((o) => {
       if (!o.isMesh) return;
       if (o.castShadow) { if (SKIP.test(o.name)) { off.push(o); o.castShadow = false; } return; }
@@ -96,8 +96,8 @@ export class SunExtra {
   }
 
   end() {
-    for (const o of this.on) o.castShadow = false;
-    for (const o of this.off) o.castShadow = true;
-    this.on = this.off = null;
+    for (const o of this.lent) o.castShadow = false;
+    for (const o of this.held) o.castShadow = true;
+    this.lent = this.held = null;
   }
 }
