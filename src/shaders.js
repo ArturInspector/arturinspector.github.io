@@ -397,7 +397,7 @@ vec3 _grav = texture2D(gravel_albedo, _p / 2.0).rgb * 0.75;
 float _asph_hole = 0.0;
 if (_w_asph > 0.0) {
   _asph = mix(_asph, _grav, smoothstep(0.45, 0.7, fbm(_p * 0.14 + 8.0)));
-  float _cracks = smoothstep(0.4, 0.7, fbm(_p * 0.3)); if (_cracks > 0.0) _cracks *= smoothstep(0.035, 0.0, voronoi(_p * 0.45).y);
+  float _cracks = smoothstep(0.4, 0.7, fbm(_p * 0.3)); if (_cracks > 0.0) _cracks *= smoothstep(0.012 + 0.012 * _n2, 0.002, voronoi(_p * 0.45 + (vec2(vnoise(_p * 2.1), vnoise(_p * 2.1 + 17.0)) - 0.5) * 0.45 + (vec2(vnoise(_p * 9.0), vnoise(_p * 9.0 + 5.0)) - 0.5) * 0.07).y);
   _asph = mix(_asph, _asph * 0.45, _cracks);
   _asph = mix(_asph, _asph * vec3(1.15, 1.1, 1.0), smoothstep(0.55, 0.8, fbm(_p * 0.18)));
   _asph_hole = smoothstep(0.66, 0.74, fbm(_p * 0.22 + 21.0)) * (1.0 - 0.75 * _town);
