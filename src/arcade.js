@@ -4,6 +4,7 @@ import { SIDEWALK_Y, makeRng } from './config.js';
 import { box, cyl, tint } from './shapes.js';
 import { steel } from './square.js';
 import { ALATOO, inset as shrink, worldMat } from './alatoo.js';
+import { hallGlass } from './hallGlass.js';
 import { marble } from './marble.js';
 import { bannerGeometry, bannerTexture } from './banners.js';
 
@@ -62,13 +63,12 @@ export function materials(shared) {
 diffuseColor.rgb *= (0.78 + 0.34 * fbm3(_r * vec2(0.5, 0.16))) * (0.92 + 0.14 * h21(floor(_r / vec2(0.62, 4.2)))) * (1.0 - 0.45 * smoothstep(0.02 + _ra, 0.005, 0.31 - _rs) * (1.0 - smoothstep(0.1, 0.4, _ra)));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.10, 0.06), 0.35 * smoothstep(0.62, 0.78, fbm3(_r * 0.8 + 4.0)));`),
     painted: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, side: THREE.DoubleSide }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x8d9698, metalness: 0.7, roughness: 0.14, envMapIntensity: 1.3, emissive: 0xffc987, emissiveIntensity: 0 }),
+    glass: hallGlass(shared, 'arcade', { base: 0.2, storey: 6.5, depth: 9, pane: [1.25, 1.6] }),
     gold: new THREE.MeshStandardMaterial({ map: domeTexture(), metalness: 0.78, roughness: 0.3 }),
     perf: new THREE.MeshStandardMaterial({ map: perfTexture(), roughness: 0.6, side: THREE.DoubleSide }),
     steel: steel(),
     lamp: new THREE.MeshStandardMaterial({ color: 0xf6efe0, emissive: 0xffdca4, emissiveIntensity: 0.05 }),
   };
-  M.glass.onBeforeRender = () => { M.glass.emissiveIntensity = shared.uNight.value * 0.07; };
   M.lamp.onBeforeRender = () => { M.lamp.emissiveIntensity = 0.05 + shared.uNight.value * 3.2; };
   return M;
 }

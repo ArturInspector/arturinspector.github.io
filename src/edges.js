@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SIDEWALK_Y } from './config.js';
+import { parade } from './parade.js';
 
 const URL_PLACEMENTS = '/web-assets/landmarks/edges/placements.json';
 const RADIUS = { shoro: 0.9, coffee: 0.9, kiosk: 1.8, samsa: 1.7, shawarma: 1.4, fruit: 1.3, atm: 0.45, scooter: 0.6, booth: 1.3, planter: 0.55 };
@@ -30,6 +31,7 @@ export class EdgeDressing {
     }
     const groups = new Map();
     for (const it of P.items || []) {
+      if (parade(it.x, it.z)) continue;
       const k = `${it.zone}|${it.m}`;
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(it);

@@ -44,6 +44,7 @@ import { RadioPlayer } from './radio.js';
 import { HudSystem } from './hud.js';
 import { SegmentLayouts } from './layouts.js';
 import { SmallCull } from './smallCull.js';
+import { HeavyLod } from './heavyLod.js';
 import { FX_CFG } from './config.js';
 import { CityLight, cityTrees, cityUniforms, patchCityLight } from './cityLight.js';
 import { patchHeightFog, installHdri, installFx } from './fx.js';
@@ -203,7 +204,7 @@ async function boot() {
   const signals = new SignalsSystem(scene, physics);
   signals.setup(data, uptown?.d.parked);
   if (!LITE) builder.lodSets.push(new Overhead(scene, [...data.lamps.filter((l) => l[3] !== 2), ...(uptown?.d.lamps || [])], SIDEWALK_Y));
-  builder.lodSets.push({ update: (x, z) => signals.view(x, z) });
+  builder.lodSets.push({ update: (x, z) => signals.view(x, z) }, builder.heavyLod = new HeavyLod(scene));
   builder.lodSets.push(new SmallCull(['StreetFurniture', 'RoadHardware', 'FacadeDetails', 'EdgeDressing', 'SegmentLayouts', 'Fences', 'Barriers', 'Buildings'].map((n) => scene.getObjectByName(n)),
     (o) => /_L\d$/.test(o.name)));   // *_L0.. belong to the distance LOD sets
 
@@ -372,8 +373,10 @@ async function boot() {
     look.setSeason(season);
     crowd.setSeason(season);
     smoke?.setSeason(season);
-    for (const s of street?.lots?.lights || []) s.off = Boolean(s.summer) && winter;
-    if (street?.lots) { builder.nightLamps?.refresh(); builder.nightLamps?.update(builder.lampSpots, shared.uNight.value); }
+    for (const s of builder.lampSpots) if (s.summer || s.winter) s.off = s.summer ? winter : !winter;
+    for (const f of builder.seasonal || []) f(season);
+    builder.lampTiles?.touch();
+    builder.nightLamps?.refresh(); builder.nightLamps?.update(builder.lampSpots, shared.uNight.value);
     if (street) street.summer.visible = !winter;   // tables on the pavement are put away for the winter
     applySnow(winter ? 0.92 : 0.0);
     applySmog(weather === 'smog' ? 0.95 : 0.0);
@@ -943,7 +946,7 @@ async function boot() {
   }
   Object.assign(window.__CHUY__.dbg, { street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race });
   const city = CITY ? new CityLight(renderer, physics.polys, crowns) : null;
-  if (city) { cityUniforms.uCity.value.z = 1; window.__CITYU__ = cityUniforms; Object.assign(window.__CHUY__.dbg, { city, cityU: cityUniforms.uCity.value }); }
+  if (city) { builder.lampTiles = city.lamps; cityUniforms.uCity.value.z = 1; window.__CITYU__ = cityUniforms; Object.assign(window.__CHUY__.dbg, { city, cityU: cityUniforms.uCity.value }); }
   if (!CAM && params.get('warm') !== '0') {
     // without this the shaders were built while driving: stalls of 0.2-0.5 s at the first tree, parked car or wire (?warm=0 = before)
     progress(0.96, 'Готовим шейдеры…');
@@ -1105,6 +1108,7 @@ async function boot() {
     { const v = player.driving ? Math.abs(car.speed) / 34 : player.biking ? Math.abs(bike.speed) / 20 : 0; look.rush ||= 0; look.rush += (Math.min(1.2, Math.max(0, (v - 0.35) / 0.65)) - look.rush) * (1 - Math.exp(-3 * dt)); }
     look.update(dt, focus);
     city?.update(camera.position.x, camera.position.z, look._sunVec, 1, season === 'winter' ? 0.2 : 1);
+    city?.night(camera.position.x, camera.position.z, builder.lampSpots, shared.uNight.value, 6);
     builder.updateLod(camera.position);   // no-op until the camera moved 3 m
     nightTick -= dt;
     if (nightTick <= 0) {

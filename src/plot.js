@@ -5,13 +5,13 @@ import { SIDEWALK_Y, FX_CFG, makeRng, pointInPolygon } from './config.js';
 
 import { clad, Skin, flat, band } from './cladding.js';
 import { createGroundMaterial } from './shaders.js';
-import { squareMaterials, inset, bush, spray, tuft, tuftMaterial, worldMat } from './alatoo.js';
-import { spruce } from './alaarcha.js';
+import { squareMaterials, inset, bush, spray, tuft, tuftMaterial, worldMat, TUFT_FAR } from './alatoo.js';
+import { jetLamps } from './fountains.js';
+import { blueFir, blueFirMaterial } from './fir.js';
 import { InstanceLodSet } from './instanceLod.js';
 
 const Q = new URLSearchParams(globalThis.location?.search || ''), LITE = Q.get('lite') === '1';
 const PX = 4;                                    // pixels of the grass map per metre
-let firMat = null;
 
 export class Plot {
   constructor(builder, name, ring, { y = SIDEWALK_Y } = {}) {
@@ -88,12 +88,13 @@ c *= 0.86 + 0.2 * smoothstep(0.25, 0.7, fbm3(vW.xz * 0.12)); c = mix(c, c * vec3
 
   _tail(root, shared, ring, y, bare) {
     const { b } = this;
+    if (this.jets.length) b.lampSpots.push(...jetLamps(this.jets, root.position.y));
     if (this.jets.length) for (const o of spray(shared, this.jets, [], this.drops)) { o.name = `Plot_${this.name}_${o.name}`; o.frustumCulled = true; o.geometry.computeBoundingSphere(); o.geometry.boundingSphere.radius += 6; root.add(o); }
-    if (!LITE) { const tm = tuftMaterial(shared); Object.values(this.tufts).forEach(({ cols, m }, i) => { if (m.length) b.lodSets.push(new InstanceLodSet(root, `Tufts_${this.name}${i}`, m, [{ parts: [{ geometry: tuft(cols), material: tm }], maxDist: 34, cell: 40 }], { receiveShadow: true })); }); }
+    if (!LITE) { const tm = tuftMaterial(shared); Object.values(this.tufts).forEach(({ cols, m }, i) => { if (m.length) b.lodSets.push(new InstanceLodSet(root, `Tufts_${this.name}${i}`, m, [{ parts: [{ geometry: tuft(cols), material: tm }], maxDist: TUFT_FAR, cell: 40 }], { receiveShadow: true })); }); }
     if (this.firs.length) {
-      firMat ??= worldMat(shared, 'plot-fir', { vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }, 'diffuseColor.rgb *= vec3(0.95, 1.02, 1.05) * (0.62 + 0.75 * vnoise(vW.xz * 9.0 + vW.y * 7.0)) * (0.8 + 0.4 * vnoise(vW.xz * 1.3 + vW.y));');
-      const M = this.firs.map(([x, z, h]) => { const k = h * this.rng.range(1.15, 1.45); return new THREE.Matrix4().makeRotationY(this.rng.range(0, 6.28)).scale(new THREE.Vector3(k, h, k)).setPosition(x, y - 0.1, z); });
-      b.lodSets.push(new InstanceLodSet(root, `Firs_${this.name}`, M, [{ parts: [{ geometry: spruce(17, 13), material: firMat }], maxDist: 60, castShadow: true, cell: 60 }, { parts: [{ geometry: spruce(9, 8), material: firMat }], maxDist: 260, castShadow: false, cell: 120 }, { parts: [{ geometry: spruce(4, 4), material: firMat }], maxDist: 1200, castShadow: false, cell: 0 }]));
+      const firMat = blueFirMaterial(shared);
+      const M = this.firs.map(([x, z, h]) => { const k = h * this.rng.range(1.0, 1.25); return new THREE.Matrix4().makeRotationY(this.rng.range(0, 6.28)).scale(new THREE.Vector3(k, h, k)).setPosition(x, y - 0.1, z); });
+      b.lodSets.push(new InstanceLodSet(root, `Firs_${this.name}`, M, [{ parts: [{ geometry: blueFir(20), material: firMat }], maxDist: 60, castShadow: true, cell: 60 }, { parts: [{ geometry: blueFir(10), material: firMat }], maxDist: 260, castShadow: false, cell: 120 }, { parts: [{ geometry: blueFir(5), material: firMat }], maxDist: 1200, castShadow: false, cell: 0 }]));
     }
     if (!bare) b.physics.loadGround({ block_rings: [{ outer: ring, holes: [] }] });
   }

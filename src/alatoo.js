@@ -10,8 +10,13 @@ import { NOISE_GLSL } from './shaders.js';
 import { PARADE_Z, PARADE_K, paradeRing } from './square.js';
 import { box, cyl, tint } from './shapes.js';
 import { InstanceLodSet } from './instanceLod.js';
-import { lifted } from './terrain.js';
 import { clothFlag } from './flag.js';
+import { FLOWER_GLSL, TUFT_FAR, TUFT_GLSL, TUFT_SWAY, flowerAtlas, tuft } from './flowers.js';
+import { jetLamps, spray } from './fountains.js';
+import { LEAVES } from './hedge.js';
+import { buildNewYear } from './newYear.js';
+
+export { spray, tuft, TUFT_FAR };
 
 const Q = new URLSearchParams(globalThis.location?.search || '');
 export const ALATOO = Q.get('alatoo') !== '0' && Q.get('square') !== '0';
@@ -37,11 +42,17 @@ const quarters = (p) => [0, 1, 2, 3].map((k) => quarter(p, k));
 export function alaTooData(data) {
   if (!ALATOO) return;
   data.ctx_buildings = skylineData(data.ctx_buildings);
+  for (const s of [-1, 1]) for (let z = -58; z < 14; z += 14) data.lamps.push([-283.5 + s * 10.4, z, 0, 2]);                 // the alley of the White House
+  for (const x of [-335, -315, -252, -232]) data.lamps.push([x, -44 + (x + 282) * 0.019, 0, 2]);
+  for (const x of [844, 900, 916, 932]) data.lamps.push([x, 63, 0, 2]);                                                  // before TSUM
+  for (let z = -226; z < -156; z += 13.6) data.lamps.push([679, z, Math.PI / 2, 2]);                                   // in front of the opera
   const here = (x, z) => x > -58 && x < 74 && z > 5 && z < 172;
   data.buildings = data.buildings.filter((b) => Number(b.id) !== 1106163940);          // the glass post at the flag, not a house
   data.lamps = data.lamps.filter(([x, z, , k]) => !(here(x, z) && (k !== 2 || (z > 66 && z < 160 && x > -56 && x < 58))));
   for (const [x, z] of quarters(LAMP)) data.lamps.push([x, z, 0.3, 2]);
   for (const s of [-1, 1]) for (const v of [-24, 24]) data.lamps.push([...at(s * 31.5, v), 0, 2]);
+  for (const z of [-52.5, -68.4, -84.5]) for (const x of [-19.4, -7.1, 32.3, 44.4]) data.lamps.push([x, z, 0.4, 2]);   // lanterns between the beds of the north half
+  for (const [x, z] of [[-9.5, -18.5], [33, -18.5], [-14, -2], [14, -2], [-9.5, -47.5], [33, -47.5]]) data.lamps.push([x, z, 0.4, 2]);
   for (const r of ROUND) for (const [x, z] of quarters(r)) data.trees.push([x, z, 5.2, 0]);
   // no trolley wires over the square any more
   if (data.trolley) {
@@ -73,12 +84,21 @@ vW = (modelMatrix * wq).xyz; vWN = normalize(mat3(modelMatrix) * wn);`);
       .replace('#include <color_fragment>', `#include <color_fragment>\n${code}
 ${extra.dry ? '' : `if (uSnow > 0.01) { float _s = smoothstep(0.45, 0.85, vWN.y) * smoothstep(0.2, 0.7, vnoise(vW.xz * 1.3) * 0.5 + uSnow * 0.7) * uSnow; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.66, 0.72), _s); }`}`);
     if (extra.emissive) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${extra.emissive}`);
+    if (extra.rough) s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${extra.rough}`);
     if (extra.normal) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', extra.normal);
   };
   return m;
 }
 
 let M = null;
+// four floodlights on the terrace, two warm in front and two cold behind: they shine only on the monument, so they are worked
+// out in its own granite and bronze
+const LAMPS4 = [[-8.4, 9.6, '1.0, 0.76, 0.48', 1.0], [8.4, 9.6, '1.0, 0.80, 0.55', 0.85], [-8.0, -8.5, '0.62, 0.74, 1.0', 0.65], [8.0, -8.5, '0.62, 0.74, 1.0', 0.65]];
+const MANAS_LIGHT = `vec3 manasLight(vec3 w, vec3 n, vec3 col, float metal) {
+  vec3 o = w - vec3(${MANAS[0].toFixed(1)}, ${(TERRACE + 0.3).toFixed(2)}, ${MANAS[1].toFixed(1)}), sum = vec3(0.0), v = normalize(cameraPosition - w); if (dot(o.xz, o.xz) > 60.0 || o.y < -0.1) return sum; vec3 l; float d, k;
+  ${LAMPS4.map(([x, z, c, p]) => `l = vec3(${x.toFixed(1)}, 0.0, ${z.toFixed(1)}) - o; d = dot(l, l); l /= sqrt(d); k = ${(p * 190).toFixed(1)} / (d + 60.0); sum += vec3(${c}) * k * (col * max(dot(n, l), 0.0) * mix(0.55, 2.6, metal) + (0.03 + metal * col * 1.6) * pow(max(dot(n, normalize(l + v)), 0.0), mix(38.0, 14.0, metal)));`).join('\n  ')}
+  return sum;
+}`;
 export function squareMaterials(shared) {
   if (M) return M;
   M = {
@@ -87,17 +107,24 @@ export function squareMaterials(shared) {
     stone: worldMat(shared, 'stone', { vertexColors: true, roughness: 0.7 }, `float _g = vnoise(vW.xz * 38.0 + vW.y * 31.0) * 0.5 + vnoise(vW.xz * 90.0 - vW.y * 70.0) * 0.5;
 float _st = smoothstep(0.35, 0.8, vnoise(vec2(vW.x * 1.7 + vW.z * 1.3, vW.y * 0.6)));
 diffuseColor.rgb *= (0.80 + 0.34 * _g) * mix(1.0, 0.82, _st * step(vWN.y, 0.5));`),
-    // salmon granite in blocks, no two alike
-    granite: worldMat(shared, 'granite', { vertexColors: true, roughness: 0.5 }, `vec3 _n = abs(vWN);
-vec2 _b = (_n.y > 0.7 ? vW.xz : _n.x > _n.z ? vW.zy : vW.xy) / vec2(1.05, 0.56);
-float _r = floor(_b.y); _b.x += h21(vec2(_r, 3.0)) * 0.9; vec2 _i = floor(_b), _e = min(fract(_b), 1.0 - fract(_b)) * vec2(1.05, 0.56);
-float _k = h21(_i + 7.0), _aa = fwidth(vW.y) + fwidth(vW.x) + fwidth(vW.z);
-vec3 _c = mix(vec3(0.50, 0.225, 0.150), vec3(0.62, 0.315, 0.215), _k) * (0.86 + 0.24 * h21(_i + 19.0));
-_c *= 0.86 + 0.28 * vnoise(vW.xz * 34.0 + vW.y * 29.0);
-_c = mix(_c, _c * 0.42, (1.0 - smoothstep(0.004, 0.013 + _aa, min(_e.x, _e.y))) * (1.0 - smoothstep(0.03, 0.22, _aa)));
-diffuseColor.rgb *= _c;`),
+    // rose granite: sawn plates with a hair joint, polished; pink feldspar, grey quartz and black mica close up
+    granite: worldMat(shared, 'granite', { vertexColors: true, roughness: 0.4 }, `vec3 _n = abs(vWN); const vec2 _S = vec2(1.6, 0.8);
+vec2 _p = _n.y > 0.7 ? vW.xz : _n.x > _n.z ? vW.zy : vW.xy, _b = _p / _S; float _r = floor(_b.y); _b.x += 0.5 * mod(_r, 2.0);
+vec2 _i = floor(_b), _f = fract(_b), _e = min(_f, 1.0 - _f) * _S; vec2 _fw = fwidth(_p); float _aa = max(_fw.x, _fw.y), _k = h21(_i + 7.0), _k2 = h21(_i + 19.0);
+vec3 _c = mix(vec3(0.245, 0.160, 0.133), vec3(0.310, 0.212, 0.180), _k); float _v = 0.5, _s1 = 1.0 - smoothstep(0.004, 0.018, _aa), _s2 = 1.0 - smoothstep(0.0025, 0.010, _aa);
+_c *= 0.92 + 0.16 * fbm3(_p * 1.1 + _k * 30.0);
+if (_s1 > 0.0) { vec2 _q = mat2(0.85, 0.53, -0.53, 0.85) * _p; _v = vnoise(_q * 64.0 + _k * 40.0); float _m = vnoise(_q.yx * 128.0 + _k2 * 31.0); _c = mix(_c, vec3(0.400, 0.275, 0.232), smoothstep(0.60, 0.85, _v) * 0.65 * _s1); _c = mix(_c, vec3(0.270, 0.255, 0.245), smoothstep(0.36, 0.20, _v) * 0.6 * _s1); _c = mix(_c, vec3(0.070, 0.060, 0.056), smoothstep(0.72, 0.88, _m) * 0.65 * _s1);
+  if (_s2 > 0.0) _c *= 1.0 + 0.45 * (vnoise(_p * 210.0) - 0.5) * _s2; }
+float _jw = max(0.0022, 0.7 * _aa), _j = (1.0 - smoothstep(_jw, _jw * 2.0, min(_e.x, _e.y))) * min(1.0, 0.0045 / _jw); _c *= 1.0 - 0.62 * _j;
+vec2 _bw = max(vec2(0.007), 1.4 * vec2(_aa)); vec2 _bn = (1.0 - smoothstep(vec2(0.0), _bw, _e)) * sign(_f - 0.5) * min(vec2(1.0), 0.016 / _bw) + (vec2(_k, _k2) - 0.5) * 0.022;
+float _gr = clamp(0.24 + 0.14 * _k2 + 0.16 * (_v - 0.5) * _s1 + 0.4 * _j + 0.10 * step(0.7, _n.y), 0.16, 0.9);
+if (_n.y < 0.7) { float _st = smoothstep(0.55, 0.9, vnoise(vec2((vW.x + vW.z) * 2.4, vW.y * 0.22)));  _c *= 1.0 - 0.16 * _st; _gr += 0.10 * _st; }
+diffuseColor.rgb *= _c;`, { head: MANAS_LIGHT, rough: 'roughnessFactor = _gr;',
+      normal: `#include <normal_fragment_maps>
+{ vec3 _u = _n.y > 0.7 ? vec3(1.0, 0.0, 0.0) : _n.x > _n.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), _w = _n.y > 0.7 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0); normal = normalize(normal + (viewMatrix * vec4(_u * _bn.x + _w * _bn.y, 0.0)).xyz * 0.55); }`,
+      emissive: 'totalEmissiveRadiance += diffuseColor.rgb * vec3(0.075, 0.069, 0.061) * (1.0 - uNight) * (1.0 - smoothstep(0.2, 0.7, vWN.y));\nif (uNight > 0.01) totalEmissiveRadiance += manasLight(vW, normalize(vWN), diffuseColor.rgb, 0.0) * uNight;' }),
     bronze: worldMat(shared, 'bronze', { vertexColors: true, roughness: 0.46, metalness: 0.62, side: THREE.DoubleSide }, `float _p = vnoise(vW.xy * 1.7 + vW.z) * 0.6 + vnoise(vW.zy * 6.0) * 0.4;
-diffuseColor.rgb *= mix(vec3(0.165, 0.135, 0.095), vec3(0.15, 0.175, 0.14), smoothstep(0.3, 0.75, _p + vWN.y * 0.18));`),
+diffuseColor.rgb *= mix(vec3(0.165, 0.135, 0.095), vec3(0.15, 0.175, 0.14), smoothstep(0.3, 0.75, _p + vWN.y * 0.18));`, { head: MANAS_LIGHT, emissive: 'if (uNight > 0.01) totalEmissiveRadiance += manasLight(vW, normalize(vWN) * (gl_FrontFacing ? 1.0 : -1.0), diffuseColor.rgb * 1.7, 1.0) * uNight;' }),
     brass: new THREE.MeshStandardMaterial({ color: 0xc79a4a, metalness: 0.8, roughness: 0.35 }),
     // a carpet of marigolds and salvia: blossoms near, the mean colour far
     flowers: worldMat(shared, 'flowers', { vertexColors: true, roughness: 0.95 }, FLOWER_GLSL),
@@ -105,20 +132,15 @@ diffuseColor.rgb *= mix(vec3(0.165, 0.135, 0.095), vec3(0.15, 0.175, 0.14), smoo
 diffuseColor.rgb *= (0.62 + 0.5 * vnoise(vW.xz * 1.4 + uTime * 0.35)) * (1.0 - 0.28 * step(0.93, max(_t.x, _t.y)));
 float _fo = vnoise(vW.xz * 4.0 + vec2(uTime * 0.6, -uTime * 0.4)) * vnoise(vW.xz * 11.0 - uTime * 0.9) * (0.6 + 0.8 * vnoise(vW.xz * 0.45)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.69), smoothstep(0.34, 0.62, _fo) * 0.5 * (1.0 - 0.8 * smoothstep(35.0, 130.0, distance(vW, cameraPosition))));`, {
       normal: `vec2 _wp = vW.xz; vec3 _wn = normalize(vec3((vnoise(_wp * 5.2 + uTime * 1.1) - 0.5) * 0.34 + (vnoise(_wp * 13.0 - uTime * 1.7) - 0.5) * 0.2, 1.0, (vnoise(_wp * 5.7 - uTime * 0.9 + 9.0) - 0.5) * 0.34 + (vnoise(_wp * 12.0 + uTime * 1.5 + 4.0) - 0.5) * 0.2));
-normal = normalize((viewMatrix * vec4(mix(_wn, vec3(0.0, 1.0, 0.0), uSnow), 0.0)).xyz);` }),
-    leaf: worldMat(shared, 'leaf', { vertexColors: true, roughness: 0.95 }, 'diffuseColor.rgb *= (0.45 + 0.9 * vnoise(vW.xz * 17.0 + vW.y * 23.0)) * (0.7 + 0.5 * vnoise(vW.zy * 31.0 + vW.x * 11.0));'),
+normal = normalize((viewMatrix * vec4(mix(_wn, vec3(0.0, 1.0, 0.0), uSnow), 0.0)).xyz);`,
+      emissive: `if (uNight > 0.01) { vec2 _cq = vW.xz * 0.9; float _c1 = 1.0 - abs(vnoise(_cq * 1.7 + uTime * 0.5) * 2.0 - 1.0), _c2 = 1.0 - abs(vnoise(_cq * 2.9 - uTime * 0.6 + 7.0) * 2.0 - 1.0), _cs = _c1 * _c1 * _c2 * _c2; totalEmissiveRadiance += uNight * (1.0 - uSnow) * mix(vec3(0.012, 0.055, 0.11), vec3(0.10, 0.34, 0.46), _cs * _cs * 1.6) * (0.7 + 0.6 * vnoise(vW.xz * 0.25)); }` }),
+    leaf: worldMat(shared, 'leaf', { vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }, `vec3 _ln = abs(vWN); vec2 _lp = _ln.y > 0.6 ? vW.xz : _ln.x > _ln.z ? vW.zy : vW.xy; float _lk = 1.0 - smoothstep(12.0, 40.0, distance(vW, cameraPosition)); vec4 _lf = vec4(0.0, 0.0, 0.6, 0.5); if (_lk > 0.0) _lf = mix(_lf, lfLeaf(_lp * 34.0), _lk);
+diffuseColor.rgb *= (0.26 + 1.15 * _lf.z) * mix(vec3(0.72, 0.85, 0.68), vec3(1.45, 1.32, 0.92), _lf.w) * (0.72 + 0.5 * vnoise(vW.xz * 3.0 + vW.y * 4.0));`, { head: LEAVES, normal: '#include <normal_fragment_maps>\nnormal = normalize(normal + vec3(_lf.xy, 0.0) * 0.5);' }),
     steel: new THREE.MeshStandardMaterial({ color: 0x9aa1a6, metalness: 0.75, roughness: 0.36 }),
     glass: new THREE.MeshStandardMaterial({ color: 0x9fb6c0, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.2, depthWrite: false }),
   };
   return M;
 }
-const FLOWER_GLSL = `vec2 _q = vW.xz; float _d = distance(vW, cameraPosition), _near = 1.0 - smoothstep(12.0, 55.0, _d);
-vec3 _b = diffuseColor.rgb; _b.g *= 0.55 + 0.95 * vnoise(_q * 0.55 + 3.0); _b *= 0.78 + 0.45 * vnoise(_q * 1.9);
-float _fa = fwidth(_q.x) + fwidth(_q.y), _cov = mix(0.62, smoothstep(0.34, 0.56, vnoise(_q * 4.6) * 0.6 + vnoise(_q * 10.0 + 7.0) * 0.4), 1.0 - smoothstep(0.08, 0.35, _fa));
-vec3 _far = mix(vec3(0.045, 0.080, 0.020), _b, _cov * 0.88);
-if (_near > 0.0) { vec2 _v = voronoiFast(_q * 6.5); vec3 _c = _b * (0.75 + 0.75 * fract(_v.y * 7.31)); _far = mix(_far, mix(vec3(0.035, 0.07, 0.016), _c, smoothstep(0.52, 0.24, _v.x)), _near); }
-diffuseColor.rgb = mix(_far, vec3(0.085, 0.06, 0.045), smoothstep(0.2, 0.5, uSnow));`;
-
 function flagTexture() {
   const c = document.createElement('canvas'); c.width = 1200; c.height = 720;
   const g = c.getContext('2d'); g.fillStyle = '#e3051b'; g.fillRect(0, 0, 1200, 720); g.translate(600, 360);
@@ -143,50 +165,6 @@ function carpetTexture() {
 }
 
 // --- water in the air
-export function spray(shared, jets, sheets, drops) {
-  const pos = [], q = [], p = [], idx = [], N = 7;
-  for (const [x, y, z, h, w] of jets) {
-    const ph = Math.abs(Math.sin(x * 12.9 + z * 78.2)), k = pos.length / 3;
-    for (let i = 0; i <= N; i++) for (const s of [-1, 1]) { pos.push(x, y, z); q.push(s, i / N); p.push(h, ph, w, 0); }
-    for (let i = 0; i < N; i++) { const a = k + i * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
-  }
-  for (const [ax, az, bx, bz, y0, y1] of sheets) {
-    const k = pos.length / 3, L = Math.hypot(bx - ax, bz - az);
-    for (const [x, y, z, s, t] of [[ax, y0, az, 0, 0], [bx, y0, bz, L, 0], [ax, y1, az, 0, 1], [bx, y1, bz, L, 1]]) { pos.push(x, y, z); q.push(s, t); p.push(0, 0, 0, 1); }
-    idx.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aQ', new THREE.Float32BufferAttribute(q, 2)); g.setAttribute('aP', new THREE.Float32BufferAttribute(p, 4)); g.setIndex(idx);
-  const U = { uTime: shared.uTime, uNight: shared.uNight, uSnow: shared.uSnow };
-  const light = 'vec3 lit(vec3 c, float id) { vec3 n = mix(vec3(0.10, 0.22, 0.75), vec3(0.62, 0.12, 0.55), step(0.5, id)); return mix(c, n * 1.15 + 0.10, uNight); }';
-  const m = new THREE.Mesh(g, lifted(new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: `attribute vec2 aQ; attribute vec4 aP; varying vec2 vQ; varying vec4 vP; uniform float uTime;
-void main() { vQ = aQ; vP = aP; vec3 p = position;
-  if (aP.w < 0.5) { float t = aQ.y; vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), cameraPosition - position)); p += r * aQ.x * aP.z * (0.16 + 1.05 * pow(t, 1.3)); p.y += aP.x * t * (0.94 + 0.06 * sin(uTime * 3.0 + aP.y * 20.0)); p.x += 0.10 * aP.x * t * t * 0.5; }
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
-    fragmentShader: `${NOISE_GLSL}
-varying vec2 vQ; varying vec4 vP; uniform float uTime; uniform float uNight; uniform float uSnow; ${light}
-void main() { float a; vec3 c = vec3(0.86, 0.90, 0.93);
-  if (vP.w > 0.5) { float s = vnoise(vec2(vQ.x * 13.0, vQ.y * 1.2 + uTime * 2.4)) * 0.55 + vnoise(vec2(vQ.x * 41.0, vQ.y * 2.6 + uTime * 4.4)) * 0.5; a = 0.16 + smoothstep(0.35, 0.95, s) * 0.5; c *= 0.82 + 0.2 * s; }
-  else { float s = vQ.x, t = vQ.y, ph = vP.y;
-    float n = vnoise(vec2(s * 4.0 + ph * 9.0, t * 6.0 - uTime * 3.0 + ph * 20.0)), n2 = vnoise(vec2(s * 15.0 - ph * 4.0, t * 21.0 - uTime * 6.5));
-    float core = exp(-s * s * mix(9.0, 2.6, t)) * smoothstep(1.0, 0.72, abs(s));
-    a = core * mix(1.0, n * 0.95 + n2 * 0.55, smoothstep(0.1, 0.6, t)) * (1.0 - smoothstep(0.55 + 0.35 * n, 1.0, t)); a = clamp(a * 1.25, 0.0, 0.92); c *= 0.80 + 0.3 * n2; }
-  a *= 1.0 - smoothstep(0.1, 0.4, uSnow); if (a < 0.012) discard; gl_FragColor = vec4(lit(c, step(0.5, fract(vP.y * 7.0))), a); }` })));
-  m.name = 'AlaTooJets'; m.renderOrder = 3; m.frustumCulled = false;
-  // drops that fall around the jets
-  const rng = makeRng(8), o = [], v = [], h = [];
-  for (const [x, y, z, H, spread, n] of drops) for (let i = 0; i < (LITE ? n / 2 : n); i++) { const a = rng.range(0, 6.283), r = Math.sqrt(rng.next()) * spread; o.push(x, y, z); v.push(rng.next(), Math.cos(a) * r, Math.sin(a) * r); h.push(H * rng.range(0.65, 1.0)); }
-  const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.Float32BufferAttribute(o, 3)); dg.setAttribute('aV', new THREE.Float32BufferAttribute(v, 3)); dg.setAttribute('aH', new THREE.Float32BufferAttribute(h, 1));
-  const pts = new THREE.Points(dg, lifted(new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false,
-    vertexShader: `attribute vec3 aV; attribute float aH; uniform float uTime; varying float vA;
-void main() { float t = fract(uTime * 0.62 + aV.x); vec3 p = position; p.y += aH * 4.0 * t * (1.0 - t) - t * t * 0.6; p.xz += aV.yz * t; vA = 0.55 * smoothstep(0.0, 0.25, t); vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_PointSize = clamp(26.0 / max(1.0, -mv.z), 1.0, 5.0); vA *= clamp(60.0 / max(1.0, -mv.z), 0.15, 1.0); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `varying float vA; uniform float uNight; uniform float uSnow; ${light}
-void main() { float r = length(gl_PointCoord - 0.5); if (r > 0.5) discard; gl_FragColor = vec4(lit(vec3(0.88, 0.93, 0.97), 0.0), vA * smoothstep(0.5, 0.15, r) * (1.0 - smoothstep(0.1, 0.4, uSnow))); }` })));
-  pts.frustumCulled = false; pts.renderOrder = 4; pts.name = 'AlaTooDrops';
-  return [m, pts];
-}
-
 const area = (r) => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
 // the same outline d metres further in
 export function inset(ring, d) {
@@ -203,21 +181,22 @@ const slab = (ring, y0, y1, holes = []) => {
 };
 const circle = (x, z, r, n = 28) => Array.from({ length: n }, (_, i) => [x + Math.cos(i / n * 6.28319) * r, z + Math.sin(i / n * 6.28319) * r]);
 // a clipped bush with an uneven skin
-export function bush(rng, s, tall = 1) {
+export function bush(rng, s, tall = 1, loose = 0) {
   const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, o = rng.range(0, 40);
   for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = s * (1 + 0.13 * Math.sin(x * 9 + o) * Math.sin(y * 8 + z * 7 + o) + 0.06 * Math.sin(x * 23 + z * 19 + o)) * (tall > 1.4 ? 1 - 0.45 * Math.max(0, y) : 1); p.setXYZ(i, x * k, y * s * tall * (0.94 + 0.06 * Math.sin(x * 31 + z * 27)), z * k); }
-  g.computeVertexNormals(); return g;
+  g.computeVertexNormals(); if (!loose || LITE) return g;
+  // shoots that stick out break the round outline
+  const P = [...p.array], N = [...g.attributes.normal.array], U = [...g.attributes.uv.array], n = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), q = new THREE.Vector3();
+  for (let i = 0; i < loose; i++) {
+    const k = Math.floor(rng.next() * p.count); q.fromBufferAttribute(p, k); n.fromBufferAttribute(g.attributes.normal, k); if (n.y < -0.3) continue;
+    a.set(rng.range(-1, 1), rng.range(-0.2, 1), rng.range(-1, 1)).cross(n).normalize().multiplyScalar(s * rng.range(0.05, 0.09)); b.copy(n).multiplyScalar(s * rng.range(0.13, 0.26)).addScaledVector(a, rng.range(-1, 1));
+    for (const [x, y] of [[-1, 0], [1, 0], [0, 1]]) { P.push(q.x + a.x * x + b.x * y, q.y + a.y * x + b.y * y, q.z + a.z * x + b.z * y); N.push(n.x, n.y, n.z); U.push(0, 0); }
+  }
+  const o2 = new THREE.BufferGeometry(); for (const [k, A, c] of [['position', P, 3], ['normal', N, 3], ['uv', U, 2]]) o2.setAttribute(k, new THREE.Float32BufferAttribute(A, c)); return o2;
 }
 
-// a tuft of blossoms for one instance
-const bloom = (r, hex, a, x, y, z) => {   // six notched petals round a raised, darker heart
-  const N = 12, p = [], c = [], A2 = new THREE.Color(hex), B2 = A2.clone().multiplyScalar(0.42), q = new THREE.Euler(0.5 * Math.sin(a * 3), a, 0.5 * Math.cos(a * 2)), v = new THREE.Vector3();
-  for (let i = 0; i < N; i++) for (const [t, k] of [[-1, 0], [i, 1], [i + 1, 1]]) { const w = t < 0 ? 0 : r * (t % 2 ? 0.72 : 1), e = t * Math.PI * 2 / N; v.set(Math.cos(e) * w, k ? -r * 0.12 : r * 0.30, -Math.sin(e) * w).applyEuler(q); p.push(x + v.x, y + v.y, z + v.z); (k ? A2 : B2).toArray(c, c.length); }
-  const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g2.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g2.setAttribute('normal', new THREE.Float32BufferAttribute(p.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); return g2; };
-export const tuft = (cols) => { const l = []; for (let i = 0; i < 9; i++) { const a = i * 2.4, r = 0.04 + 0.022 * i, y = 0.15 + 0.022 * ((i * 5) % 4); l.push(bloom(0.040 + 0.008 * (i % 3), cols[i % cols.length], a, Math.cos(a) * r, y, Math.sin(a) * r)); }
-  for (let i = 0; i < 9; i++) { const a = i * 0.7 + 0.2, q = tint(new THREE.PlaneGeometry(0.07, 0.17).rotateX(-0.75).translate(0, 0.075, 0.07 + 0.06 * (i % 3)).rotateY(a), [0x35591c, 0x476f26, 0x2c4c18][i % 3]); q.deleteAttribute('uv'); l.push(q); } return mergeGeometries(l); };
 let _tm = null;
-export const tuftMaterial = (shared) => (_tm ??= worldMat(shared, 'tuft', { vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }, 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.075, 0.05), smoothstep(0.2, 0.5, uSnow));'));
+export const tuftMaterial = (shared) => (_tm ??= worldMat(shared, 'tuft2', { map: flowerAtlas(), alphaTest: 0.42, vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }, TUFT_GLSL, { vpos: TUFT_SWAY }));
 
 export async function buildAlaToo(builder, holder) {
   const { shared, physics } = builder, m = squareMaterials(shared), g = new THREE.Group(), rng = makeRng(2309);
@@ -255,7 +234,7 @@ export async function buildAlaToo(builder, holder) {
   }
   // thin red cloth: lit from the front or glowing with the sun behind it
   const cloth = worldMat(shared, 'cloth', { map: flagTexture(), roughness: 0.8, side: THREE.DoubleSide }, 'diffuseColor.rgb *= 0.96;', { dry: true, uniforms: { uSunDir: shared.uSunDir }, head: 'uniform vec3 uSunDir;',
-    emissive: 'totalEmissiveRadiance += diffuseColor.rgb * (abs(dot(normalize(vWN), uSunDir)) * 0.42 + 0.10) * (1.0 - uNight * 0.45);' });
+    emissive: 'totalEmissiveRadiance += diffuseColor.rgb * (abs(dot(normalize(vWN), uSunDir)) * 0.42 + 0.10) * (1.0 - uNight * 0.45) + diffuseColor.rgb * uNight * (0.42 + 0.40 * abs(vWN.x * 0.6 + vWN.z * 0.8));' });   // searchlights hold it at night
   const flag = clothFlag(cloth, shared, 15, 9.4, LITE); flag.position.set(fx + 0.12, 43.7, fz); flag.rotation.y = 0.25; flag.castShadow = true; g.add(flag);
 
   // ---- the monument on its terrace
@@ -327,11 +306,17 @@ export async function buildAlaToo(builder, holder) {
   const arc = (r0, r1, a0, a1, y0, y1, n = 40) => { const pt = (r, a) => at(Math.sin(a) * r, -67.3 + Math.cos(a) * r), o = []; for (let i = 0; i <= n; i++) o.push(pt(r1, a0 + (a1 - a0) * i / n)); for (let i = n; i >= 0; i--) o.push(pt(r0, a0 + (a1 - a0) * i / n)); return slab(o, y0, y1); };
   const END = 0.575; for (let i = 0; i < 5; i++) put('stone', arc(106.5 + i * 1.05, 107.55 + i * 1.05 + (i === 4 ? 7 : 0), -END, END, -0.05, 0.02 + i * 0.022), i === 4 ? 0xbfb8ad : i % 2 ? 0x8b6f63 : 0xa98f82);
   const crate = (x, z, a, big) => { const X = turn(x, z, 0, a); put('painted', box(2.5, 0.8, 1.0, 0, 0.5, 0), 0x33302d, X); put('painted', box(2.3, 0.05, 0.8, 0, 0.9, 0), 0x2a2018, X);
-    for (let i = 0; i < 3; i++) put('leaf', bush(rng, rng.range(0.38, 0.5)).translate(-0.75 + i * 0.75, 1.12, rng.range(-0.1, 0.1)), [0x5d7a35, 0x4c6b30, 0x6a8439][i], X); if (big) put('leaf', bush(rng, 0.42, 2.9).translate(0, 1.9, 0), 0x3f5e34, X); physics.addBox(x, z, 2.5, 1.0, -a, 1.2); };
+    for (let i = 0; i < 3; i++) put('leaf', bush(rng, rng.range(0.38, 0.5), 1, 26).translate(-0.75 + i * 0.75, 1.12, rng.range(-0.1, 0.1)), [0x5d7a35, 0x4c6b30, 0x6a8439][i], X); if (big) put('leaf', bush(rng, 0.42, 2.9, 40).translate(0, 1.9, 0), 0x3f5e34, X); physics.addBox(x, z, 2.5, 1.0, -a, 1.2); };
   for (let i = -10; i <= 10; i++) for (const [r, sk] of [[113.0, 2], [124.6, 2]]) { const a = i * 6.0 / r; if (Math.abs(i) <= sk || Math.abs(a) > 0.54) continue; const [x, z] = at(Math.sin(a) * r, -67.3 + Math.cos(a) * r); crate(x, z, A - a, i % 3 === 0); }
   { const pt = (u, v, y) => { const [x, z] = at(u, v); return new THREE.Vector3(x, y, z); }, a = pt(-12.8, 40.8, 0.4), b = pt(12.8, 40.8, 0.4), c = pt(12.8, 59.5, 1.9), d = pt(-12.8, 59.5, 1.9);
     const q = new THREE.BufferGeometry().setFromPoints([d, c, b, d, b, a]); q.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0], 2)); q.computeVertexNormals();
-    const carpet = worldMat(shared, 'carpet', { map: carpetTexture(), roughness: 0.95 }, FLOWER_GLSL.replace('_b.g *= 0.55 + 0.95 * vnoise(_q * 0.55 + 3.0);', '')); const cm = new THREE.Mesh(q, carpet); cm.receiveShadow = true; cm.name = 'FlowerSlope'; g.add(cm);
+    if (!LITE) {   // the pattern planted: the colour of every clump is read off the picture
+      const pic = carpetTexture().image, W = pic.width, H2 = pic.height, px = pic.getContext('2d').getImageData(0, 0, W, H2).data, xs = [], cs = [], mm = new THREE.Matrix4();
+      for (let u = -12.6; u < 12.7; u += 0.31) for (let v = 41.0; v < 59.4; v += 0.31) { const U = u + rng.range(-0.1, 0.1), V = v + rng.range(-0.1, 0.1), i = (Math.min(W - 1, Math.max(0, Math.round((U + 12.8) / 25.6 * W))) + Math.min(H2 - 1, Math.max(0, Math.round((1 - (V - 40.8) / 18.7) * H2))) * W) * 4, [x, z] = at(U, V), k = rng.range(0.72, 0.98);
+        xs.push(mm.makeRotationY(rng.range(0, 6.28)).scale(new THREE.Vector3(k, k * 0.85, k)).setPosition(x, SIDEWALK_Y + 0.36 + (V - 40.8) / 18.7 * 1.5, z).clone()); const c = new THREE.Color().setRGB(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255, THREE.SRGBColorSpace); if (px[i + 1] > px[i]) c.multiplyScalar(0.62); cs.push(c); }
+      builder.lodSets.push(new InstanceLodSet(holder, 'TuftsSlope', xs, [{ parts: [{ geometry: tuft([0xffffff]), material: tuftMaterial(shared) }], maxDist: TUFT_FAR }], { cell: 14, colors: cs, tintAll: true }));
+    }
+    const carpet = worldMat(shared, 'carpet', { map: carpetTexture(), roughness: 0.95 }, FLOWER_GLSL.replace('_b = mix(_b, _b * vec3(1.05, 0.52, 0.60), 0.75 * smoothstep(0.50, 0.66, vnoise(_q * 0.55 + 3.0)))', '_b = _b')); const cm = new THREE.Mesh(q, carpet); cm.receiveShadow = true; cm.name = 'FlowerSlope'; g.add(cm);
     const side = (p, r) => { const u = new THREE.Vector3(r.x, 0, r.z), v = new THREE.Vector3(p.x, 0, p.z), o = [p, r, u, p, u, v, u, r, p, v, u, p], e = new THREE.BufferGeometry().setFromPoints(o); e.computeVertexNormals(); put('stone', e, 0xb5aca0); }; side(b, a); side(c, b); side(d, c); side(a, d);
     const [x, z] = at(0, 50.1); physics.addBox(x, z, 25.6, 18.7, -A, 1.9); }
   for (let i = 0; i < 16; i++) { const [x, z] = at(-56 + i * 7.5, 63.5); put('steel', cyl(0.09, 0.05, 11.5, x, 0, z, 8)); physics.addCircle(x, z, 0.12, 8); }   // a row of bare flagpoles along Kiev street
@@ -348,12 +333,16 @@ export async function buildAlaToo(builder, holder) {
 
   for (const [k, list] of Object.entries(P)) { const o = add(mergeGeometries(list.map((q) => (q.index ? q.toNonIndexed() : q))), m[k], g, !['water', 'glass', 'flowers'].includes(k), `AlaToo_${k}`); if (k === 'glass') o.renderOrder = 2; }
   for (const o of spray(shared, jets, sheets, drops)) g.add(o);
+  builder.lampSpots.push(...jetLamps(jets, SIDEWALK_Y));
+  for (const [x, z, , p] of LAMPS4) { add(new THREE.BoxGeometry(0.5, 0.36, 0.34).rotateY(Math.atan2(-x, -z)).translate(mx + x, TERRACE + 0.2, mz + z), m.steel, g, false, 'FloodLamp'); builder.lampSpots.push({ x: mx + x * 1.12, y: SIDEWALK_Y + TERRACE + 1.5, z: mz + z * 1.12, color: z > 0 ? 0xffc88a : 0xa8c0ff, intensity: 9 * p, reach: 22, dark: true }); }
+  for (const [dx, dz] of [[-6.6, -4.2], [7.8, -4.2], [-6.6, 3.0], [7.8, 3.0]]) { const [x, z] = at(dx, dz, FLAG); builder.lampSpots.push({ x, y: SIDEWALK_Y + 1.9, z, color: 0xe8f0ff, intensity: 5, reach: 15, dark: true }); }
 
   // blossoms that stand up near the camera
   if (!LITE) {
     const tm = tuftMaterial(shared);
-    [[0xe0560c, 0xd8420c, 0xe8740f], [0xb3140f, 0xc7240f, 0xa81010], [0xf0c215, 0xe6b010, 0xc9cf2a]].forEach((cols, i) => { if (clumps[i].length) builder.lodSets.push(new InstanceLodSet(holder, `Tufts${i}`, clumps[i], [{ parts: [{ geometry: tuft(cols), material: tm }], maxDist: 34 }], { cell: 14 })); });
+    [[0xe0560c, 0xd8420c, 0xe8740f], [0xb3140f, 0xc7240f, 0xa81010], [0xf0c215, 0xe6b010, 0xc9cf2a]].forEach((cols, i) => { if (clumps[i].length) builder.lodSets.push(new InstanceLodSet(holder, `Tufts${i}`, clumps[i], [{ parts: [{ geometry: tuft(cols), material: tm }], maxDist: TUFT_FAR }], { cell: 14 })); });
   }
+  buildNewYear(builder, holder);
   builder.stats.alatoo = { jets: jets.length, bowls: bowls.length, tufts: clumps.reduce((s, q) => s + q.length, 0) };
   builder.stats.landmarks += 2;
 }

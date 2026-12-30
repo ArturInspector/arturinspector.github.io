@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { makeRng } from './config.js';
 import { msUniforms, MS_PARS } from './weather.js';
+import { NOISE_GLSL } from './shaders.js';
+import { MIRROR_GLSL } from './mirror.js';
 
 // Shop windows with a room behind them (interior mapping): the pane is flat, the ray of the eye goes on through it and meets
 // shelves, a floor and a ceiling with lamps. Four kinds of shop: groceries, clothes, a cafe, household goods.
@@ -83,14 +85,16 @@ export function windowRooms(mesh, scale = 1, low = 0) {
 
 export function windowGlass(mat, shared, trade = true) {   // trade: wide panes below are shops; theatres, museums and a university have none
   if (mat.userData.room) return; mat.userData.room = true; tex ??= goods();
-  mat.map = null; mat.color.set(0x0b0d0f); mat.roughness = 0.07; mat.metalness = 0; mat.envMapIntensity = 1.5;
+  mat.map = null; mat.color.set(0x0b0d0f); mat.roughness = 0.07; mat.metalness = 0; mat.envMapIntensity = 0.7;
   mat.customProgramCacheKey = () => `window-room-${trade}`;
   mat.onBeforeCompile = (s) => {
-    s.uniforms.tGoods = { value: tex }; s.uniforms.uNight = shared.uNight;
+    s.uniforms.tGoods = { value: tex }; s.uniforms.uNight = shared.uNight; s.uniforms.uSnow = shared.uSnow;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aWin; attribute vec2 aWinId; varying vec4 vWin; varying vec2 vWinId; varying vec3 vRoomP; varying vec3 vRoomN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWin = aWin; vWinId = aWinId; vRoomP = (modelMatrix * vec4(position, 1.0)).xyz; vRoomN = mat3(modelMatrix) * objectNormal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-uniform sampler2D tGoods; uniform float uNight; varying vec4 vWin; varying vec2 vWinId; varying vec3 vRoomP; varying vec3 vRoomN;
+${NOISE_GLSL}
+uniform sampler2D tGoods; uniform float uNight, uSnow; varying vec4 vWin; varying vec2 vWinId; varying vec3 vRoomP; varying vec3 vRoomN;
+${MIRROR_GLSL}
 float wh(float a) { return fract(sin(a * 12.9898 + 4.1) * 43758.5453); }
 vec4 winLook() {                                                   // colour of what is behind the pane; w: share of the frame
   float id = floor(vWinId.x + 0.5), base = vWinId.y; vec4 wp = vWin; if (id < 0.5) return vec4(0.02, 0.022, 0.025, 0.0);
@@ -132,7 +136,9 @@ vec4 winLook() {                                                   // colour of 
 }`)
       .replace('#include <color_fragment>', `#include <color_fragment>\nvec4 winC = winLook(); diffuseColor.rgb = mix(diffuseColor.rgb, ${trade} && vWin.z > 1.9 && vWin.w > 1.5 && vWinId.y < 1.6 ? vec3(0.09, 0.095, 0.10) : vec3(0.62, 0.61, 0.58), winC.a);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, winC.a);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += winC.rgb * (1.0 - winC.a) * (1.0 - 0.7 * pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 4.0));');
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{ vec3 wv = normalize(vRoomP - cameraPosition), wn = normalize(vRoomN); if (dot(wv, wn) > 0.0) wn = -wn; float wi = vWinId.x + floor(vWin.x / 0.95) * 3.0, wF = 0.13 + 0.87 * pow(1.0 - abs(dot(wv, wn)), 4.0);   // every sash hangs a little differently and catches its own piece of the street
+  wn = normalize(wn + (vec3(wh(wi), wh(wi + 5.0), wh(wi + 9.0)) - 0.5) * 0.05); totalEmissiveRadiance += (winC.rgb * (1.0 - 0.75 * wF) + cityMirror(reflect(wv, wn), vRoomP) * wF * mix(0.95, 0.7, uNight)) * (1.0 - winC.a); }`);
   };
   mat.needsUpdate = true;
 }

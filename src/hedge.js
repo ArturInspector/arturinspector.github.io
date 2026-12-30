@@ -6,7 +6,7 @@ import { Field } from './field.js';
 // leaves and shoots that break the straight edge of the box. Every run of hedge is laid out of such metres.
 const H = 0.9, W = 0.8;
 
-const LEAVES = /* glsl */`
+export const LEAVES = /* glsl */`
 vec2 lfHash(vec2 p) { vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
 // nearest leaf: xy = its tilt, z = depth between the leaves, w = its own tone
 vec4 lfLeaf(vec2 p) {

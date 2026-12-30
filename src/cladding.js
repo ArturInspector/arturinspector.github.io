@@ -20,7 +20,7 @@ float cJoint(float d, float j, float px) { float w = max(px, j); return (1.0 - s
  * glow: GLSL, light of the evening on the point vW with the normal cN; code: GLSL after everything else (c = colour)
  */
 export function clad(shared, key, o = {}, params = {}) {
-  const { w = 1.2, h = 0.6, shift = 0.5, joint = 0.0025, bevel = 0.008, dark = 0.5, tones = [0x9a9a96, 0xb4b3ad, 0x7e7e7b], rare = 0.05, grain = 0.5, gloss = [0.45, 0.7], tilt = 0.012, streak = 0.4, foot = 0.8, y0 = 0.15, attr = false, glow = '', code = '', bounce = 0.06 } = o;
+  const { w = 1.2, h = 0.6, shift = 0.5, joint = 0.0025, bevel = 0.008, dark = 0.5, tones = [0x9a9a96, 0xb4b3ad, 0x7e7e7b], rare = 0.05, grain = 0.5, gloss = [0.45, 0.7], tilt = 0.012, streak = 0.4, foot = 0.8, y0 = 0.15, attr = false, glow = '', code = '', bounce = 0.06, head = '', emit = '' } = o;
   const m = worldMat(shared, `clad-${key}`, { roughness: 0.6, vertexColors: true, ...params }, `
 vec3 wN = normalize(vWN) * (gl_FrontFacing ? 1.0 : -1.0), T, B; vec2 P; float wall = 1.0 - step(0.72, abs(wN.y));
 ${attr ? `P = vS; { vec3 px = dFdx(vW), py = dFdy(vW); vec2 sx = dFdx(vS), sy = dFdy(vS); float s = sign(sx.x * sy.y - sy.x * sx.y + 1e-12); T = normalize((px * sy.y - py * sx.y) * s + 1e-9); B = normalize((py * sx.x - px * sy.x) * s + 1e-9); }`
@@ -44,9 +44,9 @@ vec2 bw = max(vec2(${f(bevel)}), 1.4 * fw), bn = (1.0 - smoothstep(vec2(0.0), bw
 cN = normalize(wN + (T * bn.x + B * bn.y) * 0.55 + (T * (k - 0.5) + B * (k2 - 0.5)) * ${f(tilt)} * near + (T * (g1 - 0.5) + B * (g2 - 0.5)) * ${f(0.05 * grain)} * s2);
 ${code}
 diffuseColor.rgb *= c;`, {
-    vhead: 'attribute vec2 aS; varying vec2 vS;', vpos: '#include <begin_vertex>\nvS = aS;', head: HEAD,
+    vhead: 'attribute vec2 aS; varying vec2 vS;', vpos: '#include <begin_vertex>\nvS = aS;', head: HEAD + head,
     normal: '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(cN, 0.0)).xyz);',
-    emissive: `totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.92, 0.82) * ${f(bounce)} * (1.0 - uNight) * (1.0 - smoothstep(0.0, 0.8, cN.y));${glow ? `\nif (uNight > 0.01) { vec3 gl = vec3(0.0); ${glow} totalEmissiveRadiance += diffuseColor.rgb * gl * uNight; }` : ''}`,
+    emissive: `totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.92, 0.82) * ${f(bounce)} * (1.0 - uNight) * (1.0 - smoothstep(0.0, 0.8, cN.y));${glow ? `\nif (uNight > 0.01) { vec3 gl = vec3(0.0); ${glow} totalEmissiveRadiance += diffuseColor.rgb * gl * uNight; }` : ''}${emit}`,
   });
   const base = m.onBeforeCompile;
   m.onBeforeCompile = (s) => { base(s); s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(cRough, 0.06, 1.0);'); };

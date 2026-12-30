@@ -5,19 +5,21 @@
 //   patchCityLight()   before the first material compiles
 //   new CityLight()    after the city is built; update() every frame works out the squares that came into reach, one at a time
 import * as THREE from 'three';
+import { LampTiles, LAMP_LIGHT, lampPars } from './lampLight.js';
 
 const CROWNS = 256;                                                  // side of a square of trees, metres
 // phones get a smaller map of 2 m a texel, both bounces in one layer, and a tile now and then: a sixteenth of the memory, a quarter of the work a tile
 const SMALL = typeof location !== 'undefined' && /[?&]lite=1/.test(location.search);
 const N = SMALL ? 512 : 1024, T = 64, M = SMALL ? 2 : 1, TX = T / M, RING = N / T, PAD = 64, SRC = SMALL ? 128 : 256;      // side of the map and of a tile in metres, metres a texel, texels a tile, tiles across, margin seen round a tile, its height picture
 const LAYERS = SMALL ? 3 : 4, SUN = LAYERS - 1;                        // sky, bounce (ground, walls), sun
+export const LAMPS = typeof location !== 'undefined' && !/[?&](lampmap|citylight)=0/.test(location.search);      // two more layers: the lamps of the evening (src/lampLight.js)
 const LEVELS = [0.5, 4, 10, 20], REACH = (RING / 2 - 1) * T;         // metres above the ground; where the map is surely ready
 const same = (o) => { o.clone = () => o; return o; };                // three.js clones the uniforms of every material: these stay one object
 
-const map = new THREE.WebGLArrayRenderTarget(N / M, N / M, LAYERS, { depthBuffer: false, type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: false });
+const map = new THREE.WebGLArrayRenderTarget(N / M, N / M, LAYERS + (LAMPS ? 2 : 0), { depthBuffer: false, type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: false });
 map.texture.isRenderTargetTexture = false;                            // else cloneUniforms() drops it
 same(map.texture);
-export const cityUniforms = { cityTex: { value: map.texture }, uCity: { value: same(new THREE.Vector4(0, 0, 0, 1)) } };   // x, z of the camera, strength, bounce
+export const cityUniforms = { cityTex: { value: map.texture }, uCity: { value: same(new THREE.Vector4(0, 0, 0, 1)) }, uLampK: { value: same(new THREE.Vector4(0, 0, 0, 0)) } };   // x, z of the camera, strength, bounce
 
 export const cityOn = { yes: false, small: SMALL };   // for look.js, before the map itself is there
 
@@ -46,10 +48,10 @@ vec4 cityLight( vec3 view, vec3 n ) {
   r.y *= 0.5 - 0.5 * w.y;
   return mix( vec4( 1.0, 0.0, 0.0, 1.0 ), r, f );
 }
-#endif
+${LAMPS ? lampPars(N, LAYERS, REACH) : ''}#endif
 `;
   let b = C.lights_fragment_begin;
-  b = b.replace('IncidentLight directLight;', '#ifdef CITY_LIGHT\n\tvec4 cityL = cityLight( - vViewPosition, geometryNormal );\n#endif\nIncidentLight directLight;');
+  b = b.replace('IncidentLight directLight;', `#ifdef CITY_LIGHT\n\tvec4 cityL = cityLight( - vViewPosition, geometryNormal );\n#endif\nIncidentLight directLight;${LAMPS ? LAMP_LIGHT : ''}`);
   // beyond the shadow map the sun of the city map takes over
   const at = 'getDirectionalLightInfo( directionalLight, directLight );';
   if (!b.includes(at) || !b.includes('cityL')) { console.warn('cityLight: three.js has changed'); return; }
@@ -146,6 +148,7 @@ void main() { ivec2 c = ivec2( vUv * ${TX.toFixed(1)} ) + 1;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
     this.tri = new THREE.Mesh(g, this.mLit); this.tri.frustumCulled = false; this.quad = new THREE.Scene(); this.quad.add(this.tri); this.quad.matrixWorldAutoUpdate = false;
     renderer.initRenderTarget(map);
+    this.lamps = LAMPS ? new LampTiles({ map, first: LAYERS, T, TX, M, RING, raw, u, city: this }) : null;
   }
 
   // roofs and crowns seen from above, highest wins
@@ -179,15 +182,21 @@ void main() { ivec2 c = ivec2( vUv * ${TX.toFixed(1)} ) + 1;
 
   _tile(ix, iz) {
     const r = this.r, draw = (mat, rt, layer) => { this.tri.material = mat; r.setRenderTarget(rt, layer); r.render(this.quad, this.cam); };
+    this._heights(ix, iz);
+    draw(this.mLit, this.lit); draw(this.mRays, this.rays);
+    const m = (v) => ((v % RING) + RING) % RING; map.viewport.set(m(ix) * TX, m(iz) * TX, TX, TX); map.scissor.copy(map.viewport); map.scissorTest = true;
+    for (let i = 0; i < LAYERS; i++) draw(this.mCopy[i], map, i);
+    this.stats.tiles++;
+  }
+
+  // the picture of roofs and crowns round a tile
+  _heights(ix, iz) {
+    const r = this.r;
     this.uTile.value.set(ix * T, iz * T, T, 0); this.uSrc.value.set(ix * T - PAD, iz * T - PAD, 1 / (T + 2 * PAD), 0);
     for (const o of this.near) o.visible = false;
     this.near = []; const c = (v) => Math.floor(v / CROWNS), x0 = ix * T - PAD - 12, z0 = iz * T - PAD - 12, w = T + 2 * PAD + 24;      // 12 m: the widest crown
     for (let a = c(x0); a <= c(x0 + w); a++) for (let b = c(z0); b <= c(z0 + w); b++) { const o = this.crowns.get(`${a},${b}`); if (o) { o.visible = true; this.near.push(o); } }
     r.setRenderTarget(this.src); r.clear(); r.render(this.shapes, this.cam);
-    draw(this.mLit, this.lit); draw(this.mRays, this.rays);
-    const m = (v) => ((v % RING) + RING) % RING; map.viewport.set(m(ix) * TX, m(iz) * TX, TX, TX); map.scissor.copy(map.viewport); map.scissorTest = true;
-    for (let i = 0; i < LAYERS; i++) draw(this.mCopy[i], map, i);
-    this.stats.tiles++;
   }
 
   // n: how many squares to work out now
@@ -205,11 +214,23 @@ void main() { ivec2 c = ivec2( vUv * ${TX.toFixed(1)} ) + 1;
     if (!todo.length) { this.done = key; return 0; }
     if (SMALL && n === 1 && todo.length < 40 && (this.skip = (this.skip || 0) + 1) % 4) return todo.length;
     todo.sort((a, b) => a[0] - b[0]);
+    this._guard(() => { for (const [, ix, iz, s, k] of todo.slice(0, todo.length > 60 && !SMALL ? Math.max(n, 6) : n)) { this._tile(ix, iz); this.have[s] = k; } });
+    return todo.length;
+  }
+
+  // own passes between the frames: the renderer gets everything back as it was
+  _guard(work) {
     const r = this.r, rt = r.getRenderTarget(), layer = r.getActiveCubeFace(), auto = r.autoClear, col = r.getClearColor(new THREE.Color()), al = r.getClearAlpha(), tone = r.toneMapping, sh = r.shadowMap.enabled;
     r.autoClear = false; r.setClearColor(0x000000, 0); r.shadowMap.enabled = false;
-    for (const [, ix, iz, s, k] of todo.slice(0, todo.length > 60 && !SMALL ? Math.max(n, 6) : n)) { this._tile(ix, iz); this.have[s] = k; }
+    work();
     r.setRenderTarget(rt, layer); r.autoClear = auto; r.setClearColor(col, al); r.toneMapping = tone; r.shadowMap.enabled = sh;
-    return todo.length;
+  }
+
+  // the lamps of the evening: night 0..1, n squares now
+  night(x, z, spots, night, n = 1) {
+    if (!this.lamps) return 0;
+    cityUniforms.uLampK.value.x = night;
+    return night > 0 ? this.lamps.update(x, z, spots, n) : 0;
   }
 }
 

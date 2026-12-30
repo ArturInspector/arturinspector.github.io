@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lighter } from './lod.js';
 import { SIDEWALK_Y } from './config.js';
 import { benchPosts } from './peds.js';
-import { paint, box, rod, wheel, rnd, board, posters } from './dressing.js';
+import { paint, box, rod, wheel, rnd, board, posters, vertexMat } from './dressing.js';
+import { onSquare, ROWS } from './parade.js';
 
 // The second layer of a living street, over dressing.js: street traders with their goods and buyers, concrete bowls and beds of
 // flowers, water machines, advertising columns, bicycle racks, cabinets, flags on the lamp posts of the avenues. Everything is
@@ -192,6 +193,17 @@ export function busy(dr, F, mat, lists) {
   const spot = (x, z, yaw, r, f) => [x + Math.cos(yaw) * r + Math.sin(yaw) * f, z - Math.sin(yaw) * r + Math.cos(yaw) * f];
   const free = (x, z) => !ph.resolveCircle(x, z, 0.3, SIDEWALK_Y).hit && !dr.path.any(x, z, 0.1) && ph.groundHeight(x, z) > 0.1;
   const buyers = (x, z, yaw, r, n, seed) => { for (let k = 0; k < n; k++) { if (rnd(seed + k, x) < 0.25) continue; const [a, b] = spot(x, z, yaw, (k - (n - 1) / 2) * 0.85 + (rnd(k, z) - 0.5) * 0.3, r + 0.55 + rnd(z, k) * 0.35); if (free(a, b)) posts.push({ x: a, z: b, yaw: yaw + PI + (rnd(a, b) - 0.5) * 0.7, kind: 'stand', still: true }); } };
+  for (const [x0, z0, x1, z1, dx, dz] of ROWS) {
+    const len = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / len, uz = (z1 - z0) / len, yaw = Math.atan2(dx, dz), n = Math.floor(len / 4.4), hue = Math.floor(rnd(x0, z0) * 5);
+    for (let i = 0; i <= n; i++) {
+      const s = (len - n * 4.4) / 2 + i * 4.4, x = x0 + ux * s, z = z0 + uz * s; if (Math.abs(s - len / 2) < 4.6) continue;
+      const kind = ['bowl', 'bench', 'bowl', 'bed'][i % 4];
+      if (kind === 'bed') { if (![-1.3, 0, 1.3].every((q) => room(x + ux * q, z + uz * q, 0.75, 0.3, true))) continue; beds[hue % 3].push([x, z, Math.atan2(-uz, ux)]); for (const q of [-1.3, 0, 1.3]) taken.add(x + ux * q, z + uz * q, 0.8); ph.addCircle(x, z, 0.8, 0.35); }
+      else if (!room(x, z, 0.7, 0.3, true)) continue;
+      else if (kind === 'bowl') { hues[hue].push([x, z, i]); taken.add(x, z, 0.66); ph.addCircle(x, z, 0.6, 0.7); }
+      else { put(lists.bench, x, z, yaw, 0.5, 0.9); if (room(x + ux * 1.35, z + uz * 1.35, 0.02, 0.2, true)) put(lists.bin, x + ux * 1.35, z + uz * 1.35, 0, 0.2, 0.8); }
+    }
+  }
   (d.lanes || []).forEach((l, li) => {
     const every = EVERY[l.hw] * (LITE ? 2 : 1); if (!every || !l.pts || l.pts.length < 2) return;
     const big = l.hw === 'primary' || l.hw === 'secondary'; let s = every * rnd(li, 5), run = 0, n = 0;
@@ -237,7 +249,7 @@ export function busy(dr, F, mat, lists) {
       for (; s < run + len; s += 21 * (0.5 + rnd(li, n * 3.3))) {
         const X = ax + ux * (s - run), Z = az + uz * (s - run), side = rnd(X, Z) < 0.5 ? 1 : -1; n++;
         let v = rnd(Z * 0.31, X * 0.83) * all, k = 0; while (k < WALK.length - 1 && (v -= WALK[k][1]) > 0) k++;
-        const name = WALK[k][0], K = KINDS.find((q) => q[0] === name), R = K ? K[1] : name === 'bench' ? 0.75 : name === 'bed' ? 0.95 : 0.66;
+        const name = WALK[k][0] === 'SL_cabinet' && onSquare(X, Z) ? 'bowl' : WALK[k][0], K = KINDS.find((q) => q[0] === name), R = K ? K[1] : name === 'bench' ? 0.75 : name === 'bed' ? 0.95 : 0.66;
         for (const sd of [side, -side]) { let done = false; for (const w of [R + 0.95, R + 2, R + 3.4]) {
           const rx = -uz * sd, rz = ux * sd, x = X + rx * w, z = Z + rz * w, yaw = Math.atan2(-rx, -rz); if (!room(x, z, R, 0.55)) continue;
           if (name === 'bench') { put(lists.bench, x, z, yaw, 0.5, 0.9); const a = x + ux * 1.25, b = z + uz * 1.25; if (room(a, b, 0.02, 0.4)) put(lists.bin, a, b, 0, 0.2, 0.8); }
@@ -252,8 +264,9 @@ export function busy(dr, F, mat, lists) {
   });
   const one = (g, extra = []) => [[{ geometry: g, material: mat }, ...extra]], two = (g, k = 0.22, extra = []) => [[{ geometry: g, material: mat }, ...extra], [{ geometry: lighter(g, k, 0.05, 0.3), material: mat }, ...extra]];
   const sign = (kind) => [board(kind, dr.shared)];
-  hues.forEach((q, i) => { const [a, b] = bowl(i); F(`SL_planter${i}`, [[{ geometry: a, material: mat }], [{ geometry: b, material: mat }]], q, 150, 24); });
-  beds.forEach((q, i) => { const [a, b] = bed(i); F(`SL_planterbed${i}`, [[{ geometry: a, material: mat }], [{ geometry: b, material: mat }]], q, 150, 24); });
+  const green = vertexMat(dr.shared);
+  hues.forEach((q, i) => { const [a, b] = bowl(i); F(`SL_planter${i}`, [[{ geometry: a, material: green }], [{ geometry: b, material: green }]], q, 150, 24); });
+  beds.forEach((q, i) => { const [a, b] = bed(i); F(`SL_planterbed${i}`, [[{ geometry: a, material: green }], [{ geometry: b, material: green }]], q, 150, 24); });
   F('SL_seeds_summer', two(seeds()), L.SL_seeds_summer, 170, 30); F('SL_fruitmelon_summer', two(melons(), 0.25, sign('melon')), L.SL_melon_summer, 180, 34);
   F('SL_books', two(books()), L.SL_books, 150, 30); F('SL_clothes', two(clothes(), 0.5), L.SL_clothes, 160, 40);
   F('SL_ice_summer', two(icebox(), 0.5, sign('ice')), L.SL_ice_summer, 170, 34); F('SL_corn_summer', two(popcorn(), 0.25, sign('corn')), L.SL_corn_summer, 170, 34);
