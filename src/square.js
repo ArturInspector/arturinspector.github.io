@@ -24,6 +24,17 @@ const f = (v) => v.toFixed(4);
 export const SQUARE_GLSL = `
 float sqD(vec2 p) { return p.y - ${f(Z0)} - ${f(K)} * p.x; }
 bool inApron(vec2 p) { float d = sqD(p); return ${ON} && ((p.x > ${f(X0)} && p.x < ${f(X1)} && d > -0.4 && d < ${f(DEPTH)}) || (${PARADE} && p.x > -59.0 && p.x < 76.5 && p.y < 39.6 && p.y > ${f(PARADE_Z)} + ${f(PARADE_K)} * p.x)); }
+// lawns round the museum, a walk of slabs left along its podium; two more in the court of «Агропром»
+bool squareLawn(vec2 p) {
+  if (!${PARADE}) return false;
+  if (p.x > -60.0 && p.x < 49.0 && p.y > 204.0 && p.y < 214.0) { float cx = abs(p.x + 6.0); return cx > 22.0 && cx < 22.0 + (p.y - 204.0) * 1.6; }
+  if (p.x < -43.0 || p.x > 71.0 || p.y < -181.0 || p.y > -112.0) return false;
+  vec2 q = p - vec2(18.7, -147.0); q = vec2(q.x * 0.9976 + q.y * 0.0694, q.y * 0.9976 - q.x * 0.0694);
+  float d = max(abs(q.x) - 26.8, abs(q.y) - 27.3);
+  return d > 11.0 && abs(p.x - 14.0) > 40.0;
+}
+// slabs from the monument to the museum: no blade grows between them, whatever the map says
+bool slabbed(vec2 p) { return ${PARADE} && p.x > -48.0 && p.x < 75.0 && p.y > -183.0 && p.y < 9.0 && !squareLawn(p); }
 bool pinkKerb(vec2 p) { return ${ON} && p.x > -76.0 && p.x < 77.0 && p.y > 20.0 && p.y < 72.0; }
 `;
 // needs h21, vnoise, fbm3
@@ -74,15 +85,6 @@ vec3 slabPave(vec2 p, out vec2 nrm) {
   nrm = (way * 0.30 * (1.0 - smoothstep(0.003, 0.014 + aa, m)) + (vec2(r, fract(k * 7.7)) - 0.5) * 0.020 + (vec2(v, g) - 0.5) * 0.018) * near;
   slabRough = clamp(0.40 + 0.20 * fract(r * 13.7) + 0.26 * (wear - 0.3) + 0.18 * stain + 0.5 * joint, 0.30, 0.95);
   return mix(c, vec3(0.115, 0.105, 0.095), joint * 0.9) * (0.60 + 0.36 * wear) * (1.0 - 0.14 * stain);
-}
-// lawns round the museum, a walk of slabs left along its podium; two more in the court of «Агропром»
-bool squareLawn(vec2 p) {
-  if (!${PARADE}) return false;
-  if (p.x > -60.0 && p.x < 49.0 && p.y > 204.0 && p.y < 214.0) { float cx = abs(p.x + 6.0); return cx > 22.0 && cx < 22.0 + (p.y - 204.0) * 1.6; }
-  if (p.x < -43.0 || p.x > 71.0 || p.y < -181.0 || p.y > -112.0) return false;
-  vec2 q = p - vec2(18.7, -147.0); q = vec2(q.x * 0.9976 + q.y * 0.0694, q.y * 0.9976 - q.x * 0.0694);
-  float d = max(abs(q.x) - 26.8, abs(q.y) - 27.3);
-  return d > 11.0 && abs(p.x - 14.0) > 40.0;
 }
 // 0 nothing, 1 clover, 2 slabs, 3 and 3.2 slabs whatever the map says
 float squareKind(vec2 p) {

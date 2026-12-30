@@ -12,6 +12,8 @@ import { buildCircus } from './circus.js';
 import { buildVictory } from './victory.js';
 import { ringZone } from './ringGround.js';
 import { heroSkin, heroWash, heroRooms, heroSign } from './heroes.js';
+import { tsumFront } from './tsumFront.js';
+import { filmPosters } from './filmPosters.js';
 import { whiteHouseYard, operaGroup, sinkBlock } from './whitehouse.js';
 import { NightLamps } from './nightLamps.js';
 import { LAMPS } from './cityLight.js';
@@ -1710,7 +1712,7 @@ if (uSnow > 0.01) {
       }
       if (HEROES && lm.name === 'white_house') whiteHouseYard(this, holder);
       if (HEROES && lm.name === 'opera_ballet') operaGroup(this, holder, heroWash(lm.name));
-      if (lm.name === 'tsum_aichurek') this._hasTsumHero = true;
+      if (lm.name === 'tsum_aichurek') { this._hasTsumHero = true; if (HEROES) tsumFront(this, holder); }
       const [lx, lz] = b.outer[0], st = (this.data.uptown || PHONE) && this.data.start, away = st ? Math.hypot(lx - st.x, lz - st.z) : 0;
       const put = async () => {
       try {
@@ -1739,6 +1741,7 @@ if (uSnow > 0.01) {
             for (const m of [o.material].flat()) if (/^shop_interior/.test(m?.name || '')) shopInterior(m, this.shared);
             if (HEROES && lm.name === 'opera_ballet' && o.material?.name === 'opera_trim') { node.updateMatrixWorld(true); root.updateMatrixWorld(true); sinkBlock(o, root === node || root.parent ? o.matrixWorld : node.matrixWorld.clone().multiply(o.matrixWorld)); }
             if (HEROES) heroSign(o, this.shared);
+            if (HEROES && lm.name === 'ala_too_cinema') filmPosters(o, this.shared);
             if (HEROES && heroSkin(lm.name, o, this.shared, node.position.y)) return;
             const pane = HEROES && !LITE_GLASS && o.material?.name ? heroRooms(lm.name, o.material) : null;
             if (/glass/.test(o.material?.name || '') && !/stained|panel/.test(o.material.name) && !o.material.map && !LITE_GLASS) {

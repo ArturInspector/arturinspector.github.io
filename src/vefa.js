@@ -173,7 +173,7 @@ export function buildVefa(up) {
   };
   const poster = canvas(256, 256, (g) => { const q = g.createLinearGradient(0, 0, 256, 256); q.addColorStop(0, '#0d2fd0'); q.addColorStop(0.5, '#4f7dff'); q.addColorStop(1, '#1b1a8c'); g.fillStyle = q; g.fillRect(0, 0, 256, 256); g.strokeStyle = 'rgba(235,240,255,0.75)'; g.lineWidth = 3; for (let i = 0; i < 9; i++) { g.beginPath(); g.arc(128, 128, 16 + i * 12, i, i + 4.4); g.stroke(); } });
   mats.poster = M({ map: poster, emissive: 0xffffff, emissiveMap: poster, emissiveIntensity: 0.35 });
-  const led = lifted(createLedScreenMaterial(shared)); led.fragmentShader = led.fragmentShader.replace('vec2(192.0, 240.0)', 'vec2(640.0, 144.0)').replace('vec3 ad(float i, vec2 p) {', 'vec3 ad(float i, vec2 p) { p.x *= 4.0; i = mod(i + floor(p.x), 4.0); p.x = fract(p.x);'); mats.screen = led;
+  const led = lifted(createLedScreenMaterial(shared)); led.fragmentShader = led.fragmentShader.replace('vec2(300.0, 376.0)', 'vec2(640.0, 144.0)').replace('vec3 ad(float i, vec2 p) {', 'vec3 ad(float i, vec2 p) { p.x *= 4.0; i = mod(i + floor(p.x), 4.0); p.x = fract(p.x);'); mats.screen = led;
   for (const [k, list] of Object.entries(bins)) {
     const m = new THREE.Mesh(mergeGeometries(list), mats[k]); m.name = `Vefa_${k}`; if (!['screen', 'poster', 'inner'].includes(k)) mats[k].side = THREE.DoubleSide;
     m.castShadow = ['panel', 'tower', 'red', 'white', 'column', 'tent', 'roof'].includes(k); m.receiveShadow = true; root.add(m);

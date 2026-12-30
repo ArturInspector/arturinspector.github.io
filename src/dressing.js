@@ -134,11 +134,13 @@ export function board(kind, shared) {
 // roughness and metal lie in the uv of the small models; metal above 1 is a lamp: it burns from dusk, 2 is a bulb, 1.2 embers
 const NIGHT = { value: 0 }; let night = NIGHT, clock = { value: 0 };
 export const lights = (shared) => { night = shared.uNight || NIGHT; clock = shared.uTime || clock; };
-export const vertexMat = () => {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.defines = { ...m.defines, USE_UV: '' }; m.customProgramCacheKey = () => 'street-life';
+export const vertexMat = (shared = null) => {   // with `shared`: flowers, which wither and go under the snow in winter
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.defines = { ...m.defines, USE_UV: '' }; m.customProgramCacheKey = () => (shared ? 'street-flowers' : 'street-life');
   m.onBeforeCompile = (s) => {
     s.uniforms.uNight = night; s.uniforms.uTime = clock; s.vertexShader = WEAR.vertex(s.vertexShader);
-    s.fragmentShader = WEAR.fragment(s.fragmentShader).replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = min(1.0, mod(vUv.x, 2.0) + wrRough);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vUv.y > 1.05 ? 0.0 : vUv.y * (1.0 - min(1.0, wrRough * 2.0));').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * max(0.0, vUv.y - 1.05) * (0.12 + 5.0 * uNight);');
+    if (shared) s.uniforms.uSnow = shared.uSnow;
+    s.fragmentShader = WEAR.fragment(s.fragmentShader).replace('#include <common>', `#include <common>\nuniform float uNight;${shared ? '\nuniform float uSnow;' : ''}`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = min(1.0, mod(vUv.x, 2.0) + wrRough);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vUv.y > 1.05 ? 0.0 : vUv.y * (1.0 - min(1.0, wrRough * 2.0));').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * max(0.0, vUv.y - 1.05) * (0.12 + 5.0 * uNight);');
+    if (shared) s.fragmentShader = s.fragmentShader.replace('float roughnessFactor = min(1.0, mod(', `{ float mx = max(vColor.r, max(vColor.g, vColor.b)), sat = 1.0 - min(vColor.r, min(vColor.g, vColor.b)) / max(mx, 1e-3), w = smoothstep(0.2, 0.5, uSnow), live = smoothstep(0.30, 0.50, sat); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.10, 0.075, 0.05), vec3(0.74, 0.77, 0.82), step(0.35, fract(sin(dot(floor(vColor.rgb * 40.0), vec3(12.9, 78.2, 37.7))) * 437.5))), w * live); }\n  float roughnessFactor = min(1.0, mod(`);
   };
   return m;
 };
@@ -224,7 +226,7 @@ export class Dressing {
     for (const l of d.ped_paths || []) for (let i = 1; i < l.length; i++) { const [ax, az] = l[i - 1], [bx, bz] = l[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 1.6); for (let k = 0; k <= n; k++) path.add(ax + (bx - ax) * k / n, az + (bz - az) * k / n); }
     const paved = (x, z) => { const h = ph.groundHeight(x, z); return h > 0.1 && h < 0.2; };
     // room for a thing of radius r: pavement under all of it, nothing in the way, nobody's path through it
-    const room = (x, z, r, way = 0.75) => !parade(x, z) && !taken.any(x, z, r + 0.5) && !cross.any(x, z, r) && !path.any(x, z, r + way) && paved(x, z) && paved(x + r, z) && paved(x - r, z) && paved(x, z + r) && paved(x, z - r) && !ph.resolveCircle(x, z, r + 0.25, SIDEWALK_Y).hit;
+    const room = (x, z, r, way = 0.75, row = false) => (row || !parade(x, z)) && !taken.any(x, z, r + 0.5) && !cross.any(x, z, r) && !path.any(x, z, r + way) && paved(x, z) && paved(x + r, z) && paved(x - r, z) && paved(x, z + r) && paved(x, z - r) && !ph.resolveCircle(x, z, r + 0.25, SIDEWALK_Y).hit;
     const put = (list, x, z, yaw, r, top = 2) => { list.push([x, z, yaw]); taken.add(x, z, r); ph.addCircle(x, z, r, top); };
     (d.lanes || []).forEach((l, li) => {
       const every = RATE[l.hw]; if (!every || !l.pts || l.pts.length < 2) return;

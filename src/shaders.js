@@ -1913,18 +1913,18 @@ export function createLedScreenMaterial(shared) {
   return new THREE.ShaderMaterial({
     uniforms: { uTime: shared.uTime, uNight: shared.uNight, uBright: { value: 1.25 }, tAds: { value: screenAtlas() } },
     vertexShader: /* glsl */ `
-      varying vec2 vUv; varying float vUp;
-      void main() { vUv = uv; vUp = (modelMatrix * vec4(position, 1.0)).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+      varying vec2 vUv; varying float vUp, vSide;
+      void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vUp = w.y; vSide = step(886.0, w.x) * 2.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime, uBright, uNight;
       uniform sampler2D tAds;
-      varying vec2 vUv; varying float vUp;
+      varying vec2 vUv; varying float vUp, vSide;
       vec3 ad(float i, vec2 p) { return textureLod(tAds, (vec2(mod(i, 2.0), 1.0 - floor(i * 0.5)) + clamp(p, 0.004, 0.996)) * 0.5, 0.0).rgb; }
       void main() {
-        const vec2 N = vec2(192.0, 240.0);
+        const vec2 N = vec2(300.0, 376.0);
         vec2 vuv = vUv; if (dFdx(vUp) * dFdx(vUv.y) + dFdy(vUp) * dFdy(vUv.y) < 0.0) vuv.y = 1.0 - vuv.y; if (dFdx(vUv.x) < 0.0) vuv.x = 1.0 - vuv.x;   // the models lay their pictures either way up
-        vec2 q = vuv * N, px = (floor(q) + 0.5) / N; float t = uTime * 0.14, i = floor(t), f = fract(t), far = smoothstep(0.35, 0.9, max(fwidth(vUv.x) * N.x, fwidth(vUv.y) * N.y));
+        vec2 q = vuv * N, px = (floor(q) + 0.5) / N; float t = uTime * 0.11 + floor(vSide + 0.5), i = floor(t), f = fract(t), far = smoothstep(0.35, 0.9, max(fwidth(vUv.x) * N.x, fwidth(vUv.y) * N.y));
         px = mix(px, vuv, far); vec2 z = (px - 0.5) * (1.0 - 0.05 * f) + 0.5;                                  // each picture drifts in slowly
         float w = smoothstep(0.88, 1.0, f), edge = step(px.x + 0.06 * sin(px.y * 9.0), w * 1.12 - 0.06);         // the next one is wiped over it
         vec3 col = mix(ad(mod(i, 4.0), z), ad(mod(i + 1.0, 4.0), (px - 0.5) * 1.0 + 0.5), edge);

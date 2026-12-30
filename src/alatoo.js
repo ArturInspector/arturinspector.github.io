@@ -84,6 +84,7 @@ vW = (modelMatrix * wq).xyz; vWN = normalize(mat3(modelMatrix) * wn);`);
       .replace('#include <color_fragment>', `#include <color_fragment>\n${code}
 ${extra.dry ? '' : `if (uSnow > 0.01) { float _s = smoothstep(0.45, 0.85, vWN.y) * smoothstep(0.2, 0.7, vnoise(vW.xz * 1.3) * 0.5 + uSnow * 0.7) * uSnow; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.66, 0.72), _s); }`}`);
     if (extra.emissive) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${extra.emissive}`);
+    if (extra.rough) s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${extra.rough}`);
     if (extra.normal) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', extra.normal);
   };
   return m;
@@ -106,15 +107,22 @@ export function squareMaterials(shared) {
     stone: worldMat(shared, 'stone', { vertexColors: true, roughness: 0.7 }, `float _g = vnoise(vW.xz * 38.0 + vW.y * 31.0) * 0.5 + vnoise(vW.xz * 90.0 - vW.y * 70.0) * 0.5;
 float _st = smoothstep(0.35, 0.8, vnoise(vec2(vW.x * 1.7 + vW.z * 1.3, vW.y * 0.6)));
 diffuseColor.rgb *= (0.80 + 0.34 * _g) * mix(1.0, 0.82, _st * step(vWN.y, 0.5));`),
-    // salmon granite in blocks, no two alike
-    granite: worldMat(shared, 'granite', { vertexColors: true, roughness: 0.5 }, `vec3 _n = abs(vWN);
-vec2 _b = (_n.y > 0.7 ? vW.xz : _n.x > _n.z ? vW.zy : vW.xy) / vec2(1.05, 0.56);
-float _r = floor(_b.y); _b.x += h21(vec2(_r, 3.0)) * 0.9; vec2 _i = floor(_b), _e = min(fract(_b), 1.0 - fract(_b)) * vec2(1.05, 0.56);
-float _k = h21(_i + 7.0), _aa = fwidth(vW.y) + fwidth(vW.x) + fwidth(vW.z);
-vec3 _c = mix(vec3(0.50, 0.225, 0.150), vec3(0.62, 0.315, 0.215), _k) * (0.86 + 0.24 * h21(_i + 19.0));
-_c *= 0.86 + 0.28 * vnoise(vW.xz * 34.0 + vW.y * 29.0);
-_c = mix(_c, _c * 0.42, (1.0 - smoothstep(0.004, 0.013 + _aa, min(_e.x, _e.y))) * (1.0 - smoothstep(0.03, 0.22, _aa)));
-diffuseColor.rgb *= _c;`, { head: MANAS_LIGHT, emissive: 'if (uNight > 0.01) totalEmissiveRadiance += manasLight(vW, normalize(vWN), diffuseColor.rgb, 0.0) * uNight;' }),
+    // rose granite: sawn plates with a hair joint, polished; pink feldspar, grey quartz and black mica close up
+    granite: worldMat(shared, 'granite', { vertexColors: true, roughness: 0.4 }, `vec3 _n = abs(vWN); const vec2 _S = vec2(1.6, 0.8);
+vec2 _p = _n.y > 0.7 ? vW.xz : _n.x > _n.z ? vW.zy : vW.xy, _b = _p / _S; float _r = floor(_b.y); _b.x += 0.5 * mod(_r, 2.0);
+vec2 _i = floor(_b), _f = fract(_b), _e = min(_f, 1.0 - _f) * _S; vec2 _fw = fwidth(_p); float _aa = max(_fw.x, _fw.y), _k = h21(_i + 7.0), _k2 = h21(_i + 19.0);
+vec3 _c = mix(vec3(0.245, 0.160, 0.133), vec3(0.310, 0.212, 0.180), _k); float _v = 0.5, _s1 = 1.0 - smoothstep(0.004, 0.018, _aa), _s2 = 1.0 - smoothstep(0.0025, 0.010, _aa);
+_c *= 0.92 + 0.16 * fbm3(_p * 1.1 + _k * 30.0);
+if (_s1 > 0.0) { vec2 _q = mat2(0.85, 0.53, -0.53, 0.85) * _p; _v = vnoise(_q * 64.0 + _k * 40.0); float _m = vnoise(_q.yx * 128.0 + _k2 * 31.0); _c = mix(_c, vec3(0.400, 0.275, 0.232), smoothstep(0.60, 0.85, _v) * 0.65 * _s1); _c = mix(_c, vec3(0.270, 0.255, 0.245), smoothstep(0.36, 0.20, _v) * 0.6 * _s1); _c = mix(_c, vec3(0.070, 0.060, 0.056), smoothstep(0.72, 0.88, _m) * 0.65 * _s1);
+  if (_s2 > 0.0) _c *= 1.0 + 0.45 * (vnoise(_p * 210.0) - 0.5) * _s2; }
+float _jw = max(0.0022, 0.7 * _aa), _j = (1.0 - smoothstep(_jw, _jw * 2.0, min(_e.x, _e.y))) * min(1.0, 0.0045 / _jw); _c *= 1.0 - 0.62 * _j;
+vec2 _bw = max(vec2(0.007), 1.4 * vec2(_aa)); vec2 _bn = (1.0 - smoothstep(vec2(0.0), _bw, _e)) * sign(_f - 0.5) * min(vec2(1.0), 0.016 / _bw) + (vec2(_k, _k2) - 0.5) * 0.022;
+float _gr = clamp(0.24 + 0.14 * _k2 + 0.16 * (_v - 0.5) * _s1 + 0.4 * _j + 0.10 * step(0.7, _n.y), 0.16, 0.9);
+if (_n.y < 0.7) { float _st = smoothstep(0.55, 0.9, vnoise(vec2((vW.x + vW.z) * 2.4, vW.y * 0.22)));  _c *= 1.0 - 0.16 * _st; _gr += 0.10 * _st; }
+diffuseColor.rgb *= _c;`, { head: MANAS_LIGHT, rough: 'roughnessFactor = _gr;',
+      normal: `#include <normal_fragment_maps>
+{ vec3 _u = _n.y > 0.7 ? vec3(1.0, 0.0, 0.0) : _n.x > _n.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), _w = _n.y > 0.7 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0); normal = normalize(normal + (viewMatrix * vec4(_u * _bn.x + _w * _bn.y, 0.0)).xyz * 0.55); }`,
+      emissive: 'totalEmissiveRadiance += diffuseColor.rgb * vec3(0.075, 0.069, 0.061) * (1.0 - uNight) * (1.0 - smoothstep(0.2, 0.7, vWN.y));\nif (uNight > 0.01) totalEmissiveRadiance += manasLight(vW, normalize(vWN), diffuseColor.rgb, 0.0) * uNight;' }),
     bronze: worldMat(shared, 'bronze', { vertexColors: true, roughness: 0.46, metalness: 0.62, side: THREE.DoubleSide }, `float _p = vnoise(vW.xy * 1.7 + vW.z) * 0.6 + vnoise(vW.zy * 6.0) * 0.4;
 diffuseColor.rgb *= mix(vec3(0.165, 0.135, 0.095), vec3(0.15, 0.175, 0.14), smoothstep(0.3, 0.75, _p + vWN.y * 0.18));`, { head: MANAS_LIGHT, emissive: 'if (uNight > 0.01) totalEmissiveRadiance += manasLight(vW, normalize(vWN) * (gl_FrontFacing ? 1.0 : -1.0), diffuseColor.rgb * 1.7, 1.0) * uNight;' }),
     brass: new THREE.MeshStandardMaterial({ color: 0xc79a4a, metalness: 0.8, roughness: 0.35 }),
@@ -126,7 +134,7 @@ float _fo = vnoise(vW.xz * 4.0 + vec2(uTime * 0.6, -uTime * 0.4)) * vnoise(vW.xz
       normal: `vec2 _wp = vW.xz; vec3 _wn = normalize(vec3((vnoise(_wp * 5.2 + uTime * 1.1) - 0.5) * 0.34 + (vnoise(_wp * 13.0 - uTime * 1.7) - 0.5) * 0.2, 1.0, (vnoise(_wp * 5.7 - uTime * 0.9 + 9.0) - 0.5) * 0.34 + (vnoise(_wp * 12.0 + uTime * 1.5 + 4.0) - 0.5) * 0.2));
 normal = normalize((viewMatrix * vec4(mix(_wn, vec3(0.0, 1.0, 0.0), uSnow), 0.0)).xyz);`,
       emissive: `if (uNight > 0.01) { vec2 _cq = vW.xz * 0.9; float _c1 = 1.0 - abs(vnoise(_cq * 1.7 + uTime * 0.5) * 2.0 - 1.0), _c2 = 1.0 - abs(vnoise(_cq * 2.9 - uTime * 0.6 + 7.0) * 2.0 - 1.0), _cs = _c1 * _c1 * _c2 * _c2; totalEmissiveRadiance += uNight * (1.0 - uSnow) * mix(vec3(0.012, 0.055, 0.11), vec3(0.10, 0.34, 0.46), _cs * _cs * 1.6) * (0.7 + 0.6 * vnoise(vW.xz * 0.25)); }` }),
-    leaf: worldMat(shared, 'leaf', { vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }, `vec3 _ln = abs(vWN); vec2 _lp = _ln.y > 0.6 ? vW.xz : _ln.x > _ln.z ? vW.zy : vW.xy; float _lk = 1.0 - smoothstep(12.0, 40.0, distance(vW, cameraPosition)); vec4 _lf = vec4(0.0, 0.0, 0.6, 0.5); if (_lk > 0.0) _lf = mix(_lf, lfLeaf(_lp * 23.0), _lk);
+    leaf: worldMat(shared, 'leaf', { vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }, `vec3 _ln = abs(vWN); vec2 _lp = _ln.y > 0.6 ? vW.xz : _ln.x > _ln.z ? vW.zy : vW.xy; float _lk = 1.0 - smoothstep(12.0, 40.0, distance(vW, cameraPosition)); vec4 _lf = vec4(0.0, 0.0, 0.6, 0.5); if (_lk > 0.0) _lf = mix(_lf, lfLeaf(_lp * 34.0), _lk);
 diffuseColor.rgb *= (0.26 + 1.15 * _lf.z) * mix(vec3(0.72, 0.85, 0.68), vec3(1.45, 1.32, 0.92), _lf.w) * (0.72 + 0.5 * vnoise(vW.xz * 3.0 + vW.y * 4.0));`, { head: LEAVES, normal: '#include <normal_fragment_maps>\nnormal = normalize(normal + vec3(_lf.xy, 0.0) * 0.5);' }),
     steel: new THREE.MeshStandardMaterial({ color: 0x9aa1a6, metalness: 0.75, roughness: 0.36 }),
     glass: new THREE.MeshStandardMaterial({ color: 0x9fb6c0, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.2, depthWrite: false }),

@@ -11,7 +11,7 @@ const AT = [36.5, -4.5], H = 21, R = 4.9, YEAR = '2027';
 const LITE = new URLSearchParams(globalThis.location?.search || '').get('lite') === '1';
 const wide = (y) => R * (1 - y / H) ** 0.86 + 0.12;     // how far the brushes reach at a height
 
-function brush() {   // a fir branch: a twig, needles both sides
+export function brush() {   // a fir branch: a twig, needles both sides
   const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d'), r = makeRng(5);
   g.lineCap = 'round'; const twig = (x0, y0, a, l, w) => { const x1 = x0 + Math.cos(a) * l, y1 = y0 + Math.sin(a) * l; g.strokeStyle = '#3a2a18'; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
     for (let i = 0, n = l / 1.5; i < n; i++) { const t = i / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, L = 17 * (1 - t * 0.55); for (const s of [-1, 1]) { const b = a + s * r.range(0.55, 1.05), k = r.range(0.6, 1.25); g.strokeStyle = `rgb(${26 * k | 0},${72 * k | 0},${38 * k | 0})`; g.lineWidth = 2.1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(b) * L, y + Math.sin(b) * L); g.stroke(); } } };

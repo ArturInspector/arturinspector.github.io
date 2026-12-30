@@ -124,7 +124,7 @@ vec2 _uv = (_w - uRect.xy) / uRect.zw;
 vec4 _sp = texture2D(uSplat, _uv), _ax = texture2D(uAux, _uv);
 float _n2 = vnoise(_w * 2.3);
 float _grow = smoothstep(0.38, 0.62, _sp.g + (fbm3(_w * 0.6) - 0.5) * 0.55) * (1.0 - smoothstep(0.40, 0.52, _sp.r + (_n2 - 0.5) * 0.18)) * (1.0 - smoothstep(0.3, 0.5, _sp.b)) * (1.0 - step(0.4, _sp.a));
-_grow *= smoothstep(0.42, 0.6, _ax.r * 8.0) * smoothstep(0.08, 0.2, _ax.g * 6.0) * step(arykCut(_w), -0.03) * step(erkKind(_w), 0.5) * (inApron(_w) ? 0.0 : 1.0);
+_grow *= smoothstep(0.42, 0.6, _ax.r * 8.0) * smoothstep(0.08, 0.2, _ax.g * 6.0) * step(arykCut(_w), -0.03) * step(erkKind(_w), 0.5) * (inApron(_w) || slabbed(_w) ? 0.0 : 1.0);
 vec2 _dv = (_w - uDitchR.xy) / uDitchR.zw; if (_dv.x > 0.0 && _dv.y > 0.0 && _dv.x < 1.0 && _dv.y < 1.0) _grow *= 1.0 - step(0.3, texture2D(uDitch, _dv).r);
 _grow *= step(0.0, _uv.x) * step(_uv.x, 1.0) * step(0.0, _uv.y) * step(_uv.y, 1.0);
 ${o.flower ? '_grow *= smoothstep(0.42, 0.66, vnoise(_w * 0.17 + 3.7)) * (0.8 - 0.4 * uLush);   // they come in patches' : ''}
