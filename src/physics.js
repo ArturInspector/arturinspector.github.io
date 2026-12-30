@@ -3,6 +3,7 @@ import { SIDEWALK_Y, ARYK_DEPTH, pointInPolygon } from './config.js';
 // Fast, zero-WASM spatial collision + height query world built straight from chuy_block.json.
 const CELL = 25.0;
 
+const NONE = [];
 export class PhysicsWorld {
   constructor() {
     this.boxes = [];      // { cx, cz, hx, hz, cos, sin, top, bottom }
@@ -19,7 +20,7 @@ export class PhysicsWorld {
   }
 
   _key(ix, iz) {
-    return `${ix},${iz}`;
+    return ix * 100003 + iz;
   }
 
   _addToGrid(grid, minX, minZ, maxX, maxZ, idx) {
@@ -38,11 +39,12 @@ export class PhysicsWorld {
   }
 
   _queryGrid(grid, minX, minZ, maxX, maxZ) {
-    const out = new Set();
     const ix0 = Math.floor(minX / CELL);
     const iz0 = Math.floor(minZ / CELL);
     const ix1 = Math.floor(maxX / CELL);
     const iz1 = Math.floor(maxZ / CELL);
+    if (ix0 === ix1 && iz0 === iz1) return grid.get(this._key(ix0, iz0)) || NONE;   // mostly one cell: no set to build, the list itself (read only)
+    const out = new Set();
     for (let ix = ix0; ix <= ix1; ix++) {
       for (let iz = iz0; iz <= iz1; iz++) {
         const arr = grid.get(this._key(ix, iz));

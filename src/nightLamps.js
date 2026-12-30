@@ -12,6 +12,9 @@ export class NightLamps {
     this.count = 0;
   }
 
+  // some lamps burn only in one season (the tea places are put away for the winter)
+  refresh() { this.count = 0; }
+
   update(spots, night) {
     if (night > 0.5 && spots.length !== this.count) this._build(spots);
     if (this.glow) this.glow.visible = this.pool.visible = night > 0.5;
@@ -21,7 +24,7 @@ export class NightLamps {
     for (const o of [this.glow, this.pool]) if (o) { this.scene.remove(o); o.geometry.dispose(); o.material.dispose(); }
     this.count = spots.length;
     const pos = new Float32Array(spots.length * 3), col = new Float32Array(spots.length * 3), c = new THREE.Color();
-    spots.forEach((s, i) => { pos.set([s.x, s.y, s.z], i * 3); c.setHex(s.color); col.set([c.r, c.g, c.b], i * 3); });
+    spots.forEach((s, i) => { pos.set([s.x, s.y, s.z], i * 3); c.setHex(s.color).multiplyScalar(s.off ? 0 : s.small || 1); col.set([c.r, c.g, c.b], i * 3); });
 
     const gg = new THREE.BufferGeometry();
     gg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -64,7 +67,7 @@ export class NightLamps {
         void main() {
           float r = length(vUv - 0.5) * 2.0;
           if (r > 1.0 || vA < 0.01) discard;
-          gl_FragColor = vec4(vC * 0.20 * pow(max(1.0 - r, 0.0), 1.8), vA);
+          gl_FragColor = vec4(vC * 0.22 * pow(max(1.0 - r * r, 0.0), 2.2), vA);
         }`,
     })));
     for (const o of [this.glow, this.pool]) { o.frustumCulled = false; o.renderOrder = 3; this.scene.add(o); }

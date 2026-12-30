@@ -152,6 +152,7 @@ function buildThermalBackpack() {
 }
 // where the wrists are when the hands lie on the grips of the scooter, metres from its middle
 const GRIP = { x: 0.39, y: 1.15, z: 0.215 };
+const BAR_O = new THREE.Vector3(0, 1.083, 0.353), BAR_AX = new THREE.Vector3(0, 0.946, -0.325).normalize();
 
 export class PlayerController {
   constructor(scene, camera, physics) {
@@ -222,6 +223,7 @@ export class PlayerController {
         if (/Pelvis$/i.test(n)) bones.hips = o;
         else if (/Spine1$/i.test(n)) bones.spine = o;
         else if (/Neck$/i.test(n)) bones.neck = o;
+        else if (/Head$/i.test(n)) bones.head = o;
         else if (/L_Thigh$/i.test(n)) bones.lUpLeg = o;
         else if (/L_Calf$/i.test(n)) bones.lLeg = o;
         else if (/L_Foot$/i.test(n)) bones.lFoot = o;
@@ -396,7 +398,10 @@ export class PlayerController {
     const at = (o, v) => o.getWorldPosition(v).applyMatrix4(T.m);
     at(arm, T.s); at(fore, T.e); at(hand, T.w);
     const l1 = T.s.distanceTo(T.e), l2 = T.e.distanceTo(T.w);
-    T.t.set(side * GRIP.x, GRIP.y, GRIP.z); T.d.subVectors(T.t, T.s);
+    T.t.set(side * GRIP.x, GRIP.y, GRIP.z);
+    // the grips go round with the handlebar
+    if (this.bike?.steer) T.t.sub(BAR_O).applyAxisAngle(BAR_AX, this.bike.steer).add(BAR_O);
+    T.d.subVectors(T.t, T.s);
     const d = Math.min(T.d.length(), (l1 + l2) * 0.995), k = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - k * k));
     T.d.normalize(); T.n.set(side * 0.55, -0.8, -0.2); T.n.addScaledVector(T.d, -T.n.dot(T.d)).normalize();      // elbows out and down
     this._aimBone(arm, fore, T.a.copy(T.d).multiplyScalar(k).addScaledVector(T.n, h).normalize());
@@ -427,9 +432,15 @@ export class PlayerController {
       // e.baseY - 0.14 seats Bip01_Pelvis at ~0.75m (scooter seat) and Bip01_Head at ~1.48m clearly above the bag!
       e.root.position.set(e.baseX, e.baseY - 0.08, e.baseZ - 0.06);
       this.avatarYaw.updateMatrixWorld(true);
-      this._aimBone(b.spine, b.neck, new THREE.Vector3(0.0, 0.96, 0.28).normalize());
-      this._aimBone(b.lUpLeg, b.lLeg, new THREE.Vector3(0.22, -0.45, 0.86).normalize());
-      this._aimBone(b.lLeg, b.lFoot, new THREE.Vector3(-0.02, -0.96, -0.26).normalize());
+      // the rider is alive: leans in, tucks down at speed, braces under the brakes, keeps the head level, puts a foot down at the lights
+      const B = this.bike, s = Math.abs(B?.speed || 0), lean = -(B?._lean || 0), a = this._aim ??= new THREE.Vector3();
+      const F = this._pose ??= { foot: 0, z: 0.28 }, still = s < 0.7 && !(B?.ride.pedal > 0.05) ? 1 : 0;
+      F.foot += (still - F.foot) * (still ? 0.1 : 0.2); F.z += (0.26 + clamp(s / 19, 0, 1) * 0.2 - clamp((B?.ride.ax || 0) * 0.018, -0.09, 0.06) - F.z) * 0.12;
+      const f = F.foot * F.foot * (3 - 2 * F.foot);
+      this._aimBone(b.spine, b.neck, a.set(lean * 0.24, 0.96, F.z + Math.abs(B?.steer || 0) * 0.32).normalize());
+      if (b.head) this._aimBone(b.neck, b.head, a.set(clamp(-lean * 0.75, -0.5, 0.5), 0.97, 0.1).normalize());
+      this._aimBone(b.lUpLeg, b.lLeg, a.set(lerp(0.22, 0.55, f), lerp(-0.45, -0.72, f), lerp(0.86, 0.42, f)).normalize());
+      this._aimBone(b.lLeg, b.lFoot, a.set(lerp(-0.02, 0.1, f), -0.96, lerp(-0.26, -0.12, f)).normalize());
       this._aimBone(b.rUpLeg, b.rLeg, new THREE.Vector3(-0.22, -0.45, 0.86).normalize());
       this._aimBone(b.rLeg, b.rFoot, new THREE.Vector3(0.02, -0.96, -0.26).normalize());
       this._holdBar(b.lArm, b.lFore, b.lHand, 1);
@@ -627,8 +638,8 @@ export class PlayerController {
       if (this.footAO) this.footAO.visible = false;
       if (this.avatarYaw) {
         this.avatarYaw.rotation.order = 'YXZ';
-        this.avatarYaw.rotation.set(0.0, this.bike.yaw, this.bike._lean);
-        this.avatarYaw.position.set(0, 0, 0);
+        this.avatarYaw.rotation.set(this.bike.tilt.rotation.x, this.bike.yaw, this.bike._lean);
+        this.avatarYaw.position.set(0, this.bike.tilt.position.y, 0);
       }
       // Keep 'idle' pose (never Rocketbox 'sit', which drops Bip01_Pelvis by -30.4cm inside the yellow box!)
       this._play(this.actions.ride ? 'ride' : 'idle', true);
@@ -725,7 +736,10 @@ export class PlayerController {
     if (this.driving && this.car) {
       const spd = Math.abs(this.car.speed);
       if (now - this._mouseMovedAt > 1200 && spd > 1.2) {
-        this.camYaw = lerpAngle(this.camYaw, this.car.yaw + Math.PI, 1 - Math.exp(-3.4 * dt));
+        // half way between where the car points and where it goes: a slide is seen from the side
+        const c = this.car, vf = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw), vl = c.vx * Math.cos(c.yaw) - c.vz * Math.sin(c.yaw);
+        const off = vf > 4 ? clamp(Math.atan2(vl, vf), -0.9, 0.9) * 0.6 : 0;
+        this.camYaw = lerpAngle(this.camYaw, c.yaw + off + Math.PI, 1 - Math.exp(-(3.0 + Math.min(1.4, spd * 0.05)) * dt));
       }
       // GTA V style low heroic chase framing: Camry anchors lower third, horizon at upper 35-40%
       const ahead = clamp(spd * 0.14, 0.0, 2.2);
@@ -739,7 +753,7 @@ export class PlayerController {
     } else if (this.biking && this.bike) {
       const spd = Math.abs(this.bike.speed);
       if (!this.fallen && now - this._mouseMovedAt > 1000 && spd > 0.8) {
-        this.camYaw = lerpAngle(this.camYaw, this.bike.yaw + Math.PI, 1 - Math.exp(-3.8 * dt));
+        this.camYaw = lerpAngle(this.camYaw, this.bike.yaw - this.bike.ride.slide * 0.6 + Math.PI, 1 - Math.exp(-3.8 * dt));
       }
       const ahead = clamp(spd * 0.10, 0.0, 1.3);
       tgtX = this.bike.position.x + Math.sin(this.bike.yaw) * ahead;
@@ -799,6 +813,10 @@ export class PlayerController {
     );
     const cam = this.camera.position;   // the relief lifts what is drawn, not the pivot: aim at where it is drawn
     this.camera.lookAt(this._pivPos.x, this._pivPos.y + height(this._pivPos.x, this._pivPos.z) - height(cam.x, cam.z), this._pivPos.z);
+    // the horizon tips a little with the rider, the picture trembles a little at speed
+    const roll = this.biking && !this.fallen ? -(this.bike?._lean || 0) * 0.13 : this.driving && this.car ? clamp((this.car.drive?.ay || 0) * 0.0032, -0.03, 0.03) : 0;
+    this._roll = lerp(this._roll || 0, roll, 1 - Math.exp(-5 * dt));
+    if (Math.abs(this._roll) > 0.0005) this.camera.rotateZ(this._roll);
     const nextFov = lerp(this.camera.fov, targetFov, 1 - Math.exp(-3.6 * dt));
     if (Math.abs(nextFov - this.camera.fov) > 0.02) {
       this.camera.fov = nextFov;

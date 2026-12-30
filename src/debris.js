@@ -117,8 +117,9 @@ export class Debris {
       const k = Math.exp(-5 * dt); b.vel.x *= k; b.vel.z *= k; b.w.multiplyScalar(Math.exp(-6 * dt));
       // lies down on the nearest side
       let best = null, by = 0;
-      for (const ax of [X, Y, Z]) { v.copy(ax).applyQuaternion(o.quaternion); if (Math.abs(v.y) > Math.abs(by)) { by = v.y; best = ax; } }
-      v.copy(best).applyQuaternion(o.quaternion); s.set(0, Math.sign(by), 0);
+      const tall = b.half.y > 0.5 && b.half.y > 0.8 * Math.min(b.half.x, b.half.z);      // a scooter or an umbrella does not land on its feet
+      for (const ax of tall ? [X, Z] : [X, Y, Z]) { v.copy(ax).applyQuaternion(o.quaternion); if (Math.abs(v.y) > Math.abs(by)) { by = v.y; best = ax; } }
+      v.copy(best).applyQuaternion(o.quaternion); s.set(0, Math.sign(by) || 1, 0);
       o.quaternion.premultiply(q.setFromUnitVectors(v, s).slerp(new THREE.Quaternion(), Math.exp(-7 * dt)));
       b.rest = Math.abs(by) > 0.997 && b.vel.lengthSq() < 0.05 ? b.rest + dt : 0;
     }
@@ -134,13 +135,13 @@ export function pieces(key, parts, [nx, ny, nz]) {
   const S = bb.getSize(new THREE.Vector3()), cells = new Map(), a = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], mid = new THREE.Vector3();
   const cut = (x, lo, len, n, j) => Math.max(0, Math.min(n - 1, Math.floor(((x - lo) / (len || 1) + j) * n)));
   parts.forEach((p, pi) => {
-    const g = p.geometry, P = g.attributes.position, I = g.index, n = I ? I.count : P.count;
+    const g = p.geometry, P = g.attributes.position, I = g.index, n = I ? I.count : P.count, own = g.attributes.piece;   // a prop may say itself what it falls apart into
     for (let t = 0; t < n; t += 3) {
       const id = [0, 1, 2].map((k) => (I ? I.getX(t + k) : t + k));
       id.forEach((i, k) => a[k].fromBufferAttribute(P, i));
       mid.copy(a[0]).add(a[1]).add(a[2]).divideScalar(3);
       const jag = Math.sin(mid.x * 9 + mid.z * 7) * 0.04 + Math.sin(mid.y * 13) * 0.04;    // broken edge, not a clean cut
-      const k = cut(mid.x, bb.min.x, S.x, nx, jag) * 100 + cut(mid.y, bb.min.y, S.y, ny, jag) * 10 + cut(mid.z, bb.min.z, S.z, nz, jag);
+      const k = own ? own.getX(id[0]) : cut(mid.x, bb.min.x, S.x, nx, jag) * 100 + cut(mid.y, bb.min.y, S.y, ny, jag) * 10 + cut(mid.z, bb.min.z, S.z, nz, jag);
       let cell = cells.get(k); if (!cell) cells.set(k, cell = parts.map(() => []));
       cell[pi].push(...id);
     }

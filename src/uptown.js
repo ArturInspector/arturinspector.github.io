@@ -2,6 +2,7 @@ import { ALATOO } from './alatoo.js';
 import { skylineData } from './skyline.js';
 import { uploadPictures } from './pictures.js';
 import * as THREE from 'three';
+import { board } from './dressing.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SIDEWALK_Y, hash2, makeRng, FX_CFG } from './config.js';
 import { MeshBuf } from './meshBuf.js';
@@ -11,10 +12,12 @@ import { makeCarProxy } from './instanceLod.js';
 import { randomPaint, getCarShadowParts } from './cars.js';
 import { seat } from './chassis.js';
 import { Field, putXf } from './field.js';
+import { hedgeField } from './hedge.js';
 import { buildPolytech } from './polytech.js';
 import { buildPrivateHouses } from './privateHouses.js';
 import { buildPublicHouses } from './publicHouses.js';
 import { buildYards } from './yards.js';
+import { green } from './greenery.js';
 import { subdivide, densify, height } from './terrain.js';
 import { AlaArcha, inGorge } from './alaarcha.js';
 import { loadSmall, applySmall, buildSmallHouses } from './smallHouses.js';
@@ -42,6 +45,7 @@ import { openFences, dropSigns } from './shopFronts.js';
 import { Underpass } from './underpass.js';
 import { ERK_ON, STATION_ID, prepareErkindik, buildErkindik } from './erkindik.js';
 import { installRealYard, treeShade } from './realYard.js';
+import { kerbRun } from './kerb.js';
 
 // The city "above" the Chuy strip, up to the microdistricts (data: scripts/build_uptown.py).
 //   mergeBuildings()  before CityBuilder.build: footprints join ctx_buildings, so flats become sovietHouses
@@ -141,9 +145,10 @@ export class Uptown {
   static async load() {
     const u = new Uptown();
     const plan = FX_CFG.details ? Promise.all(['yard_plan', 'yard_roads'].map((n) => fetch(`${URL_ROOT}${n}.json`).then((r) => (r.ok ? r.json() : null), () => null))) : null;
-    let kerb;
-    [u.d, u.brands, u.small, kerb] = await Promise.all([fetchData(), loadBrands(), loadSmall(), fetchData('kerb.json.gz').catch(() => ({ cars: [], scooters: [] }))]);
+    let kerb, more;
+    [u.d, u.brands, u.small, kerb, more] = await Promise.all([fetchData(), loadBrands(), loadSmall(), fetchData('kerb.json.gz').catch(() => ({ cars: [], scooters: [] })), green()]);
     u.d.scooters = kerb.scooters;
+    if (more) for (const [x, z, , h] of more.tree) u.d.trees.push([x, z, h]);   // the street trees that were missing
     clearParked(u.d);
     if (plan) applyPlan(u.d, ...await plan);          // parkings and kinds of the yards; it counts the cars of the city data, so before the kerb rows
     for (const p of kerb.cars) u.d.parked.push(p);     // rows of cars along the streets, see scripts/kerb_parking.py
@@ -367,14 +372,7 @@ export class Uptown {
       if (t.ri.length) add(flatGeo(t.rv, t.ri, 0), m.road, 'UpRoads', 1e9);
       const kerb = new MeshBuf();
       for (const run0 of t.kerb) {
-        const run = densify(run0);
-        for (let i = 0, acc = 0; i + 3 < run.length; i += 2) {
-          const ax = run[i], az = run[i + 1], bx = run[i + 2], bz = run[i + 3], len = Math.hypot(bx - ax, bz - az);
-          if (len < 0.02) continue;
-          kerb.quad([ax, 0, az], [bx, 0, bz], [bx, SIDEWALK_Y, bz], [ax, SIDEWALK_Y, az], [-(bz - az) / len, 0, (bx - ax) / len], [(bx - ax) / len, 0, (bz - az) / len],
-            [acc, 0], [acc + len, 0], [acc + len, SIDEWALK_Y], [acc, SIDEWALK_Y]);
-          acc += len;
-        }
+        kerbRun(kerb, densify(run0), -1, false);
       }
       if (!kerb.isEmpty()) add(kerb.toGeometry(), this._kerbMat(), 'UpKerbs', 260);
       for (const [q, mat, name] of [[t.marks, b.mats.marking, 'UpPaint'], [t.marks_y, b.mats.markingYellow, 'UpPaintY']]) {
@@ -406,12 +404,12 @@ export class Uptown {
     this.under.install(b.physics);
     const uz = Object.values(zone).find(({ rect: [a, c, w, h] }) => { const x = this.under.X(1450); return x > a && x < a + w && 1450 > c && 1450 < c + h; });
     this.under.build(this, uz);
-    if (FX_CFG.yard) { installRealYard(this, zone); this.fields.push(new WinterYard(this, zone)); }
+    if (FX_CFG.yard) { installRealYard(this, { ...zone, strip: { splat: b.groundTex.splat, aux: b.groundTex.aux, rect: b.blockRect }, ...b.plots, ...(b.ring && { ring: b.ring }) }); this.fields.push(new WinterYard(this, zone)); }
   }
 
   // the kerb is a single sheet: under the winter yard's relief it would stick out like a blade
   _kerbMat() {
-    const src = this.b.mats.curb;
+    const src = this.b.mats.kerb;
     if (!FX_CFG.yard) return src;
     if (this._kerb) return this._kerb;
     const m = this._kerb = src.clone();
@@ -575,7 +573,7 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
   }
 
   _cars() {
-    const pool = this.b.carLib.filter((c) => !c.isBus && !c.isExotic && c.farParts?.length);
+    const pool = this.b.carLib.filter((c) => !c.isBus && !c.isExotic && !c.sign && c.farParts?.length);
     if (!pool.length) return;
     const bag = pool.flatMap((c, k) => Array(c.share || 1).fill(k));
     const N = this.d.parked.length, all = new Float32Array(N * 16), col = new Float32Array(N * 3), by = pool.map(() => []), c = new THREE.Color();
@@ -632,33 +630,15 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
     const by = [[], []];
     for (const h of this.d.hedges || []) by[h[4]].push(h);
     const box = (w, h, y) => new THREE.BoxGeometry(1, h, w).translate(0, y, 0);
-    // clipped by hand: bulging sides, an uneven top, leaves in light and shade
-    const bush = new THREE.BoxGeometry(1, 0.8, 0.8, 24, 3, 3).translate(0, 0.4, 0), P = bush.attributes.position, C = new Float32Array(P.count * 3);
-    for (let i = 0; i < P.count; i++) {
-      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), end = Math.abs(x) > 0.49, n = hash2(Math.round(x * 24) * 1.3 + y * 9.1, z * 7.7 + y * 3.1);
-      if (!end && y > 0.05) P.setXYZ(i, x + (n - 0.5) * 0.02, y * (0.94 + 0.12 * n) - 0.1 * (y > 0.7) * Math.abs(z) / 0.4, z * (0.86 + 0.24 * n));
-      const s = (0.45 + 0.55 * y / 0.8) * (0.6 + 0.8 * hash2(n * 31.7, x * 19.3));
-      C.set([0.075 * s, 0.115 * s, 0.035 * s], i * 3);
-    }
-    bush.setAttribute('color', new THREE.BufferAttribute(C, 3));
-    bush.computeVertexNormals();
-    const green = new THREE.MeshLambertMaterial({ vertexColors: true });
-    green.customProgramCacheKey = () => 'hedge-leaves';
-    green.onBeforeCompile = (sh) => {      // small leaves in light and shade, gaps between them, dust on top
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHw;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHw = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nvarying vec3 vHw;`).replace('#include <color_fragment>', `#include <color_fragment>
-vec2 _h = vec2(vHw.x * 0.8 + vHw.z * 0.6, vHw.y * 1.3 + vHw.z * 0.8 - vHw.x * 0.6);
-float _nr = 1.0 - smoothstep(8.0, 34.0, length(vHw - cameraPosition));
-vec4 _lf = voronoi(_h * 31.0); float _one = h21(_lf.zw), _gap = smoothstep(0.62, 0.30, _lf.x);
-diffuseColor.rgb *= mix(0.95, (0.34 + 0.9 * _gap) * (0.6 + 1.1 * _one), _nr) * (0.7 + 0.6 * vnoise(_h * 2.1));
-diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.6, 1.25, 0.7), step(0.82, _one) * _nr * 0.8);`);
-    };
     const paint = new THREE.MeshLambertMaterial({ color: 0x2f7a4a });
     const shapes = [
-      ['UpHedges', [{ geometry: bush, material: green }], 260],
+      null,
       ['UpRails', [{ geometry: mergeGeometries([box(0.05, 0.05, 0.85), box(0.05, 0.05, 0.25), ...[-0.5, -0.25, 0, 0.25].map((x) => new THREE.BoxGeometry(0.009, 0.9, 0.06).translate(x, 0.45, 0))]), material: paint }], 160],
     ];
-    shapes.forEach(([name, parts, far], k) => {
+    if (by[0].length) this.fields.push(hedgeField(this.root, 'UpHedges', by[0], SIDEWALK_Y, new URLSearchParams(location.search).get('lite') === '1'));
+    shapes.forEach((shape, k) => {
+      if (!shape) return;
+      const [name, parts, far] = shape;
       const M = new Float32Array(by[k].length * 16);
       by[k].forEach(([ax, az, bx, bz], i) => {
         const len = Math.hypot(bx - ax, bz - az), yaw = -Math.atan2(bz - az, bx - ax);
@@ -678,10 +658,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.6, 1.25, 0.7)
       g.scene.traverse((o) => { if (o.isMesh) parts.push({ geometry: o.geometry.clone().applyMatrix4(o.matrixWorld).translate(0, -box.min.y, 0), material: o.material }); });
       return parts;
     };
-    const place = async (name, url, list, far = 240) => {
+    const place = async (name, url, list, far = 240, sign = null) => {
       if (!list.length) return;
       try {
         const parts = await one(url), M = new Float32Array(list.length * 16);
+        if (sign) parts.push(board(sign, this.b.shared));
         list.forEach(([x, z, yaw, s], i) => putXf(M, i, x, SIDEWALK_Y, z, yaw, s[0], s[1], s[2]));
         this.fields.push(new Field(this.root, name, M, [{ parts, maxDist: 60, castShadow: true }, { parts, maxDist: far }], { step: 8 }));
       } catch (e) { console.warn('uptown prop', name, e); }
@@ -696,9 +677,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.6, 1.25, 0.7)
     const R = '/assets/ready/';
     await Promise.all([
       place('UpStops', `${R}bishkek_soviet_bus_stop_hq/bishkek_soviet_bus_stop_hq_lod2.glb`, stops.filter((s) => !s.bay).map((s) => [s.x, s.z, s.yaw, [1.26, 1.18, 1.22]]), 320),
-      place('UpKiosk0', `${R}bishkek_samsa_kiosk_hq/bishkek_samsa_kiosk_hq_lod2.glb`, kiosks[0]),
+      place('UpKiosk0', `${R}bishkek_samsa_kiosk_hq/bishkek_samsa_kiosk_hq_lod2.glb`, kiosks[0], 240, 'samsa'),
       place('UpKiosk1', `${R}bishkek_local_fruit_stall/bishkek_local_fruit_stall_lod2.glb`, kiosks[1]),
-      place('UpKiosk2', `${R}bishkek_w3_shawarma_kiosk/bishkek_w3_shawarma_kiosk_lod2.glb`, kiosks[2]),
+      place('UpKiosk2', `${R}bishkek_w3_shawarma_kiosk/bishkek_w3_shawarma_kiosk_lod2.glb`, kiosks[2], 240, 'shawarma'),
     ]);
   }
 

@@ -1,5 +1,6 @@
 import { height } from './terrain.js';
 import * as THREE from 'three';
+import { Kalpaks } from './kalpak.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -8,6 +9,8 @@ import { inApron } from './square.js';
 import { lighter } from './lod.js';
 import { SIDEWALK_Y, MANAS_POS, makeRng, lerpAngle } from './config.js';
 import { PedNav } from './pedNav.js';
+import { POSES, POSE_FRAMES, makePoses } from './poses.js';
+import { Held } from './held.js';
 
 // Crowd of the Chuy strip (T-036): a few hundred pedestrians around the camera.
 //  - near (<= NEAR_R, at most NEAR_MAX): real skinned clones, one merged mesh (1 draw) per person, real shadows;
@@ -32,25 +35,27 @@ const MODELS = [
   { id: 'c3Ibh9I3udk', sex: 'm' }, // Animated Human
   // V-10/V-14: Microsoft Rocketbox Avatar Library (MIT) — studio-rigged Bip01 A-pose humans (6.8k tris,
   // packed 1024x512/1024 albedo+normal WebP atlases, native Idle/Walk/Run/Sit mocap, ZERO weight bleed!)
-  { id: 'Male_Adult_17', sex: 'm', dir: 'rocketbox', tex: true, rb: true, w: 0.7 },
+  // act: these also run, ride and talk (poses.js)
+  { id: 'Male_Adult_17', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true, w: 0.7 },
   { id: 'Male_Adult_10', sex: 'm', dir: 'rocketbox', tex: true, rb: true, w: 3 },
-  { id: 'Male_Adult_04', sex: 'm', dir: 'rocketbox', tex: true, rb: true, w: 0.35 },
-  { id: 'Male_Adult_02', sex: 'm', dir: 'rocketbox', tex: true, rb: true },
-  { id: 'Male_Adult_03', sex: 'm', dir: 'rocketbox', tex: true, rb: true, suit: 0.3, w: 1.2 },
+  { id: 'Male_Adult_04', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true, w: 0.35 },
+  { id: 'Male_Adult_02', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true },
+  { id: 'Male_Adult_03', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true, suit: 0.3, w: 1.2 },
   { id: 'Male_Adult_05', sex: 'm', dir: 'rocketbox', tex: true, rb: true },
   { id: 'Business_Male_01', sex: 'm', dir: 'rocketbox', tex: true, rb: true, suit: 0.8, w: 0.7 },
-  { id: 'Delivery_Male_01', sex: 'm', dir: 'rocketbox', tex: true, rb: true, w: 0.5 },
-  { id: 'Female_Adult_07', sex: 'f', dir: 'rocketbox', tex: true, rb: true, boots: true },
+  { id: 'Delivery_Male_01', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true, w: 0.5 },
+  { id: 'Female_Adult_07', sex: 'f', dir: 'rocketbox', tex: true, rb: true, act: true, boots: true },
   { id: 'Female_Adult_09', sex: 'f', dir: 'rocketbox', tex: true, rb: true },
-  { id: 'Female_Adult_11', sex: 'f', dir: 'rocketbox', tex: true, rb: true, boots: true, dress: true, w: 3 },
+  { id: 'Female_Adult_11', sex: 'f', dir: 'rocketbox', tex: true, rb: true, act: true, boots: true, dress: true, w: 3 },
   { id: 'Female_Adult_02', sex: 'f', dir: 'rocketbox', tex: true, rb: true },
   { id: 'Business_Female_01', sex: 'f', dir: 'rocketbox', tex: true, rb: true, suit: 0.7, w: 0.4 },
 ];
 
+const CAP_FITS = /^(?:Business_Male_01|Male_Adult_(?:02|05|10))$/;   // the others wear a cap or big hair already
 const THRIFT = new URLSearchParams(location.search).get('lite') === '1' && new URLSearchParams(location.search).get('thrift') !== '0';   // phones: whoever is beyond 40 m moves every other frame, for two
-const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 210;   // ?peds=N (phones: 120)
+const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 640;   // ?peds=N (phones: 120)
 const REAL_SHARE = Number(new URLSearchParams(location.search).get('real') ?? 1);
-const NEAR_MAX = 22;
+const NEAR_MAX = TOTAL > 400 ? 44 : 32;
 // V-12: the near tier is only Mint people; a low-poly Quaternius walker turns into one before it gets
 // close (out of view, or at the edge of the near ring), and a Mint far away out of view turns back
 const SWAP_IN = 40;
@@ -67,7 +72,8 @@ const RECYCLE_FAR = 275;
 // V-9: keep the street around the player busy: at least NEAR_TARGET people within NEAR_RING m;
 // the farthest ones are moved in, out of sight, a few per frame
 const NEAR_RING = 60;
-const NEAR_TARGET = 26;
+const NEAR_TARGET = TOTAL > 400 ? 96 : 42;
+const POST_R = 150;       // chairs, benches and counters within this are taken first
 const WALK_F = 16;
 const IDLE_F = 8;
 const SIT_F = 1;
@@ -78,7 +84,7 @@ const P_KEEP = 0, P_TOP = 1, P_BOT = 2, P_LEGSKIN = 3, P_HAIR = 4, P_SKIN = 5;
 
 const PALETTE = {
   summer: {
-    top: [0xf2f0ea, 0xe8e4da, 0x1c1c1f, 0x9fb8d8, 0x2f4a78, 0xd9c7a3, 0xb23a3a, 0x6f8f5a, 0xe2b04a, 0x8a8f99, 0xf0d6d6, 0x3d6d8c],
+    top: [0xf2f0ea, 0xe8e4da, 0x1c1c1f, 0x9fb8d8, 0x2f4a78, 0xc3ccc0, 0xb23a3a, 0x6f8f5a, 0xe2b04a, 0x8a8f99, 0x7d8894, 0x3d6d8c],
     bot: [0x2b3a55, 0x3b4c6b, 0x1d1d22, 0xcbbd9e, 0x5b5f66, 0xeeeeea, 0x6c5a46, 0x24324a],
     hat: [0xf4f2ec, 0x1b1b1b],
     hatP: 0.05, puff: 0.0,
@@ -238,8 +244,8 @@ const TEX_VERT = /* glsl */`
 varying float vRecol;
 float pedRecol(float part, float puff, float hatOn) {
   float cold = step(0.005, puff);
-  if (part > 0.5 && part < 1.5) return mix(0.10, 0.88, cold);
-  if (part > 1.5 && part < 2.5) return mix(0.06, 0.65, cold);
+  if (part > 0.5 && part < 1.5) return mix(0.10 + max(0.0, -puff), 0.88, cold);
+  if (part > 1.5 && part < 2.5) return mix(0.06 + max(0.0, -puff) * 0.8, 0.65, cold);
   if (part > 3.5 && part < 4.5) return hatOn * 0.90;
   return 0.0;
 }
@@ -250,9 +256,12 @@ vec3 tx = diffuseColor.rgb;
 float lum = dot(tx, vec3(0.299, 0.587, 0.114));
 float skin = smoothstep(0.03, 0.09, tx.r - tx.g) * smoothstep(0.015, 0.06, tx.g - tx.b) * smoothstep(0.06, 0.16, tx.r) * step(tx.b * 1.15, tx.g);
 vec3 rec = vColor.rgb * clamp(0.35 + lum * 2.2, 0.3, 1.35);
-diffuseColor.rgb = mix(tx, rec, vRecol * (1.0 - skin));
+vec3 tan = vec3(1.42, 0.86, 0.53) * (0.10 + 0.74 * pow(max(lum, 0.0), 0.72));   // the light tan of Central Asia instead of the skin of the stock models
+diffuseColor.rgb = mix(mix(tx, tan, mix(0.8, 0.35, step(0.05, vRecol)) * skin), rec, vRecol * (1.0 - skin));
 `;
 
+// two seats on a bench
+export const benchPosts = (x, z, yaw) => [-0.45, 0.45].map((o) => ({ x: x + Math.cos(yaw) * o - Math.sin(yaw) * 0.12, z: z - Math.sin(yaw) * o - Math.cos(yaw) * 0.12, yaw, kind: 'sit' }));
 // Rocketbox people come in one set of clothes each, all of it for October. Here every one of them gets colours of their own over the folds and
 // seams of the texture, and in summer the sleeves end above the elbow (August in Bishkek: +35). Read from the colour attribute, set in _wardrobe():
 // x = 1 / mean brightness of that piece of clothing, y = way along the arm (1 elbow, 2 wrist); hat.w = where the sleeve ends; top.r < 0 = as painted
@@ -290,6 +299,7 @@ export class Crowd {
     this._cam = new THREE.Vector3();
     this._p = new THREE.Vector3();
     this._up = new THREE.Vector3(0, 1, 0);
+    this._ahead = new THREE.Vector3(0, 0, 1); this._q2 = new THREE.Quaternion();
     this._center = new THREE.Vector2(1e9, 1e9);
     this._nearCreated = 0;
   }
@@ -301,7 +311,8 @@ export class Crowd {
     this._lanes = data.lanes || [];
     this._indexPaths(this._paths, this._lanes);
     this.busStops = (data.bus_stops || []).map((b) => ({ x: b.x, z: b.z, yaw: b.yaw || 0 }));
-    this.benches = (data.benches || []).map((b) => ({ x: b[0], z: b[1], yaw: b[2] || 0, used: 0 }));
+    this.posts = new Map(); this.nearPosts = [];
+    this.addPosts((data.benches || []).flatMap((b) => benchPosts(b[0], b[1], b[2] || 0)));
     const loader = new GLTFLoader();
     // Mint people are packed with Draco + WebP (scripts/blender/pack_ped.py)
     loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
@@ -312,6 +323,7 @@ export class Crowd {
     });
     if (!this.models.length || (!this.segs.length && !this.regional)) return;
     this.sitModels = this.models.filter((m) => m.hasSit);
+    this.sitReal = REAL_SHARE > 0 ? this.sitModels.filter((m) => m.def.tex) : [];
     // ?real=0 turns the Mint people off (A/B)
     this.realModels = REAL_SHARE > 0 ? this.models.filter((m) => m.def.tex) : [];
     this.lowModels = this.models.filter((m) => !m.def.tex);
@@ -324,6 +336,31 @@ export class Crowd {
     this._last = new THREE.Vector2(cam.x, cam.z);
     this.stats.total = this.peds.length;
     window.__CROWD__ = this; // debug / shots
+  }
+
+  // Places somebody takes and keeps: a seat, a counter, a queue. { x, z, yaw, kind: 'sit' | 'stand', still: stands among props, nothing pushes him out }
+  addPosts(list) {
+    for (const q of list) { const k = Math.floor(q.x / 60) * 10007 + Math.floor(q.z / 60); q.used = 0; if (!this.posts.has(k)) this.posts.set(k, []); this.posts.get(k).push(q); }
+    this._center.set(1e9, 1e9);
+  }
+
+  _postsRound(cx, cz) {
+    const out = this.nearPosts = [], r = Math.ceil(POST_R / 60), gx = Math.floor(cx / 60), gz = Math.floor(cz / 60);
+    for (let i = gx - r; i <= gx + r; i++) for (let j = gz - r; j <= gz + r; j++) for (const q of this.posts.get(i * 10007 + j) || []) if (!(q.summer && this.season === 'winter') && Math.hypot(q.x - cx, q.z - cz) < POST_R) out.push(q);
+    this.nearSellers = out.filter((q) => q.seller); this.nearActs = out.filter((q) => q.step || q.must);
+  }
+
+  _takePost(p, q) {
+    this.riders?.drop(p);
+    if (p.near) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
+    if (q.act) { const L = this.models.filter((m) => m.clips.pedal && (!q.sex || m.def.sex === q.sex)); if (!L.length) return false; p.m = L[this.rng.int(0, L.length - 1)]; this._dress(p); if (q.h) p.h = q.h * (q.exact ? 1 : 0.96 + this.rng.next() * 0.08); }
+    else if (q.kind === 'sit') { const L = this.sitReal.length ? this.sitReal : this.sitModels; if (!L.length) return false; p.m = L[this.rng.int(0, L.length - 1)]; if (p.m.def.rb) { p.hat.w = 0; p.puff = 0; } this._dress(p); }
+    p.follow = null; p.e = null; p.bench = q; q.used = 1; p.fixed = Boolean(q.still);
+    if (q.kalpak) p.kalpak = true;
+    p.pose = q.pose || null; p.phase = this.rng.next(); if (q.tint) p.top.setHex(q.tint); if (q.dye !== undefined) p.puff = -(p.dye = q.dye);
+    p.mode = q.step ? 'act' : q.kind === 'sit' ? 'sit' : 'stand'; p.idleT = 1e9; p.yaw = q.yaw; p.y = q.y ?? SIDEWALK_Y; p.gait = 0; p.v = 0;
+    p.sepX = p.sepZ = p.dodgeX = p.dodgeZ = 0; p.x = p.bx = q.x; p.z = p.bz = q.z;
+    return true;
   }
 
   // ---------------------------------------------------------------- models
@@ -415,11 +452,12 @@ export class Crowd {
     const idle = (def.tex && !def.rb && rawIdle) ? cleanMintIdleClip(rawIdle) : rawIdle;
     const sit = findClip(anims, /^(sit|sitidle|man_sitting|sitting)$/i);
     const clips = { walk, idle: idle || walk, sit };
+    if (def.act && TOTAL > 200) { const run = findClip(anims, /^run$/i); if (run) clips.run = run; Object.assign(clips, makePoses(root, clips)); if (!clips.pedal || !run) for (const k in POSES) delete clips[k]; }
 
     // bake walk / idle / sit into vertex animation textures
     const N = merged.attributes.position.count;
     const rows = Math.ceil(N / VAT_W);
-    const frames = WALK_F + IDLE_F + SIT_F;
+    const frames = WALK_F + IDLE_F + SIT_F + (clips.pedal ? POSE_FRAMES : 0);
     const P = new Float32Array(VAT_W * rows * frames * 4);
     const Nn = new Float32Array(VAT_W * rows * frames * 4);
     const mixer = new THREE.AnimationMixer(root);
@@ -437,6 +475,7 @@ export class Crowd {
     bake(clips.walk, 0, WALK_F, true);
     bake(clips.idle, WALK_F, IDLE_F, true);
     bake(clips.sit || clips.idle, WALK_F + IDLE_F, SIT_F, false);
+    if (clips.pedal) for (const k in POSES) bake(clips[k], POSES[k].from, POSES[k].n, POSES[k].n > 1);
     mixer.stopAllAction();
     mixer.setTime(0);
 
@@ -727,7 +766,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
     this.group.add(holder);
     const mixer = new THREE.AnimationMixer(root);
     const acts = {};
-    for (const k of ['walk', 'idle', 'sit']) {
+    for (const k of ['walk', 'idle', 'sit', ...Object.keys(POSES)]) {
       if (!m.clips[k]) continue;
       acts[k] = mixer.clipAction(m.clips[k]);
       acts[k].play();
@@ -762,7 +801,11 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
   // ---------------------------------------------------------------- placement
   _indexPaths(paths, lanes) {
     // walking density: busier on Chuy and around the Ala-Too square
+    const K = { primary: 2.6, secondary: 2.0, tertiary: 1.3 }, near = new Map(), C = 24;
+    for (const l of lanes) { const k = K[l.hw]; if (!k) continue; for (let i = 1; i < l.pts.length; i++) { const [ax, az] = l.pts[i - 1], [bx, bz] = l.pts[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 12); for (let j = 0; j <= n; j++) { const q = Math.floor((ax + (bx - ax) * j / n) / C) * 10007 + Math.floor((az + (bz - az) * j / n) / C); if (!(near.get(q) >= k)) near.set(q, k); } } }
+    const street = (x, z) => { let m = 0.6; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) m = Math.max(m, near.get((Math.floor(x / C) + i) * 10007 + Math.floor(z / C) + j) || 0); return m; };
     const weight = (mx, mz, len) => {
+      len *= street(mx, mz);   // people keep to the shopping streets, not to the lanes between houses
       const chuyZ = 33.12 + (mx + 397.27) * 0.0425;
       let w = len;
       if (Math.abs(mz - chuyZ) < 32) w *= 2.2;
@@ -850,19 +893,19 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
   // final position = base + personal space + dodge, pushed out of walls, props, parked and moving cars
   _place(p, bx, bz) {
     let x = bx + p.sepX + p.dodgeX, z = bz + p.sepZ + p.dodgeZ;
-    if (p.d < 130) {
+    if (p.d < 130 && !p.fixed) {
       const w = this._resolveWall(x, z, 0.4, p.y); x = w.x; z = w.z;
       const c = this._resolveCars(x, z, 0.42, p.y); x = c.x; z = c.z;
     }
     p.x = x; p.z = z;
-    p.y = p.e?.low ? this.physics.under.bottom(x, z) : inApron(x, z) ? 0.006 : SIDEWALK_Y;
+    if (!p.road) p.y = p.bench?.y ?? (p.e?.low ? this.physics.under.bottom(x, z) : inApron(x, z) ? 0.006 : SIDEWALK_Y);
   }
 
   // health check: walkers within 130 m standing in a wall or a car (should be 0)
   health() {
     let inWall = 0, inCar = 0, waiting = 0, n = 0;
     for (const p of this.peds) {
-      if (p.d > 130 || p.mode === 'sit') continue;
+      if (p.d > 130 || p.mode === 'sit' || p.fixed) continue;
       n++;
       if (this._resolveWall(p.x, p.z, 0.15, p.y).hit) inWall++;
       if (this._resolveCars(p.x, p.z, 0.05, p.y).hit) inCar++;
@@ -871,7 +914,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
     return { n, inWall, inCar, waiting };
   }
 
-  _cars() { return this.life && this.life.cars ? this.life.cars : null; }
+  _cars() { return this._carsNear || (this.life && this.life.cars ? this.life.cars : null); }
 
   _resolveCars(x, z, r, y = 0) {
     const cars = this._cars();
@@ -929,6 +972,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
 
   _refreshCandidates(cx, cz) {
     this._center.set(cx, cz);
+    this._postsRound(cx, cz);
     const r = Math.ceil(RING / 60) + 1;
     const gx = Math.floor(cx / 60), gz = Math.floor(cz / 60);
     const cand = [];
@@ -984,6 +1028,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
     const hatOn = (!p.m?.def?.rb && this.rng.next() < pal.hatP) ? 1 : 0;
     const hc = new THREE.Color(pick(pal.hat));
     p.hat.set(hc.r, hc.g, hc.b, hatOn);
+    p.kalpak = this.rng.next() < 0.13;
     p.puff = p.m?.def?.rb ? 0 : pal.puff * (0.6 + this.rng.next() * 0.8);
     this._sleeves(p);
     this._height(p);
@@ -1046,7 +1091,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
     const grid = new Map();
     const active = [];
     for (const p of this.peds) {
-      if (p.d > 65 || p.mode === 'sit') {
+      if (p.d > 65 || p.mode === 'sit' || p.fixed) {
         p.sepX *= Math.exp(-4 * dt);
         p.sepZ *= Math.exp(-4 * dt);
         continue;
@@ -1112,6 +1157,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
 
   setSeason(season) {
     if (!PALETTE[season]) season = 'summer';
+    if ((season === 'winter') !== (this.season === 'winter')) { this._center.set(1e9, 1e9); this._refill = true; }   // the summer trade opens or closes: everyone finds a new place
     this.season = season;
     for (const p of this.peds) this._dress(p);
   }
@@ -1134,11 +1180,14 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
 
   _spawn(p, cx, cz, initial) {
     if (p.rag) this.chaos.release(p);
-    p.follow = null;
+    this.riders?.drop(p); p.pose = null; p.follow = null;
     if (p.near) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
-    if (p.bench) { p.bench.used--; p.bench = null; }
+    if (p.bench) { p.bench.used = 0; p.bench = null; }
+    p.fixed = false;
     const cam = { x: cx, z: cz };
+    if (this.riders?.take(p, cx, cz, initial)) return;
     const roll = this.rng.next();
+    for (let k = 0; k < 14 && this.nearActs?.length; k++) { const q = this.nearActs[this.rng.int(0, this.nearActs.length - 1)], d = Math.hypot(q.x - cx, q.z - cz); if (!q.used && (initial || d > 120 || (d > 25 && !this._inView(q.x, q.z, cam))) && this._takePost(p, q)) return; }
     // keep re-spawns out of sight so nobody pops in
     const ok = (x, z) => {
       const d = Math.hypot(x - cx, z - cz);
@@ -1148,23 +1197,16 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       if (initial) return true;
       return d > 150 || (!this._inView(x, z, cam) && d > 25);
     };
-    if (roll < 0.06 && this.sitModels.length) {
-      for (let k = 0; k < 6; k++) {
-        const b = this.benches[this.rng.int(0, this.benches.length - 1)];
-        if (!b || b.used >= 2 || !ok(b.x, b.z)) continue;
-        p.m = this.sitModels[this.rng.int(0, this.sitModels.length - 1)];
-        this._dress(p);
-        const off = b.used === 0 ? -0.45 : 0.45;
-        b.used++;
-        p.bench = b;
-        p.mode = 'sit'; p.e = null;
-        p.yaw = b.yaw;
-        p.x = b.x + Math.cos(b.yaw) * off - Math.sin(b.yaw) * 0.12;
-        p.z = b.z - Math.sin(b.yaw) * off - Math.cos(b.yaw) * 0.12;
-        return;
+    if (roll < 0.34 && this.nearPosts.length) {
+      for (let k = 0; k < 10; k++) {
+        const L = k < 5 && this.nearSellers.length ? this.nearSellers : this.nearPosts, q = L[this.rng.int(0, L.length - 1)];   // no stall without its seller
+        if (q.used) continue;
+        const d = Math.hypot(q.x - cx, q.z - cz);
+        if (!initial && d < 120 && (d < 25 || this._inView(q.x, q.z, cam))) continue;
+        if (this._takePost(p, q)) return;
       }
     }
-    if (roll < 0.16 && this.busStops.length) {
+    if (roll < 0.40 && this.busStops.length) {
       for (let k = 0; k < 6; k++) {
         const b = this.busStops[this.rng.int(0, this.busStops.length - 1)];
         const x = b.x + (this.rng.next() - 0.5) * 7.0, z = b.z + (this.rng.next() - 0.5) * 2.2;
@@ -1184,13 +1226,13 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       if (!ok(x, z)) continue;
       this._putOnEdge(p, e, t);
       p.speed = 1.05 + this.rng.next() * 0.5;
-      if (roll < 0.26) {
+      if (roll < 0.48) {
         // small groups standing and talking on the sidewalk
         p.mode = 'stand';
         p.idleT = 6 + this.rng.next() * 30;
         p.yaw += (this.rng.next() - 0.5) * 3.0;
       } else {
-        p.mode = 'walk';
+        p.mode = 'walk'; this.riders?.mount(p);
       }
       return;
     }
@@ -1203,7 +1245,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
     let n = 0;
     for (let k = 0; k + 1 < this.peds.length; k += 2) {
       const a = this.peds[k], b = this.peds[k + 1];
-      if (a.mode !== 'walk' || b.mode !== 'walk' || a.follow || b.follow) continue;
+      if (a.mode !== 'walk' || b.mode !== 'walk' || a.follow || b.follow || a.gear || b.gear) continue;
       if (this.rng.next() > 0.3) continue;
       if (a.m === b.m && this.realModels.length > 1) {
         const alt = this.realModels.find((x) => x !== a.m);
@@ -1220,6 +1262,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
   // ---------------------------------------------------------------- per frame
   update(dt) {
     this._now = (this._now || 0) + dt;
+    this._carsNear = this.life?.cars ? this.life.cars.filter((c) => c.lane >= 0 && c.node?.visible) : null;
     if (!this.peds.length) return;
     const camObj = this.camera;
     camObj.updateMatrixWorld();
@@ -1231,7 +1274,8 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
     this._last = new THREE.Vector2(cx, cz);
     if (this.regional) this._stepRegion(cx, cz, jump);
     if (Math.hypot(cx - this._center.x, cz - this._center.y) > 30) this._refreshCandidates(cx, cz);
-    if (jump > 60) {
+    if (jump > 60 || this._refill) {
+      this._refill = false;
       // camera teleported (shot, story cut, respawn): fill the new place at once
       for (const p of this.peds) this._spawn(p, cx, cz, true);
       this._pairUp();
@@ -1239,15 +1283,18 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
 
     const step = dt; let odd = this._odd = (this._odd || 0) ^ 1;
     for (const p of this.peds) {
+      if (p.rag && p.pose) { if (p.gear) this.riders.fell(p); p.pose = null; }
       if (THRIFT) {
         odd ^= 1; dt = step;
         if (odd && !p.owed && p.d > 40 && !p.rag && !p.hop && jump < 1) { p.owed = step; continue; }
         dt += p.owed || 0; p.owed = 0;
       }
       if (p.mode === 'walk') this._walk(p, dt);
+      else if (p.mode === 'road') this.riders.drive(p, dt);
+      else if (p.mode === 'act') p.bench.step(p, dt, this);
       else if (p.mode === 'stand') {
         p.idleT -= dt;
-        p.phase = (p.phase + dt * 0.25) % 1;
+        p.phase = (p.phase + dt * (p.pose ? 0.16 : 0.25)) % 1;
         if (p.idleT <= 0 && p.e) p.mode = 'walk';
         this._place(p, p.bx, p.bz);
       }
@@ -1265,7 +1312,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       p.d = Math.sqrt(dx * dx + dz * dz);
       if (p.d > RECYCLE_FAR) this._spawn(p, cx, cz, false);
       p.vis = Boolean(p.rag) || this._inView(p.x, p.z, cam);
-      if (this.realModels.length && p.mode !== 'sit' && !p.rag) {
+      if (this.realModels.length && p.mode !== 'sit' && !p.rag && !p.pose && p.mode !== 'act') {
         if (!p.m.def.tex && p.d < SWAP_IN && (!p.vis || p.d < NEAR_R + 3)) this._setModel(p, this._pickReal(p));
         else if (p.m.def.tex && p.d > SWAP_OUT && !p.vis && this.lowModels.length) this._setModel(p, this.lowModels[this.rng.int(0, this.lowModels.length - 1)]);
       }
@@ -1285,45 +1332,55 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
 
     for (const m of this.models) m._n = 0;
     let blobs = 0, drawn = 0, near = 0;
+    this.kalpaks ??= new Kalpaks(this.group);
+    this.kalpaks.begin(); (this.held ??= new Held(this.group)).begin(); this.riders?.begin();
     for (const p of this.peds) {
       if (!p.vis) continue;
       drawn++;
       const x = p.x, z = p.z;   // already resolved against walls and cars in _place
       const sc = p.h;
-      const tw = p.mode === 'walk' ? 1 : 0;
+      const tw = p.mode === 'walk' || (p.gait && p.mode === 'act') ? 1 : 0;
       p.walkW += (tw - p.walkW) * Math.min(1, dt * 6);
+      if (p.gear) this.riders.put(p);
       if (p.near) {
         near++;
         const s = p.near;
         s.holder.visible = true;
         if (p.rag) { s.body.castShadow = true; continue; }   // chaos.js moves the bones
         s.holder.position.set(x, p.y, z);
-        s.holder.rotation.y = p.yaw;
+        s.holder.rotation.y = p.yaw; s.holder.rotation.z = p.roll || 0;
         s.holder.scale.setScalar(sc);
         s.u.uTop.value.copy(p.top); s.u.uBot.value.copy(p.bot); s.u.uHat.value.copy(p.hat); s.u.uPuff.value = p.puff;
         const A = s.acts;
-        const sitW = p.mode === 'sit' && A.sit ? 1 : 0;
+        const act = p.pose && A[p.pose], sitW = act || (p.mode === 'sit' && A.sit) ? 1 : 0;
+        for (const k in POSES) if (A[k]) { const w = A[k] === act ? 1 : 0; if (A[k].getEffectiveWeight() !== w) A[k].setEffectiveWeight(w); if (w) A[k].time = p.phase * A[k].getClip().duration; }
         if (A.walk) { A.walk.setEffectiveWeight(p.walkW * (1 - sitW)); A.walk.time = p.phase * A.walk.getClip().duration; }
         if (A.idle) { A.idle.setEffectiveWeight((1 - p.walkW) * (1 - sitW)); A.idle.time = p.phase * A.idle.getClip().duration; }
-        if (A.sit) { A.sit.setEffectiveWeight(sitW); A.sit.time = A.sit.getClip().duration * 0.5; }
+        if (A.sit) { A.sit.setEffectiveWeight(act ? 0 : sitW); A.sit.time = A.sit.getClip().duration * 0.5; }
         s.mixer.update(0);
+        if (p.kalpak && CAP_FITS.test(p.m.def.id)) this.kalpaks.put(p);
+        if (act) this.held.put(p);
         const cast = p.d < SHADOW_R;
         if (s.body.castShadow !== cast) s.body.castShadow = cast;
         if (cast) continue;
       } else {
         const m = p.m;
         const k = m._n++;
-        this._q.setFromAxisAngle(this._up, p.yaw);
+        this._q.setFromAxisAngle(this._up, p.yaw); if (p.roll) this._q.multiply(this._q2.setFromAxisAngle(this._ahead, p.roll));
         this._m.compose(this._p.set(x, p.y, z), this._q, this._s.set(sc, sc, sc));
         m.inst.setMatrixAt(k, this._m);
         let fa, fb, bl;
-        if (p.mode === 'sit') { fa = fb = WALK_F + IDLE_F; bl = 0; }
+        const P = p.pose && m.clips.pedal && POSES[p.pose];
+        if (P) { const f = p.phase * P.n; fa = P.from + (Math.floor(f) % P.n); fb = P.from + ((Math.floor(f) + 1) % P.n); bl = f - Math.floor(f); }
+        else if (p.mode === 'sit') { fa = fb = WALK_F + IDLE_F; bl = 0; }
         else if (p.walkW > 0.5) { const f = p.phase * WALK_F; fa = Math.floor(f) % WALK_F; fb = (fa + 1) % WALK_F; bl = f - Math.floor(f); }
         else { const f = p.phase * IDLE_F; fa = WALK_F + (Math.floor(f) % IDLE_F); fb = WALK_F + ((Math.floor(f) + 1) % IDLE_F); bl = f - Math.floor(f); }
         m.iAnim.setXYZW(k, fa, fb, bl, p.puff);
         m.iTop.setXYZ(k, p.top.r, p.top.g, p.top.b);
         m.iBot.setXYZ(k, p.bot.r, p.bot.g, p.bot.b);
         m.iHat.setXYZW(k, p.hat.x, p.hat.y, p.hat.z, p.hat.w);
+        if (p.kalpak && CAP_FITS.test(m.def.id) && p.d < 120) this.kalpaks.put(p);
+        if (P) this.held.put(p);
       }
       const r = p.mode === 'sit' ? 0.9 : 0.75;
       this._q.identity();
@@ -1338,6 +1395,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       }
       m.inst.visible = m._n > 0;
     }
+    this.kalpaks.end(); this.held.end(); this.riders?.end(dt);
     this.blob.count = blobs;
     this.blob.instanceMatrix.needsUpdate = true;
     this.stats.near = near;
@@ -1353,15 +1411,19 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
     this.stats.ring = inRing;
     if (inRing >= NEAR_TARGET) return;
     // donors: farthest first, never anyone the camera sees
-    const donors = this.peds.filter((p) => !p.vis && p.d > 110 && !p.bench).sort((a, b) => b.d - a.d);
+    const donors = this.peds.filter((p) => !p.vis && p.d > 110 && !p.bench && !p.road).sort((a, b) => b.d - a.d);
     let moved = 0;
     for (const p of donors) {
-      if (moved >= 4 || inRing + moved >= NEAR_TARGET) break;
+      if (moved >= (TOTAL > 400 ? 8 : 4) || inRing + moved >= NEAR_TARGET) break;
       if (this._spawnNear(p, cx, cz, cam)) moved++;
     }
   }
 
   _spawnNear(p, cx, cz, cam) {
+    if (this.nearPosts.length && this.rng.next() < 0.45) for (let k = 0; k < 8; k++) {
+      const A = k < 6 && this.nearActs.length ? this.nearActs : this.nearPosts, q = A[this.rng.int(0, A.length - 1)], d = Math.hypot(q.x - cx, q.z - cz);
+      if (!q.used && d > 10 && d < NEAR_RING + 30 && !this._inView(q.x, q.z, cam) && this._takePost(p, q)) { p.d = d; return true; }
+    }
     for (let k = 0; k < 30; k++) {
       const s = this._pickSeg();
       if (!s) return;
@@ -1375,9 +1437,9 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       if (p.near) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
       p.follow = null;
       this._putOnEdge(p, e, t);
-      p.speed = 1.05 + this.rng.next() * 0.5;
+      if (!p.gear) p.speed = 1.05 + this.rng.next() * 0.5;
       p.d = d;
-      p.mode = this.rng.next() < 0.15 ? 'stand' : 'walk';
+      p.mode = this.rng.next() < 0.15 && !p.gear ? 'stand' : 'walk'; if (p.mode === 'walk' && !p.gear) { p.pose = null; this.riders?.mount(p); }
       p.idleT = 5 + this.rng.next() * 20;
       return true;
     }
@@ -1394,7 +1456,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
     if (!e) { p.mode = 'stand'; p.idleT = 1e9; return; }
     if (p.pauseT > 0) { p.pauseT -= dt; p.phase = (p.phase + dt * 0.3) % 1; }
     else if (!p.follow) {
-      let t = p.t + ((p.fwd ? 1 : -1) * p.speed * dt) / e.len;
+      let t = p.t + ((p.fwd ? 1 : -1) * p.speed * (p.gear ? p.ease ?? 1 : 1) * dt) / e.len;
       if (t > 1 || t < 0) {
         const n = t > 1 ? e.b : e.a;
         let ne = this.nav.next(e, n, this.rng);
@@ -1418,7 +1480,8 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       }
       p.t = t < 0 ? 0 : t > 1 ? 1 : t;
     }
-    if (p.pauseT <= 0) p.phase = (p.phase + dt * p.speed / (1.45 * p.h / 1.72)) % 1;
+    if (p.gear) { p.phase = (p.phase + dt * p.cad * (p.pauseT > 0 ? 0 : p.ease ?? 1)) % 1; this.riders.walk(p, dt); }
+    else if (p.pauseT <= 0) p.phase = (p.phase + dt * p.speed / (1.45 * p.h / 1.72)) % 1;
     // keep right of the way, inside this edge's free width, eased round corners
     const sg = p.fwd ? 1 : -1;
     const wR = sg > 0 ? e.wPos : e.wNeg, wL = sg > 0 ? e.wNeg : e.wPos;

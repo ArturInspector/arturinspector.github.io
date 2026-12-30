@@ -471,7 +471,8 @@ function makeMaterial(shared, bounce) {
   vTq = position.xy * iB.xy; vTk = vec4(iB.z, iB.w, iC.z, iB.x / max(1.0, iC.y)); vTc = un3(iC.x);
   vec3 transformed = iA.xyz + vTt * vTq.x + vTv * vTq.y;
   vWPos = transformed;`);
-    const sun = THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight );\n\t\tif ( UNROLLED_LOOP_INDEX == 0 ) directLight.color *= gSun;');
+    const chunk = THREE.ShaderChunk.lights_fragment_begin, one = chunk.includes('directionalLight = directionalLights[ 0 ]');   // sunlight.js takes the sun alone, without a loop
+    const sun = chunk.replace('getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight );\n\t\t${one ? '' : 'if ( UNROLLED_LOOP_INDEX == 0 ) '}directLight.color *= gSun;`);
     if (!sun.includes('gSun')) console.warn('towers: no place for the sun in lights_fragment_begin');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\n${FRAG_PARS}`)

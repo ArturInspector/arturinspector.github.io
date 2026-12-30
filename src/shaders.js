@@ -1,8 +1,10 @@
+import { screenAtlas } from './screens.js';
 import { FARWALL_GLSL } from './farWall.js';
 import { ERK_GLSL, ERK_PAVE_GLSL, ERK_ON } from './erkindik.js';
 import { SQUARE_GLSL, PAVE_GLSL } from './square.js';
 import { LIFT_FN, lifted } from './terrain.js';
 import * as THREE from 'three';
+import { cityOn } from './cityLight.js';
 import { FX_CFG } from './config.js';
 import { ICE_GLSL } from './drive.js';
 import { msUniforms, MS_PARS } from './weather.js';
@@ -49,6 +51,20 @@ float fbm3(vec2 p) {
     a *= 0.5;
   }
   return s;
+}
+// a fallen leaf in one cell out of a grid: x = how much of it is here, y = its own random number. Pointed oval, a rib, a stalk. px = size of a pixel in cells
+vec2 fallenLeaf(vec2 p, float amount, float px) {
+  vec2 r = vec2(0.0);
+  for (int j = 0; j <= 1; j++) for (int i = 0; i <= 1; i++) {
+    vec2 c = floor(p - 0.5) + vec2(float(i), float(j)), h = h22(c + 17.3);
+    float y = fract(h.x * 57.31 + h.y * 23.7); if (y < 1.0 - amount) continue;
+    vec2 d = p - c - 0.5 - (h - 0.5) * 0.7; float a = h.x * 6.283, k = 0.72 + 0.5 * h.y;
+    d = mat2(cos(a), -sin(a), sin(a), cos(a)) * d / k; d.y += d.x * d.x * 0.5;
+    float t = clamp(d.x / 0.40 * 0.5 + 0.5, 0.0, 1.0), w = 0.19 * sin(3.1416 * pow(t, 0.75)) * (1.0 + 0.12 * sin(d.x * 60.0));
+    float body = smoothstep(px, -px, abs(d.y) - w) * step(0.001, t) * step(t, 0.999), stalk = smoothstep(px, -px, abs(d.y) - 0.012) * step(0.38, d.x) * step(d.x, 0.55);
+    float v = max(body, stalk); if (v > r.x) r = vec2(v * (0.72 + 0.28 * smoothstep(0.0, 0.035, abs(d.y))), y);
+  }
+  return r;
 }
 vec4 voronoi(vec2 p) {
   vec2 n = floor(p);
@@ -141,6 +157,14 @@ vec3 horizNormalToView(vec3 nrgb) {
 }
 `;
 
+// Ground and asphalt read so many pictures that a wet or thawed one, which needs the full gloss, came to seventeen: the table of the
+// mirror light (three.js, dfgLUT) is worked out by formula there (Karis, 2014)
+function formulaDfg(frag) {
+  const C = THREE.ShaderChunk, fit = (t) => t.replace(/texture2D\( dfgLUT, vec2\( ([\w.]+), (\w+) \) \)\.rg/g, 'dfgFit( $1, $2 )');
+  return frag.replace('#include <lights_physical_pars_fragment>', () => `vec2 dfgFit( float r, float v ) { vec4 q = r * vec4( -1.0, -0.0275, -0.572, 0.022 ) + vec4( 1.0, 0.0425, 1.04, -0.04 ); float a = min( q.x * q.x, exp2( -9.28 * v ) ) * q.x + q.y; return vec2( -1.04, 1.04 ) * a + q.zw; }\n${fit(C.lights_physical_pars_fragment)}`)
+    .replace('#include <lights_fragment_begin>', () => fit(C.lights_fragment_begin));
+}
+
 // The same surface without the full gloss and mirror light (9 % of the Chuy frame for ground and asphalt). What shows of
 // them on dry ground is the pale sky at a grazing angle: `sheen` stands in for it. builder.matteGround() puts the full material back for rain
 export function matte(m, sheen) {
@@ -151,7 +175,7 @@ export function matte(m, sheen) {
     m.onBeforeCompile(shader, renderer);
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
 #ifdef USE_FOG
-  outgoingLight += fogColor * ${sheen.toFixed(2)} * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+  outgoingLight += mix(vec3(dot(fogColor, vec3(0.333))), fogColor, 0.35) * ${sheen.toFixed(2)} * (0.35 + 0.65 * smoothstep(0.02, 0.12, diffuseColor.g)) * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
 #endif
 #include <opaque_fragment>`);
   };
@@ -171,7 +195,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
   const real = Boolean(tex.real), cut = real || (contextMode && FX_CFG.yard);   // reference-yard look / aryk cut-out
   const grassPbr = tex.grassPbr || null;
   if (grassPbr) mat.defines = { ...(mat.defines || {}), USE_PBR_GRASS: '' };
-  mat.customProgramCacheKey = () => (contextMode ? 'chuy-ground-ctx' : 'chuy-ground-sq') + (grassPbr ? '-pbr' : '') + (real ? '-real' : cut ? '-cut' : '');
+  mat.customProgramCacheKey = () => (contextMode ? 'chuy-ground-ctx' : 'chuy-ground-sq') + (grassPbr ? '-pbr' : '') + (real ? '-real' : cut ? '-cut' : '') + (tex.lush ? '-lush' : '') + (contextMode && tex.ring ? '-ring' : '');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
     shader.uniforms.uWetness = shared.uWetness;
@@ -182,6 +206,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
     shader.uniforms.uSunDir = shared.uSunDir;
     shader.uniforms.splat_tex = { value: tex.splat };
     shader.uniforms.aux_tex = { value: tex.aux };
+    if (contextMode && tex.ring) { shader.uniforms.ring_tex = { value: tex.ring.splat }; shader.uniforms.ring_rect = { value: new THREE.Vector4(...tex.ring.rect) }; }
     shader.uniforms.uThaw = shared.uThaw;
     shader.uniforms.pave_albedo = { value: tex.paveAlbedo };
     shader.uniforms.pave_normal = { value: tex.paveNormal };
@@ -190,7 +215,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
     shader.uniforms.plaza_normal = { value: tex.plazaNormal || tex.paveNormal };
     shader.uniforms.asph_albedo = { value: tex.asphOldAlbedo };
     shader.uniforms.dirt_albedo = { value: tex.dirtAlbedo };
-    shader.uniforms.gravel_albedo = { value: tex.gravelAlbedo };
+    shader.uniforms.grav_tint = { value: tex.gravelTint };   // the gravel itself lies in the alpha of the leaves (builder.js)
     shader.uniforms.leaves_albedo = { value: tex.leavesAlbedo };
     shader.uniforms.block_rect = { value: new THREE.Vector4(...blockRect) };
     shader.uniforms.pave_scale = { value: 2.4 };
@@ -209,7 +234,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
         '#include <begin_vertex>\nvec4 _gwp = modelMatrix * vec4(transformed, 1.0);\nvWPos = _gwp.xyz;',
       );
 
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = formulaDfg(shader.fragmentShader)
       .replace(
         '#include <common>',
         `#include <common>
@@ -225,6 +250,7 @@ uniform float uSnow;
 uniform float uSmog;
 uniform float uNight;
 uniform vec3 uSunDir;
+${contextMode && tex.ring ? 'uniform sampler2D ring_tex; uniform vec4 ring_rect;' : ''}
 uniform sampler2D splat_tex;
 uniform sampler2D aux_tex;
 uniform float uThaw;
@@ -235,7 +261,7 @@ uniform sampler2D plaza_albedo;
 uniform sampler2D plaza_normal;
 uniform sampler2D asph_albedo;
 uniform sampler2D dirt_albedo;
-uniform sampler2D gravel_albedo;
+uniform vec3 grav_tint;
 uniform sampler2D leaves_albedo;
 uniform vec4 block_rect;
 uniform float pave_scale;
@@ -269,11 +295,11 @@ vec3 grass_color(vec2 p) {
   float m = fbm3(p * 1.7);
   float blades = vnoise(p * 38.0) * 0.6 + vnoise(p * 71.0) * 0.4;
   // Grounded sun-baked Central Asian olive-green lawn (zero pastel mint!)
-  vec3 lush = vec3(0.085, 0.125, 0.038);
-  vec3 summer = vec3(0.155, 0.175, 0.068);
-  vec3 dry = vec3(0.28, 0.24, 0.135);
+  vec3 lush = vec3(0.060, 0.108, 0.026);
+  vec3 summer = vec3(0.102, 0.142, 0.042);
+  vec3 dry = vec3(0.215, 0.190, 0.095);
   vec3 c = mix(lush, summer, smoothstep(0.3, 0.7, m));
-  c = mix(c, dry, smoothstep(0.35, 0.8, n) * 0.72);
+  c = mix(c, dry, smoothstep(0.42, 0.85, n) * 0.55);
   c = mix(c, vec3(0.24, 0.20, 0.14), smoothstep(0.62, 0.8, fbm3(p * 0.6 + 3.0)) * 0.65);
 #ifdef USE_PBR_GRASS
   // ambientCG Grass004 photo detail around 1.0 on top of the procedural olive palette (two rotated scales against tiling)
@@ -296,12 +322,14 @@ vec2 _p = vWPos.xz;
 ${cut ? 'if (arykCut(_p) > 0.0 || winterCut(_p)) discard;' : ''}
 ${contextMode ? '' : 'if (inApron(_p)) discard;'}
 vec2 _buv = (_p - block_rect.xy) / block_rect.zw;
-bool _inside = _buv.x > 0.0 && _buv.y > 0.0 && _buv.x < 1.0 && _buv.y < 1.0 && context_mode < 0.5;
-vec4 _sp4 = _inside ? texture2D(splat_tex, _buv) : vec4(0.0, 0.45, 0.15, 0.0);
+${contextMode && tex.ring ? `_buv = (_p - ring_rect.xy) / ring_rect.zw; bool _inside = _buv.x > 0.0 && _buv.y > 0.0 && _buv.x < 1.0 && _buv.y < 1.0;   // one map: src/ringGround.js
+vec4 _sp4 = _inside ? texture2D(ring_tex, _buv) : vec4(0.0, 0.45, 0.15, 0.0);` : contextMode ? `bool _inside = false;   // no maps out there: two samplers less, 16 is the limit
+vec4 _sp4 = vec4(0.0, 0.45, 0.15, 0.0);` : `bool _inside = _buv.x > 0.0 && _buv.y > 0.0 && _buv.x < 1.0 && _buv.y < 1.0;
+vec4 _sp4 = _inside ? texture2D(splat_tex, _buv) : vec4(0.0, 0.45, 0.15, 0.0);`}
 vec3 _sp = _sp4.rgb;
 ${real ? '_sp.b = max(_sp.b, lotAt(_p) * 0.95);' : ''}
 float _w_gran = ${real ? '0.0' : 'smoothstep(0.4, 0.6, _sp4.a)'};   // uptown keeps the lane distance there (scripts/lane_mask.py)
-vec4 _ax = _inside ? texture2D(aux_tex, _buv) : vec4(1.0, 1.0, 0.3, 1.0);
+vec4 _ax = ${contextMode ? '' : '_inside ? texture2D(aux_tex, _buv) : '}vec4(1.0, 1.0, 0.3, 1.0);
 float _d_road = _ax.r * 8.0;
 float _d_wall = _ax.g * 6.0;
 float _leaf_cover = _ax.b;
@@ -311,11 +339,31 @@ float _n2 = vnoise(_p * 2.3);
 float _w_pave = smoothstep(0.42, 0.58, _sp.r + (_n2 - 0.5) * 0.18);
 float _w_grass = smoothstep(0.30, 0.62, _sp.g + (_n1 - 0.5) * 0.55);
 float _bald = smoothstep(0.50, 0.66, fbm3(_p * 0.09 + 7.0)) + smoothstep(0.55, 0.0, _d_road) * 0.5;
-_w_grass *= 1.0 - clamp(_bald, 0.0, 1.0) * 0.85;
-${real ? 'vec4 _ls = lawnState(_p, _d_wall);\n_w_grass = smoothstep(0.30, 0.62, _sp.g + (_n1 - 0.5) * 0.55) * (1.0 - _ls.y * 0.92);' : ''}
+_w_grass *= 1.0 - clamp(_bald, 0.0, 1.0) * ${contextMode && tex.ring ? '(_inside ? 0.25 : 0.85)' : '0.85'};
+${real ? `vec4 _ls = lawnState(_p, _d_wall);
+${tex.lush ? '_ls = vec4(max(_ls.x, 0.6), _ls.y * 0.4, _ls.z * 0.2, _ls.w);   // watered and mown' : ''}
+_w_grass = smoothstep(0.30, 0.62, _sp.g + (_n1 - 0.5) * 0.55) * (1.0 - _ls.y * 0.92);` : ''}
 float _w_asph = smoothstep(0.35, 0.6, _sp.b + (_n2 - 0.5) * 0.2);
+// Neither paving nor lawn on the map: in a town that is not bare earth but old asphalt or concrete slabs, laid piece by piece
+float _town = 0.0, _slab = 0.0;
+if (_inside && _w_pave < 1.0) {
+  _town = smoothstep(0.30, 0.12, _sp.g + (_n2 - 0.5) * 0.10) * (1.0 - _w_pave);
+  if (_town > 0.0) {
+    vec2 _lot = floor((_p + vec2(7.0 * sin(floor(_p.y / 31.0) * 2.7), 0.0)) / vec2(23.0, 31.0));
+    _slab = step(0.42, h21(_lot + 5.0)) * step(0.35, _d_road);
+    _w_asph = max(_w_asph, _town);
+  }
+}
 
 vec2 _puv = vec2(_p.x, -_p.y) / 2.2;
+// bricks stand above their joints: the picture slides with the eye, the higher edge shades the joint behind it
+float _brk = 1.0 - smoothstep(9.0, 20.0, distance(vWPos, cameraPosition)), _bsh = 0.0;
+if (_brk > 0.0) {
+  vec3 _ev = normalize(cameraPosition - vWPos); vec2 _es = vec2(_ev.x, -_ev.z) / max(_ev.y, 0.22) * (0.016 / 2.2) * _brk;
+  float _h1 = texture2D(pave_arm, _puv).r; _puv -= _es * (1.0 - _h1);
+  float _h2 = texture2D(pave_arm, _puv).r, _h3 = texture2D(pave_arm, _puv + vec2(uSunDir.x, -uSunDir.z) / max(uSunDir.y, 0.25) * (0.012 / 2.2)).r;
+  _bsh = clamp((_h3 - _h2) * 2.2, 0.0, 1.0) * _brk * (1.0 - uNight);
+}
 vec3 _pave = texture2D(pave_albedo, _puv).rgb;
 vec3 _parm = texture2D(pave_arm, _puv).rgb;
 vec3 _pnrm = texture2D(pave_normal, _puv).rgb;
@@ -324,6 +372,7 @@ float _th = h21(_tile);
 // Authentic warm red-brown/tan Bishkek interlocking street brick (брусчатка)
 _pave = mix(vec3(dot(_pave, vec3(0.3, 0.55, 0.15))), _pave, 0.68) * vec3(0.86, 0.84, 0.80);
 _pave *= 0.88 + 0.22 * h21(_tile + 11.0);
+_pave *= (1.0 - 0.45 * _bsh) * mix(1.0, 0.55 + 0.45 * _parm.r, 0.8);
 float _missing = 0.0;   // as on the asphalt: noise only where it shows
 if (_w_pave > 0.0) {
   _pave = mix(_pave, _pave * vec3(0.92, 0.89, 0.83), smoothstep(0.4, 0.8, fbm(_p * 0.25)));
@@ -360,15 +409,26 @@ if (_sq > 0.5) {
 
 vec2 _auv = vec2(_p.x, -_p.y) / 4.5;
 vec3 _asph = mix(texture2D(asph_albedo, _auv).rgb, vec3(0.30), 0.35) * vec3(0.62, 0.62, 0.65);
-vec3 _grav = texture2D(gravel_albedo, _p / 2.0).rgb * 0.75;
+float _grv = texture2D(leaves_albedo, _p / 2.0).a; vec3 _grav = grav_tint * _grv * _grv * 0.75;
 float _asph_hole = 0.0;
 if (_w_asph > 0.0) {
   _asph = mix(_asph, _grav, smoothstep(0.45, 0.7, fbm(_p * 0.14 + 8.0)));
-  float _cracks = smoothstep(0.4, 0.7, fbm(_p * 0.3)); if (_cracks > 0.0) _cracks *= smoothstep(0.035, 0.0, voronoi(_p * 0.45).y);
+  float _cracks = smoothstep(0.4, 0.7, fbm(_p * 0.3)); if (_cracks > 0.0) _cracks *= smoothstep(0.012 + 0.012 * _n2, 0.002, voronoi(_p * 0.45 + (vec2(vnoise(_p * 2.1), vnoise(_p * 2.1 + 17.0)) - 0.5) * 0.45 + (vec2(vnoise(_p * 9.0), vnoise(_p * 9.0 + 5.0)) - 0.5) * 0.07).y);
   _asph = mix(_asph, _asph * 0.45, _cracks);
   _asph = mix(_asph, _asph * vec3(1.15, 1.1, 1.0), smoothstep(0.55, 0.8, fbm(_p * 0.18)));
-  _asph_hole = smoothstep(0.66, 0.74, fbm(_p * 0.22 + 21.0));
-${real ? '  _asph = mix(vec3(dot(_asph, vec3(0.3, 0.59, 0.11))), _asph, 0.2) * vec3(1.42, 1.44, 1.50);      // bleached grey: as brown as the pictures are, it looked like the loess round it\n' : ''}}
+  _asph_hole = smoothstep(0.66, 0.74, fbm(_p * 0.22 + 21.0)) * (1.0 - 0.75 * _town);
+${real ? '  _asph = mix(vec3(dot(_asph, vec3(0.3, 0.59, 0.11))), _asph, 0.2) * vec3(1.42, 1.44, 1.50);      // bleached grey: as brown as the pictures are, it looked like the loess round it\n' : ''}
+  if (_slab > 0.0) {
+    // slabs of half a metre by a metre in a running bond, some sunk, some cracked, dust and weeds in the joints
+    vec2 _bq = _p / vec2(1.0, 0.5); _bq.x += 0.5 * mod(floor(_bq.y), 2.0);
+    vec2 _bi = floor(_bq), _bf = fract(_bq); float _bh = h21(_bi + 3.0);
+    vec2 _bd = min(_bf, 1.0 - _bf) * vec2(1.0, 0.5); float _bj = smoothstep(0.016, 0.004, min(_bd.x, _bd.y));
+    vec3 _bc = mix(_slTx, vec3(dot(_slTx, vec3(0.333))), 0.4) * vec3(0.66, 0.64, 0.60) * (0.80 + 0.30 * _bh);
+    _bc *= 1.0 - 0.28 * smoothstep(0.5, 0.8, fbm(_p * 0.35 + 4.0)) - 0.18 * smoothstep(0.55, 0.75, vnoise(_p * 5.3)) * step(0.7, _bh);
+    _bc = mix(_bc, vec3(0.15, 0.135, 0.105) * (0.8 + 0.5 * vnoise(_p * 9.0)), _bj * 0.85);
+    _asph = mix(_asph, _bc, _slab); _asph_hole *= step(0.86, _bh);
+  }
+}
 
 float _r_dirt;
 vec3 _dirt = dirt_color(_p, _r_dirt)${real ? '' : ' * vec3(0.78, 0.79, 0.80)'};
@@ -395,7 +455,8 @@ ${real ? `// soil and thatch between the blades near the camera, the lawn's own 
 float _far = smoothstep(9.0, 23.0, distance(_p, cameraPosition.xz));
 vec3 _gt = texture2D(leaves_albedo, _p / 1.3).rgb;
 vec3 _grass = mix(mix(_dirt * 0.42, lawnTint(_p, _ls) * 0.75, 0.55 + 0.25 * vnoise(_p * 17.0)), lawnTint(_p, _ls) * (0.86 + 0.28 * vnoise(_p * 7.0)), _far);
-_grass = mix(_grass, _gt * vec3(0.55, 0.50, 0.42), 0.22 * _ls.z * (1.0 - _far));` : 'vec3 _grass = grass_color(_p);'}
+_grass = mix(_grass, _gt * vec3(0.55, 0.50, 0.42), 0.22 * _ls.z * (1.0 - _far));` : `vec3 _grass = grass_color(_p);
+${FX_CFG.yard && !contextMode ? '_grass *= mix(mix(0.50, 0.85, vnoise(_p * 9.0)), 1.0, smoothstep(6.0, 20.0, distance(_p, cameraPosition.xz)));   // the blades of realYard.js stand here' : ''}`}
 vec3 _col = _dirt;
 float _rough = _r_dirt;
 vec3 _nrm = vec3(${real ? '0.5 + _slope.x, 0.5 - _slope.y' : '0.5, 0.5'}, 1.0);
@@ -404,14 +465,15 @@ _col = mix(_col, _asph, _w_asph * (1.0 - _asph_hole));
 _rough = mix(_rough, 0.82, _w_asph * (1.0 - _asph_hole));
 _col = mix(_col, _grass, _w_grass * (1.0 - _w_pave));
 _rough = mix(_rough, 0.95, _w_grass * (1.0 - _w_pave));
-float _pave_w = _w_pave * (1.0 - _missing);
+float _joint = clamp(1.0 - _parm.r, 0.0, 1.0);   // at its edge the paving is lost brick by brick: earth fills the joints first
+float _pave_w = (_w_gran > 0.5 || _sq > 0.5 ? _w_pave : smoothstep(0.0, 0.22, _w_pave * 1.25 - _joint * 0.8 - 0.30 * h21(floor(_puv * vec2(9.0, 20.0))) * step(_w_pave, 0.98))) * (1.0 - _missing);
 _col = mix(_col, _pave, _pave_w);
 _rough = mix(_rough, _parm.g * 0.95, _pave_w);
 _nrm = mix(_nrm, _pnrm, _pave_w);
 if (_pave_w > 0.0) _col = mix(_col, _dirt * 0.8, _pave_w * smoothstep(0.65, 0.95, fbm(_p * 0.5 + 5.0)) * 0.45 * (1.0 - _w_gran * 0.8));
 
 if (_inside) {
-  float _kerb = smoothstep(0.36, 0.30, _d_road);
+  float _kerb = smoothstep(0.22, 0.16, _d_road);   // under the stones of kerb.js
   vec3 _kc = vec3(0.38, 0.37, 0.35) * (_kerb > 0.0 ? 0.85 + 0.25 * fbm3(_p * 4.0) : 1.0);
   _col = mix(_col, _kc, _kerb);
   _rough = mix(_rough, 0.88, _kerb);
@@ -424,8 +486,8 @@ if (_inside) {
 }
 
 float _lf_amt = clamp(_leaf_cover * (0.08 + uAutumn * 0.22) + smoothstep(1.0, 0.4, _d_road) * 0.04 * uAutumn, 0.0, 0.6);
-vec2 _lv = voronoiFast(_p * 13.0);
-float _leaf = smoothstep(0.38, 0.22, _lv.x) * step(1.0 - _lf_amt * 0.65, _lv.y);
+vec2 _lv = fallenLeaf(_p * 11.0, _lf_amt * 0.65, fwidth(_p.x) * 11.0 + 0.012);
+float _leaf = _lv.x;
 vec3 _leaf_col = mix(vec3(0.28, 0.16, 0.05), vec3(0.36, 0.28, 0.09), fract(_lv.y * 11.3));
 _leaf_col = mix(_leaf_col, vec3(0.18, 0.10, 0.05), step(0.7, fract(_lv.y * 5.7)));
 _col = mix(_col, _leaf_col, _leaf * 0.72);
@@ -463,7 +525,8 @@ diffuseColor.rgb = _col;
 `,
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(_rough, 0.02, 1.0);')
-      .replace('#include <normal_fragment_maps>', 'normal = horizNormalToView(_nrm);')
+      .replace('#include <normal_fragment_maps>', '_nrm.xy = 0.5 + (_nrm.xy - 0.5) * mix(1.0, 1.35, _pave_w * (1.0 - _puddle));\nnormal = horizNormalToView(_nrm);')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectSpecular *= mix(0.30, 1.0, max(max(_puddle, _damp), uSnow));')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);\ngl_FragColor.a = 1.0 - smoothstep(0.35, 0.6, uWetness) * (1.0 - uSnow) * mix(0.34 * (1.0 - _w_grass), 1.0, _puddle);   // for src/wet.js');
   };
   return mat;
@@ -513,7 +576,7 @@ export function createAsphaltMaterial(tex, blockRect, shared) {
         '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
       );
 
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = formulaDfg(shader.fragmentShader)
       .replace(
         '#include <common>',
         `#include <common>
@@ -594,7 +657,7 @@ _base *= mix(vec3(1.0), vec3(1.06, 0.95, 0.86), smoothstep(190.0, 110.0, abs(_p.
 float _tw = exp(-pow((_d_lane - 0.85) / 0.36, 2.0)) * smoothstep(2.4, 1.8, _d_lane);
 // noise is counted only where its mask lets it show (the same picture, a good part of the work gone); textures stay outside the branches
 float _coil = exp(-pow(_d_lane / 0.22, 2.0)); if (_coil > 0.002) _coil *= 0.6 + 0.4 * fbm3(_p * 0.4); else _coil = 0.0;
-_base = mix(_base, _base * 0.82, _tw * 0.50);
+_base = mix(_base, _base * 0.74, _tw * 0.70);
 // Keep wheel tracks subtle & matte on dry roads so low evening sun never creates neon pink stripes
 _rgh = mix(_rgh, max(_rgh * 0.90, 0.58), _tw);
 _base = mix(_base, _base * vec3(0.58, 0.58, 0.56), _coil * 0.45);
@@ -605,17 +668,17 @@ vec2 _fc = fract(_p / vec2(7.0, 4.5));
 float _ph = h21(_cell);
 vec2 _lo = h22(_cell) * 0.35;
 vec2 _hi = 0.6 + h22(_cell + 5.0) * 0.4;
-float _pm = step(0.93, _ph) * step(_lo.x, _fc.x) * step(_fc.x, _hi.x) * step(_lo.y, _fc.y) * step(_fc.y, _hi.y);
-_base = mix(_base, mix(_base, _fresh * 0.85, 0.55), _pm);
+float _pm = step(0.86, _ph) * step(_lo.x, _fc.x) * step(_fc.x, _hi.x) * step(_lo.y, _fc.y) * step(_fc.y, _hi.y);
+_base = mix(_base, _base * (h21(_cell + 3.0) < 0.6 ? 0.66 : 1.28), _pm);   // new patches are black, old ones have gone grey
 float _seam = _pm * (1.0 - smoothstep(0.0, 0.015, min(min(_fc.x - _lo.x, _hi.x - _fc.x), min(_fc.y - _lo.y, _hi.y - _fc.y))));
 _base = mix(_base, vec3(0.06), _seam);
 
 float _crack = smoothstep(0.56, 0.74, fbm3(_p * 0.2 + 9.0)); if (_crack > 0.0) _crack *= smoothstep(0.014, 0.0, abs(fbm3(_p * 0.65 + 4.0) - 0.5));
 float _lcrack = smoothstep(0.62, 0.76, fbm3(_p * 0.07)); if (_lcrack > 0.0) _lcrack *= smoothstep(0.009, 0.0, abs(fbm3(_p * vec2(0.15, 0.8)) - 0.5));
-_base = mix(_base, _base * 0.42, max(_crack, _lcrack) * 0.7 * (1.0 - _pm));
+_base = mix(_base, _base * 0.42, max(_crack, _lcrack) * 0.9 * (1.0 - _pm));
 
 float _seal = smoothstep(0.60, 0.67, fbm3(_p * 0.09 + 55.0)); if (_seal > 0.0) _seal *= smoothstep(0.008, 0.002, abs(fbm3(_p * 0.45 + 21.0) - 0.5));
-_base = mix(_base, _base * 0.54, _seal * 0.45 * (1.0 - _pm));
+_base = mix(_base, _base * 0.42, _seal * 0.8 * (1.0 - _pm));
 float _oil = smoothstep(1.2, 2.5, _d_in); if (_oil > 0.0) _oil *= smoothstep(0.72, 0.8, fbm3(_p * 0.9 + 31.0));
 _base = mix(_base, _base * 0.55, _oil * 0.6);
 
@@ -635,8 +698,8 @@ _col = mix(_col, vec3(0.32, 0.30, 0.27), _grit);
 _rough = mix(_rough, 0.95, _gutter);
 
 if (_gutter * uAutumn > 0.0) {
-  vec2 _lv = voronoiFast(_p * 12.0);
-  float _leaf = smoothstep(0.42, 0.25, _lv.x) * step(1.0 - _gutter * uAutumn * 0.55, _lv.y);
+  vec2 _lv = fallenLeaf(_p * 10.0, _gutter * uAutumn * 0.55, fwidth(_p.x) * 10.0 + 0.012);
+  float _leaf = _lv.x;
   _col = mix(_col, mix(vec3(0.30, 0.17, 0.05), vec3(0.36, 0.29, 0.09), fract(_lv.y * 9.1)), _leaf);
 }
 
@@ -706,12 +769,20 @@ _yc = mix(_yc, vec3(0.225, 0.190, 0.140) * (0.75 + 0.5 * vnoise(_p * 13.0)), _du
 _yc = mix(_yc, vec3(0.045), smoothstep(0.75, 0.85, fbm3(_p * 1.4 + 31.0)) * 0.7 * (1.0 - _dust));
 if (_dust > 0.0) { vec2 _lt = voronoiFast(_p * 9.0);
 _yc = mix(_yc, mix(vec3(0.20, 0.13, 0.05), vec3(0.24, 0.21, 0.08), fract(_lt.y * 9.1)), smoothstep(0.32, 0.2, _lt.x) * step(1.0 - _dust * 0.28, _lt.y)); } }
-_rough = max(_rough, 0.8 * _dust);` : 'vec3 _yc = _col * 0.34;'}
+_rough = max(_rough, 0.8 * _dust);` : 'vec3 _yc = _col * 0.66;'}
 // dry asphalt is matt and a little warm: with a gloss it took on the blue of the sky (street photos, August 2025)
 float _dryA = (1.0 - smoothstep(0.2, 0.5, uWetness)) * (1.0 - uSnow);
 _rough = max(_rough, 0.90 * _dryA * (1.0 - _water));
-_yc = mix(_yc, vec3(dot(_yc, vec3(0.333))) * vec3(1.10, 0.95, 0.77), 0.88 * _dryA);
+_yc = mix(_yc, vec3(dot(_yc, vec3(0.333))) * vec3(${cityOn.yes && !cityOn.small ? '1.0, 0.985, 0.955' : '0.93, 0.975, 1.03'}), 0.85 * _dryA);
 ${'if (inApron(vWPos.xz)) _col = mix(_col, vec3(dot(_col, vec3(0.333))) * vec3(1.10, 1.02, 0.95), 0.6);'}
+float _nrA = 1.0 - smoothstep(3.0, 22.0, length(vWPos - cameraPosition));
+if (_nrA > 0.0 && uSnow < 0.5) {   // stones of the mix, a few paces round the camera: light chips and dark binder between them
+  vec2 _ag = voronoiFast(_p * 62.0);
+  float _s0 = smoothstep(0.42, 0.20, _ag.x);
+  _yc *= mix(1.0, mix(0.66, 0.92 + 0.75 * _ag.y * _ag.y, _s0), _nrA * 0.75);
+  _rough = mix(_rough, _rough * mix(1.1, 0.84, _s0), _nrA);
+}
+_yc *= vec3(1.05, 1.0, 0.94);
 diffuseColor.rgb = mix(_yc, _col, clamp(uSnow * 1.15, 0.0, 1.0));
 `,
       )
@@ -720,7 +791,9 @@ diffuseColor.rgb = mix(_yc, _col, clamp(uSnow * 1.15, 0.0, 1.0));
 }
 #include <opaque_fragment>`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(_rough, 0.02, 1.0);')
-      .replace('#include <normal_fragment_maps>', 'normal = horizNormalToView(_nrm);')
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+reflectedLight.indirectSpecular *= mix(0.22, 1.0, max(max(_water, _damp), step(0.01, uSnow)));   // rough stone: at a flat angle the chips hide the sky from each other`)
+      .replace('#include <normal_fragment_maps>', 'if (uSnow < 0.5) _nrm.xy = 0.5 + (_nrm.xy - 0.5) * 0.55;   // a road is rolled flat: full bumps read as creased leather in low sun\nnormal = horizNormalToView(_nrm);')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);\ngl_FragColor.a = 1.0 - smoothstep(0.35, 0.6, uWetness) * (1.0 - uSnow) * mix(0.55, 1.0, _water);   // for src/wet.js');
   };
   return mat;
@@ -1358,10 +1431,11 @@ diffuseColor.rgb = _col;
 }
 
 // 5. Concrete curb (with optional snow cap on horizontal top face)
-export function createCurbMaterial(concTex, shared = null, pbr = null) {
+// stones: kerbs built by kerb.js (uv = metres along the road, metres up the profile): metre-long stones with joints and chips
+export function createCurbMaterial(concTex, shared = null, pbr = null, stones = false) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 });
   if (pbr) mat.defines = { ...(mat.defines || {}), USE_PBR_CURB: '' };
-  mat.customProgramCacheKey = () => (pbr ? 'chuy-curb-v3-pbr' : 'chuy-curb-v3');
+  mat.customProgramCacheKey = () => (pbr ? 'chuy-curb-v3-pbr' : 'chuy-curb-v3') + (stones ? '-stones' : '');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.conc_tex = { value: pbr ? pbr.albedo : concTex };
     if (pbr) {
@@ -1412,7 +1486,20 @@ vec3 _cnw = normalize(_tnX.zyx * _bw.x + _tnY.xzy * _bw.y + _tnZ.xyz * _bw.z);
 vec3 _conc = texture2D(conc_tex, vec2(_u, vWPos.y) / 1.5).rgb * 0.75 * (0.85 + 0.25 * fbm3(vec2(_u, vWPos.y) * 5.0));
 float _crgh = 0.85;
 #endif
-_conc = mix(_conc, _conc * vec3(0.6, 0.55, 0.48), smoothstep(0.12, -0.05, vWPos.y) * 0.7);
+${stones ? `float _sx = vCUv.x + 0.35 * vnoise(vec2(floor(vCUv.x / 90.0), 3.0)), _sid = floor(_sx), _sf = fract(_sx), _aa = max(fwidth(vCUv.x), 1e-4);
+float _st = h21(vec2(_sid, 17.0)), _near = 1.0 - smoothstep(0.03, 0.25, _aa);
+_conc = mix(_conc, vec3(dot(_conc, vec3(0.33))), 0.5) * mix(vec3(0.74, 0.73, 0.71), vec3(1.10, 1.08, 1.03), _st);   // every stone has its own age
+if (_st > 0.93) _conc *= vec3(0.70, 0.70, 0.72);                                                                  // a replaced one
+float _jd = min(_sf, 1.0 - _sf), _joint = (1.0 - smoothstep(0.005, 0.009 + _aa, _jd)) * min(1.0, 0.012 / _aa + 0.25);
+float _arr = smoothstep(0.045, 0.0, abs(vCUv.y - 0.175)), _chn = vnoise(vec2(vCUv.x * 7.0, vCUv.y * 22.0) + _sid);
+float _chip = _arr * smoothstep(0.66, 0.74, _chn + 0.22 * smoothstep(0.12, 0.0, _jd)) * _near;
+_conc = mix(_conc, vec3(0.42, 0.40, 0.37), _chip * 0.7);
+_conc = mix(_conc, vec3(0.055, 0.05, 0.045), _joint);
+float _tyre = smoothstep(0.62, 0.80, fbm3(vec2(vCUv.x * 0.45, vCUv.y * 9.0) + 31.0)) * smoothstep(0.20, 0.13, vCUv.y);
+_conc = mix(_conc, vec3(0.045), _tyre * 0.55);
+float _silt = smoothstep(0.075, 0.0, vCUv.y + (vnoise(vec2(vCUv.x * 2.2, 1.0)) - 0.5) * 0.05);
+_conc = mix(_conc, vec3(0.135, 0.115, 0.09), _silt * 0.85);
+_conc *= 0.86 + 0.28 * vnoise(vCUv * vec2(42.0, 60.0)) * _near + 0.14 * (1.0 - _near);` : `_conc = mix(_conc, _conc * vec3(0.6, 0.55, 0.48), smoothstep(0.12, -0.05, vWPos.y) * 0.7);`}
 if (vWPos.y < 0.3 && pinkKerb(vWPos.xz)) _conc = pinkGranite(vWPos.xz + vWPos.y, floor(vWPos.x / 1.3)) * (1.0 - 0.6 * step(0.488, abs(fract(vWPos.x / 1.3) - 0.5)));
 float _csn = 0.0;
 if (uSnow > 0.01) {
@@ -1531,6 +1618,7 @@ export function createFoliageMaterial(leafTex, shared) {
     side: THREE.DoubleSide,
   });
   const real = FX_CFG.yard, fresh = real && FX_CFG.trees;
+  mat.defines = { LEAF_LIGHT: '' };   // sunlight.js
   mat.customProgramCacheKey = () => (fresh ? 'chuy-foliage-spray' : real ? 'chuy-foliage-real' : 'chuy-foliage-v3');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
@@ -1593,6 +1681,11 @@ _t.a *= 1.0 + 0.16 * max(0.0, 0.25 * log2(max(dot(_dx, _dx) * dot(_dy, _dy), 1e-
 // a card seen edge-on is a feather, not a twig: it thins out
 _t.a *= smoothstep(0.10, 0.42, abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vViewPosition))));` : ''}
 if (_t.a < alpha_cut) discard;
+float _cd = length(vViewPosition);
+if (_cd < 60.0) {   // a card seen from its edge is a smear of stretched leaves
+  vec3 _cn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+  if (abs(dot(_cn, vViewPosition / _cd)) < 0.10 + 0.16 * h21(floor(vLUv * 46.0) + 2.0)) discard;
+}
 vec3 _c = _t.rgb;
 _c *= mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.04, 0.98), vTint) * (0.86 + vCrand * 0.26);
 float _lum = dot(_c, vec3(0.3, 0.55, 0.15));${fresh ? '\n_c = mix(vec3(_lum), _c, 0.86) * vec3(0.90, 0.97, 1.0);' : ''}
@@ -1603,7 +1696,10 @@ _c = mix(_c, mix(_yellow, _orange, step(0.7, vTint)), _a);
 float _dz = dust * (0.5 + 0.5 * h21(floor(vLUv * 37.0) + vTint)) * (1.0 - clamp(vHgt / 16.0, 0.0, 1.0) * 0.6);
 _c = mix(_c, vec3(0.34, 0.33, 0.27) * (0.6 + _lum * 1.6), _dz * 0.5);
 float _occ = mix(${fresh ? '0.50' : real ? '0.74' : '0.56'}, 1.0, vAo);
-_c *= _occ * 0.88;
+_c *= _occ${fresh ? ' * 0.88' : ''};
+vec2 _lc = floor(vLUv * 46.0);   // about one leaf of the atlas
+float _lh = h21(_lc + vTint * 7.0), _lnear = 1.0 - smoothstep(0.35, 1.3, fwidth(vLUv.x * 46.0) + fwidth(vLUv.y * 46.0));
+${fresh ? '' : '_c *= mix(vec3(1.0), mix(vec3(0.74, 0.80, 0.78), vec3(1.34, 1.24, 0.92), _lh), _lnear * 0.8);'}
 if (uSnow > 0.01) {
   float _fsn = smoothstep(3.0, 10.5, vHgt) * uSnow * (0.45 + 0.45 * h21(floor(vLUv * 14.0) + vTint));
   _c = mix(_c, vec3(0.80, 0.84, 0.90), clamp(_fsn * 0.78, 0.0, 0.86));
@@ -1614,12 +1710,17 @@ diffuseColor.a = 1.0;
       )
       // the crown normals are spherical: a card seen from behind must not flip to the shade side (black shards)
       .replace('#include <normal_fragment_begin>', real
-        ? '#include <normal_fragment_begin>\nnormal = normalize(normalize(vNormal) + (viewMatrix * vec4(0.0, 0.30, 0.0, 0.0)).xyz);\nnonPerturbedNormal = normal;'
+        ? '#include <normal_fragment_begin>\nnormal = normalize(normalize(vNormal) + (viewMatrix * vec4(0.0, 0.30, 0.0, 0.0)).xyz);\nnormal = normalize(normal + (vec3(h21(_lc + 3.1), h21(_lc + 9.7), h21(_lc + 5.3)) - 0.5) * 1.1 * _lnear);   // every leaf hangs at its own angle\nnonPerturbedNormal = normal;'
         : '#include <normal_fragment_begin>\nnormal = normalize(normal + (viewMatrix * vec4(0.0, 0.55, 0.0, 0.0)).xyz);')
+      // a leaf is lit round the edge and lets a third of the light through, yellow-green: no black half on a crown
+      .replace('#include <lights_lambert_pars_fragment>', () => THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
+        /float dotNL = saturate\([^;]*;\s*vec3 irradiance = dotNL \* directLight\.color;/,
+        `float _nl = dot( geometryNormal, directLight.direction );
+	vec3 irradiance = directLight.color * ( saturate( _nl * 0.72 + 0.28 ) + vec3( 1.05, 1.15, 0.35 ) * 0.42 * saturate( 0.45 - _nl * 0.75 ) );`))
       // sun through the leaves when looking towards it
       .replace('#include <emissivemap_fragment>', real
         ? `float _thru = pow(max(dot(normalize(vViewPosition), -normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz)), 0.0), 2.0) * (1.0 - uNight) * (1.0 - uSmog);
-totalEmissiveRadiance = _c * (0.03 + 0.13 * (1.0 - uNight) + vec3(1.0, 1.05, 0.45) * _thru * 0.75 * vAo);`
+totalEmissiveRadiance = _c * (0.03 + (0.05 + vec3(0.055, 0.06, 0.02) * (1.0 - uSmog)) * (1.0 - uNight) + vec3(1.0, 1.05, 0.45) * _thru * 0.75 * vAo);`
         : 'totalEmissiveRadiance = _c * 0.03;')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);');
   };
@@ -1644,7 +1745,7 @@ _hw = modelMatrix * _hw;
 vHit = _hw.xz - uSunDir.xz * (_hw.y / max(uSunDir.y, 0.15));`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${preciseNoise(NOISE_GLSL)}\nvarying vec2 vHit;`)
       .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-if (vnoise(vHit * 2.6) * 0.62 + vnoise(vHit * 0.75 + 7.0) * 0.38 > 0.585) discard;`);
+if (vnoise(vHit * 2.6) * 0.62 + vnoise(vHit * 0.75 + 7.0) * 0.38 > 0.545) discard;`);
   };
   return mat;
 }
@@ -1691,11 +1792,13 @@ vBUv = uv;`,
 ${fresh ? `// dark grey bark in long furrows (oak, karagach), paler and smoother on thin branches
 vec2 _fu = vec2(vBUv.x * 23.0 + vnoise(vec2(vBUv.x * 6.0, vBUv.y * 3.4)) * 1.9, vBUv.y * 3.6);
 float _fr = vnoise(_fu) * 0.65 + vnoise(_fu * vec2(2.1, 3.7) + 7.0) * 0.35, _fd = 1.0 - smoothstep(12.0, 40.0, length(vWPos - cameraPosition));
-vec3 _b = mix(vec3(0.052, 0.045, 0.039), vec3(0.168, 0.150, 0.130), mix(0.5, smoothstep(0.28, 0.68, _fr), 0.35 + 0.65 * _fd)) * (0.85 + 0.35 * vTid);` : `vec3 _b = diffuseColor.rgb * vec3(${FX_CFG.yard ? '1.45, 1.36, 1.22' : '0.68, 0.64, 0.59'});`}
+vec3 _b = mix(vec3(0.052, 0.045, 0.039), vec3(0.168, 0.150, 0.130), mix(0.5, smoothstep(0.28, 0.68, _fr), 0.35 + 0.65 * _fd)) * (0.85 + 0.35 * vTid);` : `vec3 _b = mix(vec3(dot(diffuseColor.rgb, vec3(0.35, 0.5, 0.15))), diffuseColor.rgb, 0.42) * vec3(1.75, 1.64, 1.48);   // karagach bark is grey, warm only in the furrows
+_b *= 0.72 + 0.5 * vnoise(vec2(vBUv.x * 22.0, vWy * 1.7 + vTid * 9.0));`}
 float _edge = 1.1 + vTid * 0.28 + (vnoise(vec2(vBUv.x * 9.0, vTid * 10.0)) - 0.5) * 0.14;
 float _lime = (1.0 - smoothstep(_edge - 0.04, _edge + 0.04, vWy)) * step(${fresh ? '0.78' : '0.15'}, vTid) * (0.62 + 0.38 * vTid) * vLime;
 float _worn = vnoise(vBUv * vec2(14.0, 26.0) + vTid * 5.0);
 vec3 _white = mix(vec3(0.66, 0.66, 0.62), vec3(0.46, 0.44, 0.40), _worn * 0.6 + smoothstep(0.35, 0.0, vWy) * 0.45);
+_white *= mix(vec3(1.0), vec3(0.60, 0.54, 0.46), smoothstep(0.34, 0.0, vWy + 0.10 * vnoise(vBUv * vec2(18.0, 3.0))) * 0.75) * (0.86 + 0.20 * vnoise(vec2(vBUv.x * 40.0, vWy * 2.0)));
 vec3 _bc = mix(_b, _white, _lime * smoothstep(0.18, 0.52, _worn + 0.25));
 _bc = mix(_bc, vec3(0.78, 0.82, 0.88), uSnow * smoothstep(2.5, 6.0, vWy) * 0.28 * ${FX_CFG.yard ? '0.0' : '1.0'});${FX_CFG.yard ? ' _bc *= mix(1.0, mix(0.42, 0.95, _lime), uSnow);' : ''}
 diffuseColor.rgb = _bc;`,
@@ -1799,31 +1902,27 @@ diffuseColor.rgb = _col;
 // 12. TSUM LED billboard
 export function createLedScreenMaterial(shared) {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: shared.uTime, uBright: { value: 1.6 } },
+    uniforms: { uTime: shared.uTime, uNight: shared.uNight, uBright: { value: 1.25 }, tAds: { value: screenAtlas() } },
     vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+      varying vec2 vUv; varying float vUp;
+      void main() { vUv = uv; vUp = (modelMatrix * vec4(position, 1.0)).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uBright;
-      varying vec2 vUv;
+      uniform float uTime, uBright, uNight;
+      uniform sampler2D tAds;
+      varying vec2 vUv; varying float vUp;
+      vec3 ad(float i, vec2 p) { return textureLod(tAds, (vec2(mod(i, 2.0), 1.0 - floor(i * 0.5)) + clamp(p, 0.004, 0.996)) * 0.5, 0.0).rgb; }
       void main() {
-        vec2 px = floor(vUv * vec2(96.0, 120.0)) / vec2(96.0, 120.0);
-        float t = uTime * 0.12;
-        float slot = mod(floor(t), 3.0);
-        float f = fract(t);
-        vec3 a = slot < 0.5 ? vec3(0.85, 0.10, 0.35) : (slot < 1.5 ? vec3(0.05, 0.45, 0.85) : vec3(0.95, 0.65, 0.05));
-        vec3 b = slot < 0.5 ? vec3(0.20, 0.05, 0.30) : (slot < 1.5 ? vec3(0.02, 0.10, 0.25) : vec3(0.35, 0.10, 0.02));
-        vec3 col = mix(b, a, px.y);
-        float disc = smoothstep(0.26, 0.24, length((px - vec2(0.5, 0.58)) * vec2(1.0, 1.25)));
-        col = mix(col, vec3(1.0, 0.95, 0.85), disc * 0.85);
-        float bar = step(abs(px.y - 0.18), 0.06) * step(px.x, f * 1.4);
-        col = mix(col, vec3(1.0), bar);
-        col *= smoothstep(0.0, 0.06, f) * smoothstep(1.0, 0.94, f);
-        vec2 cell = fract(vUv * vec2(96.0, 120.0));
-        float led = smoothstep(0.5, 0.3, length(cell - 0.5));
-        gl_FragColor = vec4(col * (0.35 + 0.65 * led) * uBright, 1.0);
+        const vec2 N = vec2(192.0, 240.0);
+        vec2 vuv = vUv; if (dFdx(vUp) * dFdx(vUv.y) + dFdy(vUp) * dFdy(vUv.y) < 0.0) vuv.y = 1.0 - vuv.y; if (dFdx(vUv.x) < 0.0) vuv.x = 1.0 - vuv.x;   // the models lay their pictures either way up
+        vec2 q = vuv * N, px = (floor(q) + 0.5) / N; float t = uTime * 0.14, i = floor(t), f = fract(t), far = smoothstep(0.35, 0.9, max(fwidth(vUv.x) * N.x, fwidth(vUv.y) * N.y));
+        px = mix(px, vuv, far); vec2 z = (px - 0.5) * (1.0 - 0.05 * f) + 0.5;                                  // each picture drifts in slowly
+        float w = smoothstep(0.88, 1.0, f), edge = step(px.x + 0.06 * sin(px.y * 9.0), w * 1.12 - 0.06);         // the next one is wiped over it
+        vec3 col = mix(ad(mod(i, 4.0), z), ad(mod(i + 1.0, 4.0), (px - 0.5) * 1.0 + 0.5), edge);
+        vec2 cell = fract(q) - 0.5; float led = mix(smoothstep(0.52, 0.28, length(cell)), 0.62, far);
+        gl_FragColor = vec4(col * (0.30 + 0.70 * led) * uBright * (1.0 - 0.35 * uNight), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -1905,7 +2004,7 @@ export function createCarpaintMaterial(detailTex = null, fixedPaint = null, useI
     side: THREE.DoubleSide,
   });
   mat.userData.isCarPaint = true;
-  const key = `chuy-carpaint-v2-${detailTex ? 1 : 0}-${useInstancingColor ? 1 : 0}`;
+  const key = `chuy-carpaint-v3-${detailTex ? 1 : 0}-${useInstancingColor ? 1 : 0}`;
   mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = (shader) => {
     let uPaintVal = new THREE.Vector4(-1, 0, 0, 0);
@@ -1916,6 +2015,7 @@ export function createCarpaintMaterial(detailTex = null, fixedPaint = null, useI
     shader.uniforms.uPaint = { value: uPaintVal };
     shader.uniforms.uDust = { value: 0.45 };
     shader.uniforms.uSnow = shared?.uSnow || { value: 0.0 };
+    shader.uniforms.uNight = shared?.uNight || { value: 0.0 };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec4 uPaint;\nvarying vec3 vLocal;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\nvarying vec4 vPaint;')
       .replace(
@@ -1936,7 +2036,7 @@ vWNorm = normalize(mat3(modelMatrix) * _snN);
 `,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform float uDust;\nuniform float uSnow;\nvarying vec3 vLocal;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\nvarying vec4 vPaint;`)
+      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform float uDust;\nuniform float uSnow;\nuniform float uNight;\nvarying vec3 vLocal;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\nvarying vec4 vPaint;`)
       .replace(
         '#include <color_fragment>',
         '// instanceColor handled inside map_fragment',
@@ -1951,7 +2051,9 @@ float _mp = clamp(vPaint.a, 0.0, 1.0);
 _pbase *= mix(vec3(1.0), diffuseColor.rgb, 0.55);
 #endif
 float _fl = h21(floor(vLocal.xz * 260.0 + vLocal.y * 220.0));
-vec3 _pcol = _pbase * (1.0 + (_fl - 0.5) * 0.025 * _mp);
+// metallic paint: deeper towards the edges, with a grain of flakes close by
+float _face = abs(dot(normalize(cameraPosition - vWPos), normalize(vWNorm)));
+vec3 _pcol = _pbase * mix(1.0, mix(0.55, 1.22, _face), _mp * 0.75) * (1.0 + (_fl - 0.5) * 0.30 * _mp * (1.0 - smoothstep(2.0, 9.0, distance(cameraPosition, vWPos))));
 float _pd = smoothstep(0.62, 0.14, vLocal.y + (fbm3(vLocal.xz * 3.0 + vLocal.y * 2.0) - 0.5) * 0.30);
 _pd = max(_pd * uDust, smoothstep(0.6, 0.8, fbm3(vLocal.xy * 1.5 + 4.0)) * 0.14 * uDust);
 _pcol = mix(_pcol, vec3(0.30, 0.26, 0.21), _pd * 0.72);
@@ -1974,7 +2076,14 @@ material.clearcoat = clamp((1.0 - _pd) * (1.0 - _psn), 0.0, 1.0);
 material.clearcoatRoughness = clamp(mix(0.06, 0.58, _pd), 0.05, 1.0);
 #endif
 `,
-      );
+      )
+      // street lamps run over the body at night
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+if (uNight > 0.01) {
+  vec3 _v = normalize(vWPos - cameraPosition), _n = normalize(vWNorm), _r = reflect(_v, dot(_v, _n) > 0.0 ? -_n : _n);
+  float _la = atan(_r.z, _r.x), _lp = pow(max(0.0, sin(_la * 9.0 + vWPos.x * 0.35 + vWPos.z * 0.35)), 60.0) * exp(-pow((_r.y - 0.24) / 0.045, 2.0));
+  totalEmissiveRadiance += vec3(1.0, 0.70, 0.36) * _lp * uNight * 1.6 * (1.0 - _pd) * (0.25 + 0.75 * pow(1.0 - abs(dot(_v, _n)), 2.0));
+}`);
   };
   return mat;
 }

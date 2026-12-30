@@ -19,8 +19,10 @@ map.texture.isRenderTargetTexture = false;                            // else cl
 same(map.texture);
 export const cityUniforms = { cityTex: { value: map.texture }, uCity: { value: same(new THREE.Vector4(0, 0, 0, 1)) } };   // x, z of the camera, strength, bounce
 
+export const cityOn = { yes: false, small: SMALL };   // for look.js, before the map itself is there
+
 export function patchCityLight() {
-  const C = THREE.ShaderChunk;
+  const C = THREE.ShaderChunk; cityOn.yes = true;
   for (const k of ['standard', 'physical', 'lambert', 'phong']) Object.assign(THREE.ShaderLib[k].uniforms, cityUniforms);
   C.lights_pars_begin += `
 #if defined( STANDARD ) || defined( LAMBERT ) || defined( PHONG )
@@ -51,7 +53,7 @@ vec4 cityLight( vec3 view, vec3 n ) {
   // beyond the shadow map the sun of the city map takes over
   const at = 'getDirectionalLightInfo( directionalLight, directLight );';
   if (!b.includes(at) || !b.includes('cityL')) { console.warn('cityLight: three.js has changed'); return; }
-  b = b.replace(at, `${at}
+  if (!b.includes('CITY_LIGHT   // cityLight.js')) b = b.replace(at, `${at}   // sunlight.js brings this line itself
 		#if defined( CITY_LIGHT ) && defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )
 		{ vec3 cs = abs( vDirectionalShadowCoord[ i ].xyz / vDirectionalShadowCoord[ i ].w - 0.5 ); directLight.color *= mix( 1.0, cityL.w, smoothstep( 0.455, 0.495, max( cs.x, max( cs.y, cs.z ) ) ) ); }
 		#endif`);

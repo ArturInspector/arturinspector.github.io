@@ -80,6 +80,13 @@ Downloaded 2026-12-24 as glb, unchanged; clothes are recoloured at runtime.
 
 Фото, по которым сверялись формы (Wikimedia Commons, CC BY-SA 4.0, и `assets/refs*`), в ассеты не входят: ни одного пикселя.
 
+## fleet: маршрутка
+| Файл | Что | Происхождение | Лицензия |
+|---|---|---|---|
+| fleet/marshrutka.glb.gz | бишкекская маршрутка (микроавтобус с высокой крышей, 3 уровня детализации) | своя работа: `scripts/blender/build_marshrutka.py`, модель целиком из кода, без знака марки. Таблички маршрутов рисует `src/fleet.js` | проекта |
+
+Фото улиц только для сверки пропорций и надписей на табличках: ни одного пикселя в ассетах.
+
 ## Fonts
 - fonts/Oswald-SemiBold.ttf: Oswald, SIL Open Font License 1.1, The Oswald Project Authors (github.com/googlefonts/OswaldFont)
 

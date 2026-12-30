@@ -1,3 +1,4 @@
+import { kerbRun } from './kerb.js';
 import { tick } from './fade.js';
 import { lighter, shade } from './lod.js';
 import { buildArcade } from './arcade.js';
@@ -7,8 +8,16 @@ import { buildRazzakova, onRazzakovaRoad } from './razzakova.js';
 import { ALATOO, buildAlaToo, worldMat } from './alatoo.js';
 import { SKYLINE, buildFoothills, buildSites } from './skyline.js';
 import { buildMuseum } from './museum.js';
+import { buildCircus } from './circus.js';
+import { buildVictory } from './victory.js';
+import { ringZone } from './ringGround.js';
+import { heroSkin, heroWash, heroRooms, heroSign } from './heroes.js';
+import { whiteHouseYard, operaGroup, sinkBlock } from './whitehouse.js';
 import { NightLamps } from './nightLamps.js';
 import * as THREE from 'three';
+import { treePits, rootFlare, rightSide } from './treePits.js';
+import { wallBands, WallKits, acGeometry, paintedMaterial } from './facadeRelief.js';
+import { hedgeField } from './hedge.js';
 import { buildMountains } from './mountains.js';
 import { uptownOwner } from './uptownOwner.js';
 import { onErkindik } from './erkindik.js';
@@ -33,9 +42,13 @@ import { InstanceLodSet, makeImpostor, makeCarProxy } from './instanceLod.js';
 import { Field, fieldEye } from './field.js';
 import { buildTypicalHouses } from './typicalHouses.js';
 import { loadPbrPack } from './pbr.js';
+import { shopInterior, windowRooms, windowGlass, weathered } from './shopGlass.js';
 import { loadMs } from './weather.js';
 import { buildSovietHouses } from './sovietHouses.js';
 import { hidesDoor } from './shopFronts.js';
+
+const HEROES = !/[?&](lite=1|heroskin=0)/.test(globalThis.location?.search || '');   // src/heroes.js
+const LITE_GLASS = /[?&](lite=1|rooms=0)/.test(globalThis.location?.search || '');
 
 // Boxes [[size], [centre], [r, g, b]] merged into one vertex-coloured geometry (far-LOD proxies).
 function colouredBoxes(boxes) {
@@ -54,6 +67,19 @@ function colouredBoxes(boxes) {
   return out;
 }
 
+// The ground reads fifteen pictures besides two shadow maps, and a card gives sixteen: the gravel, grey as it is, moves into the alpha of the leaves
+function gravelInLeaves(gravel, leaves) {
+  const N = Math.min(1024, leaves.image?.width || 1024), read = (t) => { const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(t.image, 0, 0, N, N); return g.getImageData(0, 0, N, N).data; };
+  try {
+    const L = read(leaves), G = read(gravel), lin = new Float32Array(256).map((_, i) => ((i / 255 + 0.055) / 1.055) ** 2.4), sum = [0, 0, 0], n = N * N; let top = 0.05;
+    for (let i = 0; i < n; i++) { const o = i * 4, y = lin[G[o]] * 0.3 + lin[G[o + 1]] * 0.6 + lin[G[o + 2]] * 0.1; for (let k = 0; k < 3; k++) sum[k] += lin[G[o + k]]; if (y > top) top = y; }
+    const mean = sum[0] * 0.3 + sum[1] * 0.6 + sum[2] * 0.1;
+    for (let i = 0; i < n; i++) { const o = i * 4; L[o + 3] = 255 * Math.sqrt((lin[G[o]] * 0.3 + lin[G[o + 1]] * 0.6 + lin[G[o + 2]] * 0.1) / top); }
+    const t = new THREE.DataTexture(new Uint8Array(L.buffer), N, N); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = leaves.anisotropy; t.needsUpdate = true;
+    leaves.dispose(); gravel.dispose();
+    return { leavesAlbedo: t, gravelTint: new THREE.Vector3(...sum.map((v) => (v / mean) * top)) };
+  } catch (e) { console.warn('gravel', e); return { leavesAlbedo: leaves, gravelTint: new THREE.Vector3(0.3, 0.28, 0.25) }; }
+}
 function loadTex(loader, url, { srgb = true, flipY = true, repeat = false, maxAniso = 16 } = {}) {
   return new Promise((resolve) => {
     loader.load(
@@ -180,6 +206,9 @@ const LANDMARK_R = 1300;     // m
 const CAM_SHOT = new URLSearchParams(globalThis.location?.search).has('cam');
 const START_R = 450;         // m: models without a light far version: the near ones are there before the start button, the others come one by one right after
 
+const LITE_TREES = new URLSearchParams(location.search).get('lite') === '1';
+const RELIEF = new URLSearchParams(location.search).get('relief') !== '0';   // cornices, sills, pipes: facadeRelief.js
+
 export class CityBuilder {
   constructor(scene, physics, sharedUniforms, carLib, maxAniso = 16, renderer = null) {
     this.scene = scene;
@@ -303,7 +332,7 @@ export class CityBuilder {
 
     // Create clustered dynamic PointLight pool (10 warm/cool street lights following player at night)
     for (let i = 0; i < 10; i++) {
-      const pl = new THREE.PointLight(0xffb45c, 0, 28, 1.5);
+      const pl = new THREE.PointLight(0xffb45c, 0, 42, 1.1);
       pl.visible = false;
       this.scene.add(pl);
       this.lampPool.push(pl);
@@ -316,6 +345,17 @@ export class CityBuilder {
       if (res.ok) return await res.json();
     } catch { /* ignore */ }
     return [];
+  }
+
+  _wallNear(x, z, r) {
+    for (const b of this.data.buildings) {
+      const o = b.outer;
+      for (let i = 0, j = o.length - 1; i < o.length; j = i++) {
+        const ax = o[j][0], az = o[j][1], dx = o[i][0] - ax, dz = o[i][1] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        if ((x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2 < r * r) return true;
+      }
+    }
+    return false;
   }
 
   _nearLandmark(x, z) {
@@ -365,19 +405,21 @@ export class CityBuilder {
 
     const texPack = {
       splat, aux, lane, paveAlbedo, paveNormal, paveArm,
-      asphOldAlbedo, dirtAlbedo, gravelAlbedo, leavesAlbedo,
+      asphOldAlbedo, dirtAlbedo, ...gravelInLeaves(gravelAlbedo, leavesAlbedo),
       asphAlbedo, asphNormal, asphRough, asph2Albedo, asph2Normal,
       plazaAlbedo, plazaNormal, grassPbr: pbr?.grass, asphPbr: pbr?.asphalt,
     };
     this.groundTex = texPack;   // uptown.js reuses the shared ground textures
     this.texPack = { concTex, elmLeaves, barkDiff, shopSigns };
 
+    if (FX_CFG.yard && !LITE_GLASS && new URLSearchParams(window.location.search).get('ring') !== '0') texPack.ring = this.ring = ringZone(this.data, this.blockRect);   // ?ring=0: a bald field round the strip
     this.mats.ground = createGroundMaterial(texPack, this.blockRect, this.shared, false);
     this.mats.groundCtx = createGroundMaterial(texPack, this.blockRect, this.shared, true);
     this.mats.road = createAsphaltMaterial(texPack, this.blockRect, this.shared);
     this.mats.facade = createFacadeMaterial(this.shared, pbr?.facade);
     this.mats.roof = createRoofMaterial(this.shared);
     this.mats.curb = createCurbMaterial(concTex, this.shared, pbr?.curb);
+    this.mats.kerb = createCurbMaterial(concTex, this.shared, pbr?.curb, true);
     this.mats.marking = createMarkingMaterial(this.shared, [0.80, 0.80, 0.76]);
     this.mats.markingYellow = createMarkingMaterial(this.shared, [0.78, 0.56, 0.14]);
     this.mats.aryk = createArykMaterial(this.shared);
@@ -412,12 +454,10 @@ export class CityBuilder {
 
     const kerb = new MeshBuf();
     for (const rg of d.block_rings) {
-      kerb.ringWalls(rg.outer, 0.0, SIDEWALK_Y, false, [1, 0], [1, 1, 1, 1], [0, 0, 0, 0], 0, false, false);
-      for (const h of rg.holes || []) {
-        kerb.ringWalls(h, 0.0, SIDEWALK_Y, false, [1, 0], [1, 1, 1, 1], [0, 0, 0, 0], 0, false, false);
-      }
+      kerbRun(kerb, rg.outer.flat(), 1, true);
+      for (const h of rg.holes || []) kerbRun(kerb, h.flat(), 1, true);
     }
-    this._addMeshBuf(kerb, this.mats.curb, 'Kerbs', null, false);
+    this._addMeshBuf(kerb, this.mats.kerb, 'Kerbs', null, false);
 
     const road = new MeshBuf();
     for (const m of d.road_mesh) road.flatPoly(m.v, m.i, 0.0);
@@ -490,6 +530,7 @@ export class CityBuilder {
     const balSeed = [];
     const acXf = [];
     const clutterXf = [];
+    const kits = context ? null : new WallKits();
 
     const mixPalette = [
       [0.72, 0.64, 0.50], [0.70, 0.58, 0.44], [0.66, 0.60, 0.56],
@@ -533,12 +574,15 @@ export class CityBuilder {
             walls.ringWalls(ring, base, top, false, [0, seed], col, cu, base);
           } else {
             this._wallsWithOpenings(walls, ring, base, top, fh, plinth, tid, shops, seed, col, cu);
+            if (RELIEF) wallBands(walls, ring, base, top, fh, plinth, tid, shops, seed, col, cu);
           }
           if (parapet > 0) {
             inner.ringWalls(ring, top - parapet, top, true, [0, 0], [1, 1, 1, 1], [0, 0, 0, 0]);
           }
           if (!context) {
             this._decorateWalls(ring, b, tid, base, top, fh, plinth, shops, seed, balXf, balSeed, acXf);
+            // the same draw as in _decorateWalls: no sill where a balcony hangs
+            if (RELIEF && kits && tid !== 5 && classicVal < 2) kits.add(ring, base, top, fh, plinth, tid, shops, seed, [r * f, g * f, bl * f], (k, i, fl, L) => (tid === 2 || tid === 3) && L >= 6 && fl >= 1 && hash2(i + seed * 31.0, k) < 0.42);
           }
         }
         if (b.roof_v && b.roof_i) {
@@ -554,8 +598,9 @@ export class CityBuilder {
 
     if (!context) {
       this._spawnBalconies(holder, balXf, balSeed);
-      const acGeo = new THREE.BoxGeometry(0.80, 0.56, 0.30);
-      const acMat = new THREE.MeshStandardMaterial({ color: 0xdbdbd4, roughness: 0.55 });
+      if (RELIEF) kits.build(holder, this.lodSets);
+      const acGeo = RELIEF ? acGeometry() : new THREE.BoxGeometry(0.80, 0.56, 0.30);
+      const acMat = RELIEF ? paintedMaterial({ roughness: 0.55 }) : new THREE.MeshStandardMaterial({ color: 0xdbdbd4, roughness: 0.55 });
       this.lodSets.push(new InstanceLodSet(holder, 'ACUnits', acXf, [{ parts: [{ geometry: acGeo, material: acMat }], maxDist: 170 }], { cell: 220 }));
       const boxGeo = new THREE.BoxGeometry(1, 1, 1);
       this._spawnInstanced(holder, 'RoofClutter', boxGeo, this.mats.clutter, clutterXf, false);
@@ -901,21 +946,24 @@ export class CityBuilder {
         return { m, minY: m.geometry.boundingBox?.min.y ?? 0 };
       }).sort((a, b) => a.minY - b.minY);
       return {
-        barkGeo: prep(sorted[0].m),
+        barkGeo: rightSide(prep(sorted[0].m)),
         leafGeo: sorted[1] ? prep(sorted[1].m) : null,
       };
     };
 
     const lod1Models = [];
-    const lod2Models = [];
+    const lod2Models = [], lod0Models = [];   // lod0: a few paces round the camera
     await Promise.all(kinds.map(async (kname, idx) => {
       try {
-        const [g1, g2] = await Promise.all([
+        const [g1, g2, g0] = await Promise.all([
           this.gltfLoader.loadAsync(`/web-assets/trees/${NEW_TREES ? 'v2/' : ''}${kname}_lod1.glb`),
           this.gltfLoader.loadAsync(`/web-assets/trees/${NEW_TREES ? 'v2/' : ''}${kname}_lod2.glb`),
+          RELIEF && !LITE_TREES && !NEW_TREES ? this.gltfLoader.loadAsync(`/web-assets/trees/${kname}_lod0.glb`) : null,   // the near models go with the old leaf picture
         ]);
         lod1Models[idx] = extractTreePrim(g1.scene);
         lod2Models[idx] = extractTreePrim(g2.scene);
+        if (g0) lod0Models[idx] = extractTreePrim(g0.scene);
+        if (RELIEF) for (const q of [lod0Models[idx], lod1Models[idx]]) if (q) q.barkGeo = rootFlare(q.barkGeo, trunkR[idx]);
       } catch (e) {
         console.warn('Tree GLB load failed', kname, e);
       }
@@ -1057,6 +1105,7 @@ if (uSnow > 0.01) {
       if (!near.length) continue;
       const far = imp(kk);
       const levels = [
+        ...(lod0Models[kk] ? [{ parts: treeParts(lod0Models[kk]), maxDist: 20, castShadow: true, cell: 120 }] : []),
         { parts: near, maxDist: 45, castShadow: true, cell: 120 },
         { parts: mid, maxDist: TREE_MID, castShadow: false, cell: 120 },
       ];
@@ -1073,6 +1122,7 @@ if (uSnow > 0.01) {
       });
     }
 
+    if (RELIEF && this.renderer) treePits(this.renderer, holder, this.data.trees || [], this.groundTex.splat, this.blockRect, this.groundTex.dirtAlbedo, SIDEWALK_Y, this.lodSets);
     const ctx = [];
     for (const t of this.data.ctx_trees || []) {
       const s2 = t[2] / 16.0;
@@ -1498,7 +1548,7 @@ if (uSnow > 0.01) {
     const parked = this.data.parked || [];
     if (!parked.length || !this.carLib.length) return;
 
-    const nonBus = this.carLib.filter((c) => !c.isBus && !c.isExotic && c.farParts?.length);
+    const nonBus = this.carLib.filter((c) => !c.isBus && !c.isExotic && !c.sign && c.farParts?.length);
     const pool = byShare(nonBus.length ? nonBus : this.carLib);
     // Spatial chunking (380m cells) cuts draw calls while culling distant parked cars cleanly
     const CELL = 380;
@@ -1572,7 +1622,7 @@ if (uSnow > 0.01) {
         const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
         q.setFromAxisAngle(up, yaw);
         if (kind === 'hedge') {
-          hedges.push(new THREE.Matrix4().compose(pos.set(mx, SIDEWALK_Y + 0.55, mz), q, sc.set(1, 1.1, L)));
+          hedges.push([ax, az, bx, bz]);
           continue;
         }
         const h = kind === 'fence' ? 1.6 : 2.2;
@@ -1592,7 +1642,8 @@ if (uSnow > 0.01) {
     }
     this.lodSets.push(new InstanceLodSet(holder, 'FencePosts', posts, [{ parts: [{ geometry: new THREE.BoxGeometry(0.06, 1, 0.06), material: this.mats.iron }], maxDist: 150 }], { cell: 200 }));
     this._spawnInstanced(holder, 'FenceRails', new THREE.BoxGeometry(0.04, 0.04, 1), this.mats.iron, rails, false);
-    this._spawnInstanced(holder, 'Hedges', new THREE.BoxGeometry(0.9, 1, 1), this.mats.hedge, hedges, true);
+    this.hedgeRuns = hedges;
+    if (hedges.length) this.lodSets.push(hedgeField(holder, 'Hedges', hedges, SIDEWALK_Y, LITE_GLASS));
   }
 
   // --------------------------------------------------------------- landmarks
@@ -1646,11 +1697,15 @@ if (uSnow > 0.01) {
         this.stats.landmarks++; this.stats.landmarksList.push(lm.name);
         continue;
       }
+      const place = { circus: buildCircus, victory_memorial: buildVictory }[lm.name];   // built from code with the ground round them
+      if (place && new URLSearchParams(window.location.search).get('places') !== '0') { place(this, holder); continue; }
       if (lm.name === 'agroprom') {
         holder.add(buildAgroprom(this.shared, this.physics));
         this.stats.landmarks++; this.stats.landmarksList.push(lm.name);
         continue;
       }
+      if (HEROES && lm.name === 'white_house') whiteHouseYard(this, holder);
+      if (HEROES && lm.name === 'opera_ballet') operaGroup(this, holder, heroWash(lm.name));
       if (lm.name === 'tsum_aichurek') this._hasTsumHero = true;
       const [lx, lz] = b.outer[0], st = this.data.uptown && this.data.start, away = st ? Math.hypot(lx - st.x, lz - st.z) : 0;
       const put = async () => {
@@ -1677,6 +1732,16 @@ if (uSnow > 0.01) {
             if (!o.isMesh) return;
             o.castShadow = true;
             o.receiveShadow = true;
+            for (const m of [o.material].flat()) if (/^shop_interior/.test(m?.name || '')) shopInterior(m, this.shared);
+            if (HEROES && lm.name === 'opera_ballet' && o.material?.name === 'opera_trim') { node.updateMatrixWorld(true); root.updateMatrixWorld(true); sinkBlock(o, root === node || root.parent ? o.matrixWorld : node.matrixWorld.clone().multiply(o.matrixWorld)); }
+            if (HEROES) heroSign(o, this.shared);
+            if (HEROES && heroSkin(lm.name, o, this.shared, node.position.y)) return;
+            const pane = HEROES && !LITE_GLASS && o.material?.name ? heroRooms(lm.name, o.material) : null;
+            if (/glass/.test(o.material?.name || '') && !/stained|panel/.test(o.material.name) && !o.material.map && !LITE_GLASS) {
+              const own = root === node || root.parent;   // a detailed copy that comes later is not in the scene yet
+              o.updateWorldMatrix(true, false); if (windowRooms(o, own ? 1 : sc, own ? node.position.y : 0)) windowGlass(o.material, this.shared, pane ? pane.trade : !/opera|drama|krsu|museum|white_house|cinema/.test(lm.name));
+            }
+            if (!LITE_GLASS) for (const m of [o.material].flat()) if (m && !/glass|screen|sign|shop_interior/i.test(m.name || '')) weathered(m, node.position.y, HEROES ? heroWash(lm.name) : '', this.shared);
             if (lm.name === 'tsum_aichurek') {
               this._hasTsumHero = true;
               this._scrMat ||= createLedScreenMaterial(this.shared);
@@ -2187,6 +2252,7 @@ if (uSnow > 0.01) {
       if (this.town?.has(d.house) || this._nearLandmark(d.x, d.z) || hidesDoor(this.data, d)) continue;
       const ox = -Math.sin(d.yaw), oz = -Math.cos(d.yaw);
       const wx = d.x - ox * 1.6, wz = d.z - oz * 1.6;
+      if (!this._wallNear(wx, wz, 0.9)) continue;   // the house of this door is not on the map: no porch in the middle of the pavement
       const yaw = Math.atan2(ox, oz);
       const bx = Math.cos(yaw), bz = -Math.sin(yaw);
       q.setFromAxisAngle(up, yaw);
@@ -2285,7 +2351,7 @@ if (uSnow > 0.01) {
     this._dry = dry; this._thaw = thaw;
     const twins = this.matteTwins ??= new Map();
     for (const [o, full] of this.groundMeshes) {
-      if (!twins.has(full)) twins.set(full, matte(full, /asphalt/.test(full.customProgramCacheKey()) ? 0.34 : 0.10));
+      if (!twins.has(full)) twins.set(full, matte(full, /asphalt/.test(full.customProgramCacheKey()) ? 0.11 : 0.07));
       o.material = dry && !(thaw && /asphalt/.test(full.customProgramCacheKey())) ? twins.get(full) : full;
     }
   }
@@ -2308,7 +2374,7 @@ if (uSnow > 0.01) {
       const dx = s.x - focusPos.x;
       const dz = s.z - focusPos.z;
       const d2 = dx * dx + dz * dz;
-      if (d2 < 85 * 85) near.push({ d2, s });
+      if (d2 < 85 * 85 && !s.off) near.push({ d2, s });
     }
     near.sort((a, b) => a.d2 - b.d2);
     for (let i = 0; i < this.lampPool.length; i++) {
@@ -2317,7 +2383,7 @@ if (uSnow > 0.01) {
         const s = near[i].s;
         pl.position.set(s.x, s.y, s.z);
         pl.color.setHex(s.color);
-        pl.intensity = s.intensity * this.shared.uNight.value;
+        pl.intensity = s.intensity * 0.8 * this.shared.uNight.value;
       } else {
         pl.intensity = 0;   // stays visible: a changed light count makes three.js rebuild every material
       }
