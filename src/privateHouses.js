@@ -802,6 +802,7 @@ export async function buildPrivateHouses(up, list) {
         q.forEach((p, i) => { const s = q[(i + 1) % 4]; B.quad([p[0], a, p[1]], [s[0], a, s[1]], [s[0], c, s[1]], [p[0], c, p[1]], [(p[0] + s[0]) / 2 - x, 0, (p[1] + s[1]) / 2 - z], 0, hw * 2, hw * 2, 0); });
         B.surf(shade(col, 0.8), TRIM); B.quad(...q.map((p) => [p[0], c, p[1]]), [0, 1, 0]);
       };
+      if (Math.abs(x * 7.31 + z * 3.17) % 1 < 0.7) (up.chimneys ??= []).push([x, y1 + 0.4, z, 0.55, 2]);   // smoke.js: the stoves are lit in winter
       bx(0.26, y0, y1, R.next() < 0.7 ? C.brick[1] : C.brick[2], BRICK); bx(0.32, y1, y1 + 0.09, [0.5, 0.49, 0.47], TRIM); bx(0.13, y1 + 0.09, y1 + 0.32, [0.12, 0.11, 0.11], TRIM);
     }
   }

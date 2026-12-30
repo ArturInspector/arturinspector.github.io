@@ -23,6 +23,8 @@ const KINDS = [
   [/SL_ice|SL_corn/, { name: 'Тележка со сладостями', cells: [3, 3, 2], v: 4, keep: 0.5, snd: 'glass', pts: 120, in: 'kiosk', owner: 1 }],
   [/balloon/, { name: 'Шары', cells: [2, 3, 2], v: 2.5, keep: 0.9, snd: 'wood', pts: 60, owner: 1 }],
   [/bouquet/, { name: 'Цветы', cells: [4, 2, 2], v: 3, keep: 0.65, snd: 'wood', pts: 90, in: 'soil', owner: 1 }],
+  [/LT_stall/, { name: 'Прилавок на базаре', cells: [5, 4, 3], v: 5, keep: 0.45, snd: 'wood', pts: 160, in: 'fruit', owner: 1 }],
+  [/LT_rug/, { name: 'Чужой пикник', cells: null, v: 3, keep: 0.9, snd: 'wood', pts: 60, in: 'fruit', owner: 1 }],
   [/SL_bikes/, { name: 'Велопарковка', cells: [4, 2, 1], v: 4, keep: 0.6, snd: 'metal', pts: 80 }],
   [/SL_cabinet/, { name: 'Электрощит', cells: [2, 3, 1], v: 6, keep: 0.3, snd: 'metal', pts: 110, hard: 7 }],
   [/chalkboard/, { name: 'Меню', cells: null, v: 2, keep: 0.95, snd: 'wood', pts: 10 }],

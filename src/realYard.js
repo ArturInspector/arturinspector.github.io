@@ -30,6 +30,21 @@ function tuft(n, spread, rng) {
   return g;
 }
 
+// wild flowers: a thin stalk (as a blade) with a flat head on it; aH: metres from the stalk, what it is (0 stalk, 1 petal, 2 heart)
+function bloom(n, spread, rng) {
+  const pos = [], bl = [], hd = [], idx = [];
+  for (let i = 0; i < n; i++) {
+    const r = Math.sqrt(rng()) * spread, a = rng() * 6.283, b = [Math.cos(a) * r, Math.sin(a) * r, rng() * 6.283, rng()], put = (x, y, u, v, k) => { pos.push(x, y, 0); bl.push(...b); hd.push(u, v, k); return pos.length / 3 - 1; };
+    const s = put(-1, 0, 0, 0, 0); put(1, 0, 0, 0, 0); put(0, 0.99, 0, 0, 0); idx.push(s, s + 1, s + 2);
+    const m = put(0, 1.0, 0, 0, 2); for (let k = 0; k <= 10; k++) { const q = k / 10 * 6.283, R = k % 2 ? 1 : 0.74; put(0, k % 2 ? 0.97 : 1.0, Math.cos(q) * R, Math.sin(q) * R, 1); if (k) idx.push(m, m + k, m + k + 1); }
+  }
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.setAttribute('aB', new THREE.Float32BufferAttribute(bl, 4)); g.setAttribute('aH', new THREE.Float32BufferAttribute(hd, 3)); g.setIndex(idx);
+  return g;
+}
+
 // Where grass can stand at all, one byte per STEP metres, worked out from the ground maps by the graphics card and read back
 // once per district: squares of tufts over roads and paving are left out before they are drawn. Generous on purpose, the
 // exact line is the shader's business. (Not a 2D canvas: the maps use alpha for data, and a canvas wipes colour where it is 0.)
@@ -72,7 +87,7 @@ class GrassLayer {
   constructor(root, shared, zoneU, o) {
     Object.assign(this, o);
     let s = 7 + o.blades; const rng = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-    const g = tuft(o.blades, o.cell * 0.75, rng), n = Math.ceil((o.R * 2) / o.cell), c = [];
+    const g = (o.flower ? bloom : tuft)(o.blades, o.cell * 0.75, rng), n = Math.ceil((o.R * 2) / o.cell), c = [];
     this.tiles = [];   // squares of TILE x TILE tufts, those out of view are left out: x, z of the middle, from, to
     for (let I = 0; I < n; I += TILE) for (let J = 0; J < n; J += TILE) {
       const from = c.length;
@@ -97,7 +112,7 @@ ${LAWN_GLSL}
 ${WINTER_GLSL}
 ${ERK_GLSL}
 ${SQUARE_GLSL}
-attribute vec2 aC; attribute vec4 aB;
+attribute vec2 aC; attribute vec4 aB;${o.flower ? ' attribute vec3 aH;' : ''}
 uniform vec2 uBase, uEye; uniform float uTime, uSnow, uAutumn, uLush;
 uniform sampler2D uSplat, uAux; uniform vec4 uRect;
 varying vec3 vTint; varying float vH;`)
@@ -110,17 +125,22 @@ float _n2 = vnoise(_w * 2.3);
 float _grow = smoothstep(0.38, 0.62, _sp.g + (fbm3(_w * 0.6) - 0.5) * 0.55) * (1.0 - smoothstep(0.40, 0.52, _sp.r + (_n2 - 0.5) * 0.18)) * (1.0 - smoothstep(0.3, 0.5, _sp.b)) * (1.0 - step(0.4, _sp.a));
 _grow *= smoothstep(0.42, 0.6, _ax.r * 8.0) * smoothstep(0.08, 0.2, _ax.g * 6.0) * step(arykCut(_w), -0.03) * step(erkKind(_w), 0.5) * (inApron(_w) ? 0.0 : 1.0);
 _grow *= step(0.0, _uv.x) * step(_uv.x, 1.0) * step(0.0, _uv.y) * step(_uv.y, 1.0);
+${o.flower ? '_grow *= smoothstep(0.42, 0.66, vnoise(_w * 0.17 + 3.7)) * (0.8 - 0.4 * uLush);   // they come in patches' : ''}
 bool _on = h21(_cell + aB.zw) <= _grow;   // most blades of a street do not grow: they skip the rest
 vec4 _s = _on ? lawnState(_w, _ax.g * 6.0) : vec4(0.0);
 _s.x = max(_s.x, uLush * 0.55); _s.yz *= 1.0 - uLush * vec2(0.45, 0.75);   // lawns of the centre are watered and mown
 float _r = aB.w, _d = distance(_w, uEye);
-float _hgt = ${o.weed ? 'mix(0.28, 0.75, _r * vnoise(_w * 1.9)) * step(0.35, _s.w)' : 'mix(0.045, 0.085, _r) * mix(1.0, 1.9, _s.x) * mix(1.0, 0.75, _s.z) * (0.7 + 0.8 * vnoise(_w * 1.7))'};
-_hgt *= step(h21(_cell + aB.zw), _grow * (1.0 - _s.y * 1.05)) * ${o.weed ? '(1.0 - uSnow * 0.35) * (winterCut(_w) && uSnow > 0.5 ? 0.0 : 1.0)' : '(1.0 - step(0.5, uSnow))'} * (winterCut(_w) ? step(0.55, texture2D(uYardMask, (_w - uYardOrg) / 112.0).r) : 1.0);   // lawn grass lies under the snow, tall weeds stick out
+float _hgt = ${o.flower ? 'mix(0.09, 0.27, _r * vnoise(_w * 1.3)) * (1.0 - uLush * 0.55)' : o.weed ? 'mix(0.28, 0.75, _r * vnoise(_w * 1.9)) * step(0.35, _s.w)' : 'mix(0.045, 0.085, _r) * mix(1.0, 1.9, _s.x) * mix(1.0, 0.75, _s.z) * (0.7 + 0.8 * vnoise(_w * 1.7))'};
+_hgt *= step(h21(_cell + aB.zw), _grow * (1.0 - _s.y * 1.05)) * ${o.weed ? '(1.0 - uSnow * 0.35) * (winterCut(_w) && uSnow > 0.5 ? 0.0 : 1.0)' : '(1.0 - step(0.5, uSnow))'}${o.flower ? ' * (1.0 - 0.8 * step(0.35, uAutumn))' : ''} * (winterCut(_w) ? step(0.55, texture2D(uYardMask, (_w - uYardOrg) / 112.0).r) : 1.0);   // lawn grass lies under the snow, tall weeds stick out
 _hgt *= ${o.near ? `smoothstep(${(o.near * 0.75).toFixed(1)}, ${o.near.toFixed(1)}, _d) * ` : ''}(1.0 - smoothstep(${(o.R * 0.72).toFixed(1)}, ${o.R.toFixed(1)}, distance(_w, uBase * ${o.cell.toFixed(3)})));
 vec3 _t = _on ? lawnTint(_w, _s) * (1.0 + 0.5 * uLush) : vec3(0.0);
 float _straw = step(h21(_cell * 1.7 + aB.wz), ${o.weed ? '0.55' : '0.10 + 0.35 * _s.z'} + uAutumn * 0.4);
 vTint = mix(_t * 1.25, vec3(0.30, 0.245, 0.125), _straw * 0.8) * (0.75 + 0.5 * _r);
 vH = position.y;
+${o.flower ? `float _kind = vnoise(_w * 0.11 + 9.1) + (h21(_cell + aB.wx) - 0.5) * 0.22;   // chicory, dandelion, camomile, poppy
+vec3 _petal = _kind < 0.36 ? vec3(0.20, 0.22, 0.72) : _kind < 0.53 ? vec3(0.86, 0.62, 0.03) : _kind < 0.70 ? vec3(0.80, 0.80, 0.76) : vec3(0.72, 0.05, 0.02);
+vec3 _heart = _kind < 0.36 ? vec3(0.42, 0.40, 0.75) : _kind < 0.53 ? vec3(0.70, 0.42, 0.02) : _kind < 0.70 ? vec3(0.80, 0.52, 0.03) : vec3(0.03, 0.02, 0.03);
+if (aH.z > 0.5) vTint = (aH.z > 1.5 ? _heart : _petal * (0.8 + 0.3 * _r)) * 0.85;` : ''}
 float _cs = cos(aB.z), _sn = sin(aB.z);
 vec2 _side = vec2(_cs, _sn), _fwd = vec2(-_sn, _cs);
 objectNormal = normalize(vec3(_fwd.x * 0.35, 1.0, _fwd.y * 0.35));`)
@@ -129,7 +149,7 @@ float _gust = (vnoise(_w * 0.22 + uTime * vec2(0.55, 0.3)) - 0.35) * position.y 
 vec3 transformed = vec3(_w.x, ${SIDEWALK_Y.toFixed(3)}, _w.y);
 float _wd = ${o.width.toFixed(4)} * (0.7 + 0.6 * _r) * step(0.001, _hgt);
 transformed.xz += _side * position.x * _wd + _fwd * _bend * _hgt + vec2(0.8, 0.5) * _gust * _hgt;
-transformed.y += position.y * _hgt * (1.0 - 0.3 * _bend) - 0.005;`);
+transformed.y += position.y * _hgt * (1.0 - 0.3 * _bend) - 0.005;${o.flower ? '\ntransformed.xz += aH.xy * mix(0.024, 0.046, _r) * step(0.001, _hgt);' : ''}`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTint; varying float vH; uniform vec3 uSunDir; uniform float uSnow;')
         .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(vTint * mix(0.42, 1.25, vH), vec3(0.34, 0.27, 0.16), uSnow * 0.8);')
         // lit as part of the lawn, not as a wall: no back-face flip
@@ -291,6 +311,7 @@ export function installRealYard(up, zones) {
     mk({ name: 'near', cell: 0.13, R: 8, blades: 9, width: 0.0046 }),
     mk({ name: 'mid', cell: 0.36, R: 24, near: 9, blades: 8, width: 0.0125 }),
     mk({ name: 'weed', cell: 0.55, R: 20, blades: 9, width: 0.0055, weed: true }),
+    mk({ name: 'flower', cell: 0.5, R: 17, blades: 2, width: 0.0035, flower: true }),
   ];
   buildAryk(root, up.b);
   const light = new YardLight(up.b.scene, up.b.shared);

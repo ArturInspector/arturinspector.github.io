@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { poleAds } from './poleAds.js';
 import { busy } from './busy.js';
+import { lots } from './lots.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Field } from './field.js';
 import { lighter } from './lod.js';
@@ -27,7 +28,7 @@ export const rod = (a, b, r, hex, rough, metal, sides = 6) => {
 };
 export const wheel = (r, w, x, y, z, hex) => paint(new THREE.CylinderGeometry(r, r, w, 14).rotateZ(PI / 2).translate(x, y, z), hex, 0.85);
 
-function kickScooter(hex) {
+export function kickScooter(hex) {
   const k = 0x1b1d20;
   return mergeGeometries([
     box(0.15, 0.045, 0.62, 0, 0.155, -0.08, k, 0.8), box(0.155, 0.02, 0.60, 0, 0.128, -0.08, hex, 0.45),                      // deck
@@ -95,6 +96,8 @@ const BOARDS = {
   ice: [1.02, 0.34, 0, 0.52, 0.345, [['МОРОЖЕНОЕ', '#fff', '#1f6fc4'], ['БАЛ МУЗДАК', '#fff', '#c3265c']]],
   corn: [0.86, 0.24, 0, 2.06, 0.43, [['ПОПКОРН', '#fff', '#c3161c'], ['СЛАДКАЯ ВАТА', '#c3161c', '#fff3f6']]],
   water: [1.04, 0.36, 0, 1.94, 0.462, [['ТАЗА СУУ', '#fff', '#1668b8'], ['ПИТЬЕВАЯ ВОДА', '#fff', '#0f8a9c']]],
+  kymyz: [1.7, 0.42, 0, 2.18, 2.72, [['КЫМЫЗ · МАКСЫМ', '#fff', '#a3121b'], ['КЫМЫЗ ЖЕ ШОРО', '#5d1a10', '#f2e2b8']]],
+  tyre: [2.6, 0.56, 0, 2.92, 1.26, [['ШИНОМОНТАЖ 24', '#17191c', '#f2c200'], ['ВУЛКАНИЗАЦИЯ', '#fff', '#b3161c']]],
   melon: [1.5, 0.36, 0, 0.30, 1.03, [['ДАРБЫЗ · КООН', '#1f5a26', '#f7e9b0'], ['АРБУЗЫ', '#fff', '#2a7a34']]],
 };
 let boardMat = null;
@@ -124,8 +127,9 @@ export function board(kind, shared) {
   return { geometry: g, material: boardMat };
 }
 
-// roughness and metal lie in the uv of the small models
-const vertexMat = () => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.defines = { ...m.defines, USE_UV: '' }; m.customProgramCacheKey = () => 'street-life'; m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vUv.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vUv.y;'); }; return m; };
+// roughness and metal lie in the uv of the small models; metal above 1 is a lamp: it burns from dusk, 2 is a bulb, 1.2 embers
+const NIGHT = { value: 0 }; let night = NIGHT;
+export const vertexMat = () => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.defines = { ...m.defines, USE_UV: '' }; m.customProgramCacheKey = () => 'street-life'; m.onBeforeCompile = (s) => { s.uniforms.uNight = night; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vUv.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vUv.y > 1.05 ? 0.0 : vUv.y;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * max(0.0, vUv.y - 1.05) * (0.12 + 5.0 * uNight);'); }; return m; };
 function adMat(shared) {
   const map = posters(), m = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, roughness: 0.12, metalness: 0 });
   m.customProgramCacheKey = () => 'street-ad';
@@ -140,9 +144,16 @@ function adMat(shared) {
   return m;
 }
 
-class Near { constructor(size) { this.s = size; this.g = new Map(); } _k(x, z) { return Math.floor(x / this.s) * 100003 + Math.floor(z / this.s); }
-  add(x, z, v = 0) { const k = this._k(x, z), a = this.g.get(k); if (a) a.push(x, z, v); else this.g.set(k, [x, z, v]); }
-  any(x, z, r) { const n = Math.ceil(r / this.s); for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) { const a = this.g.get(this._k(x + i * this.s, z + j * this.s)); if (a) for (let q = 0; q < a.length; q += 3) if ((a[q] - x) ** 2 + (a[q + 1] - z) ** 2 < (r + a[q + 2]) ** 2) return true; } return false; } }
+// points with a radius in a grid of `size` metres; `any`: is one of them within r (plus its own radius)
+class Near {
+  constructor(size) { this.s = size; this.g = new Map(); this.m = 0; }
+  add(x, z, v = 0) { const k = Math.floor(x / this.s) * 100003 + Math.floor(z / this.s), a = this.g.get(k); if (v > this.m) this.m = v; if (a) a.push(x, z, v); else this.g.set(k, [x, z, v]); }
+  any(x, z, r) {
+    const s = this.s, R = r + this.m, i1 = Math.floor((x + R) / s), j0 = Math.floor((z - R) / s), j1 = Math.floor((z + R) / s);
+    for (let i = Math.floor((x - R) / s); i <= i1; i++) for (let j = j0; j <= j1; j++) { const a = this.g.get(i * 100003 + j); if (a) for (let q = 0; q < a.length; q += 3) if ((a[q] - x) ** 2 + (a[q + 1] - z) ** 2 < (r + a[q + 2]) ** 2) return true; }
+    return false;
+  }
+}
 
 const STALLS = [
   ['SL_shoro', 'bishkek_shoro_stand_hq/bishkek_shoro_stand_hq_lod2', 0.95], ['SL_samsa', 'bishkek_samsa_kiosk_hq/bishkek_samsa_kiosk_hq_lod2', 1.75],
@@ -152,7 +163,7 @@ const STALLS = [
 const RATE = { primary: 25, secondary: 28, tertiary: 42, residential: 90, living_street: 90, unclassified: 80 };
 
 export class Dressing {
-  constructor({ scene, physics, data, builder, shared, loader, lamps, hedges }) { Object.assign(this, { physics, data, builder, shared, loader, lamps, hedges }); this.root = new THREE.Group(); this.root.name = 'Dressing'; scene.add(this.root); this.summer = new THREE.Group(); this.root.add(this.summer); this.stats = {}; }
+  constructor({ scene, physics, data, builder, shared, loader, lamps, hedges, yards }) { Object.assign(this, { physics, data, builder, shared, loader, lamps, hedges, yards }); this.root = new THREE.Group(); this.root.name = 'Dressing'; scene.add(this.root); this.summer = new THREE.Group(); this.root.add(this.summer); this.stats = {}; }
 
   async build() {
     const lists = this._set(), F = (name, parts, list, far, tall = 60) => {
@@ -162,13 +173,15 @@ export class Dressing {
       this.builder.lodSets.push(new Field(/terrace|_summer/.test(name) ? this.summer : this.root, name, M, [{ parts: parts[0], maxDist: tall, castShadow: true }, { parts: parts[1] || parts[0], maxDist: far }], { step: 6 }));
       this.stats[name] = list.length;
     };
-    const mat = vertexMat(), one = (g) => [[{ geometry: g, material: mat }]];
+    night = this.shared.uNight || NIGHT; const mat = vertexMat(), one = (g) => [[{ geometry: g, material: mat }]];
     [0x7fc31c, 0xf2c200].forEach((c, i) => F(`SL_scooter${i}`, one(kickScooter(c)), lists.scooter[i], 90, 40));
     [[0xc8281c, 0xf4f1ea], [0x1f6f4a, 0xf4f1ea], [0x2456b8, 0xf2c200]].forEach((c, i) => F(`SL_terrace${i}`, one(terrace(...c)), lists.terrace[i], 170));
     const frame = { geometry: adFrame(), material: mat }, face = { geometry: adFaces(), material: adMat(this.shared) };
     F('SL_adlight', [[frame, face]], lists.adlight, 260, 70);
     this.posts = [];
     if (new URLSearchParams(location.search).get('busy') !== '0') busy(this, F, mat, lists);
+    const way = new URLSearchParams(location.search).get('lots');
+    if (this.yards && way !== '0') this.lots = lots(this, F, mat, lists, way === 'new' ? null : await fetch('/web-assets/uptown/lots.json').then((r) => (r.ok ? r.json() : null)).catch(() => null));
     const get = async (url) => {
       const g = await this.loader.loadAsync(url), parts = []; g.scene.updateMatrixWorld(true);
       const lo = new THREE.Box3().setFromObject(g.scene).min.y;

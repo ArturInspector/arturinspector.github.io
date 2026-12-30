@@ -2338,7 +2338,7 @@ if (uSnow > 0.01) {
       const dx = s.x - focusPos.x;
       const dz = s.z - focusPos.z;
       const d2 = dx * dx + dz * dz;
-      if (d2 < 85 * 85) near.push({ d2, s });
+      if (d2 < 85 * 85 && !s.off) near.push({ d2, s });
     }
     near.sort((a, b) => a.d2 - b.d2);
     for (let i = 0; i < this.lampPool.length; i++) {

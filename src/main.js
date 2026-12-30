@@ -14,6 +14,11 @@ import { WheelFx } from './wheelFx.js';
 import { FarTraffic } from './farTraffic.js';
 import { Dressing } from './dressing.js';
 import { Dogs } from './dogs.js';
+import { Riders } from './riders.js';
+import { Balls } from './yardGame.js';
+import { Smoke } from './smoke.js';
+import { Flocks } from './flocks.js';
+import { SkyLife } from './skyLife.js';
 import { StreetAir } from './streetAir.js';
 import { Ask } from './ask.js';
 import { Police } from './police.js';
@@ -211,7 +216,7 @@ async function boot() {
 
   const delivery = new DeliverySystem(scene, physics, nav, shared);
   await delivery.setup(data, player, FRESH_SAVE);
-  const street = params.get('street') === '0' ? null : await new Dressing({ scene, physics, data, builder, shared, loader: builder.gltfLoader, lamps: uptown?.d?.lamps, hedges: [...(builder.hedgeRuns || []), ...(uptown?.d?.hedges || [])] }).build();
+  const street = params.get('street') === '0' ? null : await new Dressing({ scene, physics, data, builder, shared, loader: builder.gltfLoader, lamps: uptown?.d?.lamps, hedges: [...(builder.hedgeRuns || []), ...(uptown?.d?.hedges || [])], yards: LITE ? null : uptown?.d?.yards }).build();
   if (street?.posts?.length && !OLD_PEDS) crowd.addPosts(street.posts);   // sellers, customers, people at the tables and on the benches
   uptown?.release(data);
   car.setLife(life);
@@ -226,7 +231,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, farTraffic = null;   // after the whole city stands, see below
+  let ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null;   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -323,6 +328,9 @@ async function boot() {
     if (roses) roses.count = winter ? 0 : roses.instanceMatrix.count;   // its own LOD drives .visible
     look.setSeason(season);
     crowd.setSeason(season);
+    smoke?.setSeason(season);
+    for (const s of street?.lots?.lights || []) s.off = Boolean(s.summer) && winter;
+    if (street?.lots) { builder.nightLamps?.refresh(); builder.nightLamps?.update(builder.lampSpots, shared.uNight.value); }
     if (street) street.summer.visible = !winter;   // tables on the pavement are put away for the winter
     applySnow(winter ? 0.92 : 0.0);
     applySmog(weather === 'smog' ? 0.95 : 0.0);
@@ -862,6 +870,7 @@ async function boot() {
   if (window.__CHUY__?.dbg) window.__CHUY__.dbg.fx = fx;
   if (params.get('lite') !== '1' && params.get('far') !== '0') farTraffic = new FarTraffic(scene, shared, data.lanes);
   if (street && params.get('air') !== '0') air = new StreetAir({ scene, physics, shared, life, spots: street.spots });
+  if (!OLD_PEDS && !LITE && params.get('riders') !== '0') new Riders({ crowd, life, signals, physics, loader: builder.gltfLoader });
   if (street && params.get('dogs') !== '0' && !LITE) dogs = new Dogs({ scene, physics, life, spots: street.spots, path: street.path });
   // a hard blow: sparks, splinters of the lamps, a cloud of dust
   car.onDent = (d, v) => {
@@ -877,7 +886,15 @@ async function boot() {
   wild = new WildJobs({ scene, physics, nav, roads, chaos, player, bike, guide, free, story, delivery, dialogue, ask, hud, audio, blocked: () => menus() || Boolean(race?.panel) || police.stars > 0 });
   race = new Race({ scene, camera, physics, roads, life, player, car, guide, free, story, police, wild, chaos, ask, hud, audio, keys, stopWork: quitWork, freeMouse: () => { if (document.pointerLockElement) document.exitPointerLock(); } });
   document.getElementById('btn-race').addEventListener('click', () => race.menu());
-  Object.assign(window.__CHUY__.dbg, { street, air, dogs, chaos, police, wild, roads, race });
+  if (!LITE && params.get('sky') !== '0') skyLife = new SkyLife({ scene, shared });
+  if (street?.lots) {
+    balls = new Balls(scene, street.lots.games, physics, (x, z, v) => audio.play3d('bump_1', x, z, v > 7 ? -9 : -15, 1.5 + Math.random() * 0.3));
+    smoke = new Smoke({ scene, shared, sources: [...street.lots.smoke, ...(uptown?.chimneys || [])] }); smoke.setSeason(season);
+    for (const s of street.lots.lights) s.off = Boolean(s.summer) && season === 'winter';
+    builder.lampSpots.push(...street.lots.lights);
+    sheep = new Flocks({ scene, physics, life, places: street.lots.sheep });
+  }
+  Object.assign(window.__CHUY__.dbg, { street, balls, smoke, sheep, skyLife, air, dogs, chaos, police, wild, roads, race });
   if (!CAM && params.get('warm') !== '0') {
     // without this the shaders were built while driving: stalls of 0.2-0.5 s at the first tree, parked car or wire (?warm=0 = before)
     progress(0.96, 'Готовим шейдеры…');
@@ -1001,7 +1018,8 @@ async function boot() {
     fx.ride(dt, player, car, bike);
     farTraffic?.update(life.closed);
     air?.update(dt, camera, player, car, bike);
-    if (dogs) { const on = player.driving ? car : player.biking ? bike : player; dogs.update(dt, on.position, on === player ? 1.2 : Math.abs(on.speed || 0)); }
+    const eye = camera.position; balls?.update(dt, eye); smoke?.update(dt, eye, look.sun, shared.uNight.value); skyLife?.update(dt, eye);
+    if (dogs) { const on = player.driving ? car : player.biking ? bike : player; const v = on === player ? 1.2 : Math.abs(on.speed || 0); dogs.update(dt, on.position, v); sheep?.update(dt, on.position, v); }
     if (welcomeEl.classList.contains('hidden')) {
       dialogue.update(dt);
       delivery.update(dt);

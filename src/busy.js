@@ -10,10 +10,10 @@ import { paint, box, rod, wheel, rnd, board, posters } from './dressing.js';
 // drawn here out of simple shapes; every kind is one mesh round the camera. Whoever trades, queues or sits is a `post` of the crowd.
 const PI = Math.PI, TAU = PI * 2;
 const at = (g, x = 0, y = 0, z = 0, ry = 0) => { if (ry) g.rotateY(ry); return g.translate(x, y, z); };
-const cyl = (r0, r1, h, x, y, z, hex, rough = 0.7, metal = 0, n = 14) => paint(new THREE.CylinderGeometry(r0, r1, h, n).translate(x, y, z), hex, rough, metal);
-const ball = (r, x, y, z, hex, rough = 0.6, sy = 1, n = 8) => paint(new THREE.SphereGeometry(r, n, Math.max(4, n - 2)).scale(1, sy, 1).translate(x, y, z), hex, rough);
-const join = (list) => mergeGeometries(list.flat(9).map((g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color', 'uv'].includes(k)) g.deleteAttribute(k); return g.index ? g.toNonIndexed() : g; }));
-const pick = (a, k) => a[Math.floor(rnd(k, a.length * 3.1) * a.length) % a.length];
+export const cyl = (r0, r1, h, x, y, z, hex, rough = 0.7, metal = 0, n = 14) => paint(new THREE.CylinderGeometry(r0, r1, h, n).translate(x, y, z), hex, rough, metal);
+export const ball = (r, x, y, z, hex, rough = 0.6, sy = 1, n = 8) => paint(new THREE.SphereGeometry(r, n, Math.max(4, n - 2)).scale(1, sy, 1).translate(x, y, z), hex, rough);
+export const join = (list) => mergeGeometries(list.flat(9).map((g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color', 'uv'].includes(k)) g.deleteAttribute(k); return g.index ? g.toNonIndexed() : g; }));
+export const pick = (a, k) => a[Math.floor(rnd(k, a.length * 3.1) * a.length) % a.length];
 
 // ---- plants: a flower is a flat star on a stalk, the green under it is crossed blades
 const PETAL = [[0xd8203a, 0xf2f0ea], [0xe8a21c, 0xd8481c], [0xc23a8e, 0xf0d2e6], [0xf0d030, 0xf6f2dc], [0x7a3ab0, 0xf0f0f4]];
@@ -48,15 +48,15 @@ function bed(k) {
 }
 
 // ---- traders. Front is +z, the seller stands or sits at -z
-function umbrella(x, z, hex, hex2, R = 1.15, H = 2.25) {
+export function umbrella(x, z, hex, hex2, R = 1.15, H = 2.25) {
   const top = new THREE.ConeGeometry(R, 0.38, 8, 1, true).toNonIndexed(); paint(top, hex, 0.9); const c = top.attributes.color.array, q = new THREE.Color(hex2).toArray();
   for (let i = 0; i < c.length / 9; i++) if (i % 2) for (let v = 0; v < 3; v++) c.set(q, i * 9 + v * 3);
   const skirt = new THREE.CylinderGeometry(R, R * 0.985, 0.13, 8, 1, true).toNonIndexed(); paint(skirt, hex2, 0.9);
   return [top.translate(x, H, z), skirt.translate(x, H - 0.25, z), rod([x, 0, z], [x, H + 0.1, z], 0.02, 0xd0d0cc, 0.4, 0.6), cyl(0.2, 0.24, 0.08, x, 0.04, z, 0x55575a, 0.9)];
 }
-const table = (w, d, h, cloth, x = 0, z = 0) => [box(w, 0.03, d, x, h, z, cloth, 0.9), box(w + 0.01, 0.34, 0.012, x, h - 0.17, z + d / 2, cloth, 0.95), box(0.012, 0.34, d, x - w / 2, h - 0.17, z, cloth, 0.95), box(0.012, 0.34, d, x + w / 2, h - 0.17, z, cloth, 0.95),
+export const table = (w, d, h, cloth, x = 0, z = 0) => [box(w, 0.03, d, x, h, z, cloth, 0.9), box(w + 0.01, 0.34, 0.012, x, h - 0.17, z + d / 2, cloth, 0.95), box(0.012, 0.34, d, x - w / 2, h - 0.17, z, cloth, 0.95), box(0.012, 0.34, d, x + w / 2, h - 0.17, z, cloth, 0.95),
   ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => rod([x + a * (w / 2 - 0.05), 0, z + b * (d / 2 - 0.05)], [x + a * (w / 2 - 0.05), h, z + b * (d / 2 - 0.05)], 0.014, 0x8c9094, 0.5, 0.6))];
-const stool = (x, z, hex) => [box(0.32, 0.03, 0.32, x, 0.44, z, hex, 0.6), ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => box(0.03, 0.43, 0.03, x + a * 0.13, 0.215, z + b * 0.13, hex, 0.6))];
+export const stool = (x, z, hex) => [box(0.32, 0.03, 0.32, x, 0.44, z, hex, 0.6), ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => box(0.03, 0.43, 0.03, x + a * 0.13, 0.215, z + b * 0.13, hex, 0.6))];
 
 function seeds() {   // sacks of seeds, kurut, nuts and dried apricots, a glass on each
   const out = [table(1.5, 0.62, 0.7, 0x2b5f8a), umbrella(0.62, -0.35, 0xc8281c, 0xf4f1ea), stool(-0.1, -0.72, 0x9c3a2a)];
@@ -138,7 +138,7 @@ const waterBox = () => join([box(1.12, 2.1, 0.9, 0, 1.08, 0, 0xdde6ea, 0.4), box
   // the other sides: a service door with a lock, a grille, a blue band, a water meter
   box(1.13, 0.16, 0.91, 0, 1.92, 0, 0x1668b8, 0.4), box(0.78, 1.5, 0.012, 0, 0.98, -0.453, 0xc9d3d8, 0.45), box(0.74, 1.46, 0.014, 0, 0.98, -0.455, 0xd3dde2, 0.45), box(0.03, 0.14, 0.03, 0.30, 0.98, -0.47, 0x50565c, 0.3, 0.8), ...[0, 1, 2, 3, 4, 5, 6].map((i) => box(0.44, 0.016, 0.014, 0, 1.42 + i * 0.034, -0.464, 0x2a3036, 0.8)), ...[-1, 1].flatMap((s) => [0, 1, 2, 3, 4].map((i) => box(0.014, 0.016, 0.4, s * 0.562, 0.42 + i * 0.034, 0, 0x2a3036, 0.8)))]);
 const cabinet = (hex) => { const out = [box(1.0, 1.28, 0.46, 0, 0.80, 0, hex, 0.65), box(1.08, 0.05, 0.54, 0, 1.46, 0, hex, 0.65), box(1.04, 0.17, 0.5, 0, 0.085, 0, 0x8f8b82, 0.95), box(0.012, 1.18, 0.006, 0, 0.8, 0.232, 0x1c1e20, 0.8)]; for (let k = 0; k < 7; k++) for (const s of [-1, 1]) out.push(box(0.3, 0.014, 0.012, s * 0.25, 1.18 + k * 0.03, 0.234, 0x22262a, 0.8)); out.push(box(0.03, 0.12, 0.03, 0.05, 0.85, 0.24, 0xb8bcc0, 0.3, 0.8), box(0.14, 0.13, 0.006, -0.25, 0.98, 0.234, 0xf0c81c, 0.6)); return join(out); };
-function bike(x, hex, tilt) {
+export function bike(x, hex, tilt) {
   const k = 0x1b1d20, out = [], T = (z) => { out.push(paint(new THREE.TorusGeometry(0.33, 0.018, 5, 24).rotateY(PI / 2).translate(0, 0.35, z), k, 0.9)); for (let i = 0; i < 8; i++) out.push(rod([0, 0.35, z], [0, 0.35 + Math.sin(i * PI / 4) * 0.32, z + Math.cos(i * PI / 4) * 0.32], 0.003, 0xc8ccd0, 0.3, 0.8, 3)); };
   T(-0.52); T(0.52);
   const P = { r: [0, 0.35, -0.52], bb: [0, 0.30, -0.08], s: [0, 0.80, -0.20], h: [0, 0.82, 0.34], f: [0, 0.35, 0.52] };
