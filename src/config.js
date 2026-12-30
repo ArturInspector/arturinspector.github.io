@@ -166,6 +166,7 @@ export const FX_CFG = {
   trees: _flag('trees', true),   // crowns of small leaf sprays on grown branches (scripts/blender/vision/trees.py); ?trees=0 = the old clusters
   yard: _flag('yard', true),     // reference yard: blade grass, aryk, leaf-shaped shadows, precise ground noise (src/realYard.js)
   kit: _flag('kit', true),           // panel houses close by from cells made in Blender (src/panelKit.js)
+  towers: _flag('towers', true),     // high new houses from facade cells made in Blender (src/towers.js); 0: before
   details: _flag('details', true),   // lived-in details of houses and yards by rules (src/details.js)
   wet: _flag('wet', false),      // wet streets after rain (no rain particles)
   grain: 0.015,

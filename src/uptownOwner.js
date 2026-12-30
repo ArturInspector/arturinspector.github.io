@@ -1,10 +1,11 @@
 import { claimsPrivate } from './privateHouses.js';
 import { claimsPublic } from './publicHouses.js';
+import { claimsSmall } from './smallHouses.js';
 
 // Who draws a footprint (record with `up`: upper city, `town`: old centre) that sovietHouses.js did not take: null = the generic builder facade.
 export function uptownOwner(b) {
   if (!b.up && !b.town) return null;
-  return claimsPrivate(b) ? 'private' : claimsPublic(b) ? 'public' : null;
+  return claimsSmall(b) ? 'small' : claimsPrivate(b) ? 'private' : claimsPublic(b) ? 'public' : null;
 }
 
 const area = (r) => Math.abs(r.reduce((s, p, i) => s + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0)) / 2;

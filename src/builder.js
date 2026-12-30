@@ -1,3 +1,4 @@
+import { tick } from './fade.js';
 import { lighter, shade } from './lod.js';
 import { buildArcade } from './arcade.js';
 import { AGROPROM_ID, buildAgroprom } from './agroprom.js';
@@ -2293,6 +2294,7 @@ if (uSnow > 0.01) {
   // Re-bucket every distance-LOD set around (x, z): the camera, or the player focus in play.
   updateLod(p) {
     if (this.eye) fieldEye(this.eye);
+    tick(performance.now());
     for (const set of this.lodSets) set.update(p.x, p.z, undefined, p.y);
     if (!this.inner) return;
     for (const m of this.inner) m.visible = Math.hypot(p.x - m.geometry.boundingSphere.center.x, p.z - m.geometry.boundingSphere.center.z) < 700 + m.geometry.boundingSphere.radius;

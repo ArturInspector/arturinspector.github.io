@@ -48,9 +48,9 @@ const MODELS = [
 ];
 
 const THRIFT = new URLSearchParams(location.search).get('lite') === '1' && new URLSearchParams(location.search).get('thrift') !== '0';   // phones: whoever is beyond 40 m moves every other frame, for two
-const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 340;   // ?peds=N (phones: 120)
+const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 210;   // ?peds=N (phones: 120)
 const REAL_SHARE = Number(new URLSearchParams(location.search).get('real') ?? 1);
-const NEAR_MAX = 32;
+const NEAR_MAX = 22;
 // V-12: the near tier is only Mint people; a low-poly Quaternius walker turns into one before it gets
 // close (out of view, or at the edge of the near ring), and a Mint far away out of view turns back
 const SWAP_IN = 40;
@@ -67,7 +67,7 @@ const RECYCLE_FAR = 275;
 // V-9: keep the street around the player busy: at least NEAR_TARGET people within NEAR_RING m;
 // the farthest ones are moved in, out of sight, a few per frame
 const NEAR_RING = 60;
-const NEAR_TARGET = 42;
+const NEAR_TARGET = 26;
 const WALK_F = 16;
 const IDLE_F = 8;
 const SIT_F = 1;

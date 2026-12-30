@@ -44,7 +44,6 @@ export class HudSystem {
     this.chats = [];
     this.unread = 0;
     this.mapImg = null;
-    this._navTimer = 0;
     this._toastTimer = 0;
     this.phoneTaken = false;
     this.blips = [];
@@ -127,11 +126,6 @@ export class HudSystem {
       } else {
         this._setHidden('hint-box', true);
       }
-    });
-    guide.onNavLine((text) => {
-      this._setText('nav-text', text);
-      this._setHidden('nav-box', false);
-      this._navTimer = 5.5;
     });
 
     document.querySelectorAll('.phone-tabs [data-tab]').forEach((btn) => {
@@ -291,10 +285,6 @@ export class HudSystem {
 
   update(dt) {
     const { delivery, story, guide, player, car, bike, dialogue, nearestStreet, look } = this.deps;
-    if (this._navTimer > 0) {
-      this._navTimer -= dt;
-      if (this._navTimer <= 0) this._setHidden('nav-box', true);
-    }
     if (this._toastTimer > 0) {
       this._toastTimer -= dt;
       if (this._toastTimer <= 0) this._setHidden('toast-box', true);
@@ -395,7 +385,7 @@ export class HudSystem {
       ring.setProperty('--ring', !delivery.order ? 'var(--ink)' : delivery.timeLeft < 20 ? 'var(--red)' : delivery.state === DeliveryState.TO_PICKUP ? 'var(--yellow)' : '#35b45a');
     }
 
-    // Turn indicator; the TriGIS line lives under it, or nobody would ever read the jokes
+    // Turn indicator
     this._setBody('guided', Boolean(guide.goal && delivery.disabled));
     if (guide.route.length > 1 && guide.turn.dir !== 0) {
       this._setHidden('turn-row', false);

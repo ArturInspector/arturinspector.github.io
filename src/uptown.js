@@ -17,6 +17,7 @@ import { buildPublicHouses } from './publicHouses.js';
 import { buildYards } from './yards.js';
 import { subdivide, densify, height } from './terrain.js';
 import { AlaArcha, inGorge } from './alaarcha.js';
+import { loadSmall, applySmall, buildSmallHouses } from './smallHouses.js';
 import { buildOutskirts, loadOutskirts, plantGaps } from './outskirts.js';
 import { dropTwins, prepareTown, uptownOwner } from './uptownOwner.js';
 import { buildRivers, buildStreetThings } from './rivers.js';
@@ -35,6 +36,7 @@ import { SnowBanks } from './snowBanks.js';
 import { CHAIKHANA, buildChaikhana } from './chaikhana.js';
 import { ASIA_TOWER, buildAsiaTower } from './asiaTower.js';
 import { VEFA, prepareVefa, buildVefa } from './vefa.js';
+import { DK, prepareDk, buildDk } from './dk.js';
 import { loadBrands, prepareBrands, buildBrands } from './brands.js';
 import { openFences, dropSigns } from './shopFronts.js';
 import { Underpass } from './underpass.js';
@@ -140,7 +142,7 @@ export class Uptown {
     const u = new Uptown();
     const plan = FX_CFG.details ? Promise.all(['yard_plan', 'yard_roads'].map((n) => fetch(`${URL_ROOT}${n}.json`).then((r) => (r.ok ? r.json() : null), () => null))) : null;
     let kerb;
-    [u.d, u.brands, kerb] = await Promise.all([fetchData(), loadBrands(), fetchData('kerb.json.gz').catch(() => ({ cars: [], scooters: [] }))]);
+    [u.d, u.brands, u.small, kerb] = await Promise.all([fetchData(), loadBrands(), loadSmall(), fetchData('kerb.json.gz').catch(() => ({ cars: [], scooters: [] }))]);
     u.d.scooters = kerb.scooters;
     clearParked(u.d);
     if (plan) applyPlan(u.d, ...await plan);          // parkings and kinds of the yards; it counts the cars of the city data, so before the kerb rows
@@ -160,7 +162,8 @@ export class Uptown {
     if (ALATOO) { const all = this.d.buildings; this.d.buildings = skylineData(all); const left = new Set(this.d.buildings); dropSigns(this.d, all.filter((b) => !left.has(b))); }
     // a 14-storey block that OSM knows only as an outline (the generator guessed two floors)
     // and the teahouse across the street from the shop
-    if (FX_CFG.yard) { const find = (id) => this.d.buildings.find((b) => Number(b.id) === id); this.tower = find(ASIA_TOWER); this.teahouse = find(CHAIKHANA); this.vefa = find(VEFA); if (this.vefa) prepareVefa(this.d); this.d.handmade = [this.tower, this.teahouse, this.vefa, ERK_ON && find(STATION_ID)].filter(Boolean); this.d.buildings = this.d.buildings.filter((b) => !this.d.handmade.includes(b)); data.ctx_buildings = (data.ctx_buildings || []).filter((b) => Number(b.id) !== ASIA_TOWER && Number(b.id) !== CHAIKHANA && Number(b.id) !== VEFA && !(ERK_ON && Number(b.id) === STATION_ID)); }
+    if (FX_CFG.yard) { const find = (id) => this.d.buildings.find((b) => Number(b.id) === id); this.tower = find(ASIA_TOWER); this.teahouse = find(CHAIKHANA); this.vefa = find(VEFA); if (this.vefa) prepareVefa(this.d); this.dk = find(DK); if (this.dk) prepareDk(this.d, this.brands); this.d.handmade = [this.tower, this.teahouse, this.vefa, this.dk, ERK_ON && find(STATION_ID)].filter(Boolean); this.d.buildings = this.d.buildings.filter((b) => !this.d.handmade.includes(b)); data.ctx_buildings = (data.ctx_buildings || []).filter((b) => Number(b.id) !== ASIA_TOWER && Number(b.id) !== CHAIKHANA && Number(b.id) !== VEFA && Number(b.id) !== DK && !(ERK_ON && Number(b.id) === STATION_ID)); }
+    applySmall(this.d, this.small);
     prepareBrands(this.d, this.brands); openFences(this.d, this.brands?.gaps);
     prepareErkindik(data, this.d);
     for (const b of this.d.buildings) b.up = 1;
@@ -240,7 +243,7 @@ export class Uptown {
     const outer = loadOutskirts();
     await this._ground();
     buildRivers(this);
-    const own = { private: [], public: [] };
+    const own = { private: [], public: [], small: [] };
     for (const h of this.d.buildings) {
       const o = builder.typicalIds.has(Number(h.id)) || builder.replacedCtx?.has(Number(h.id)) ? null : uptownOwner(h);
       if (o) own[o].push(h);
@@ -251,10 +254,12 @@ export class Uptown {
     await buildPublicHouses(this, own.public);
     if (this.tower) buildAsiaTower(this, this.tower);
     if (this.vefa) buildVefa(this);
+    if (this.dk) await buildDk(this);
     await buildErkindik(this);
     if (this.teahouse) buildChaikhana(this, this.teahouse);
     if (FX_CFG.yard) await buildShops(this);
     this.signTex = await buildBrands(this, this.brands);   // small shops: shopFronts.js, after build()
+    buildSmallHouses(this, own.small, this.signTex);
     const around = { root: this.root, shared: builder.shared, physics: builder.physics, buildings: builder.data?.ctx_buildings ?? [], city: this.d, rect: this.d.rect, osm: await outer, streetPts: data.street_pts };
     plantGaps(around);
     builder.stats.outskirts = this.outskirts = buildOutskirts(around);

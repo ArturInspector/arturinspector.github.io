@@ -55,6 +55,7 @@ export class Sfx {
     };
     const ring = (at, hz, dur, g) => { const o = c.createOscillator(), e = c.createGain(); o.frequency.value = hz; o.type = 'triangle'; e.gain.setValueAtTime(0.0001, t); e.gain.setValueAtTime(g, t + at + 0.001); e.gain.exponentialRampToValueAtTime(0.0005, t + at + dur); o.connect(e).connect(out); o.start(t); o.stop(t + at + dur + 0.02); };
     if (kind === 'wood') { burst(0, 0.09, 1400, 1, 1.4); burst(0.05, 0.12, 700, 1, 1.1); burst(0.15, 0.08, 1900, 2, 0.7); burst(0.32, 0.07, 1100, 2, 0.4); }
+    else if (kind === 'knock') { for (const [a, g] of [[0, 1.1], [0.07, 0.5], [0.13, 0.3]]) { burst(a, 0.07, 190, 1.2, 1.6 * g, 'lowpass'); burst(a, 0.03, 2300, 2, 0.35 * g); } ring(0.02, 260, 0.12, 0.2); }      // a locked door in its frame
     else if (kind === 'metal') { burst(0, 0.06, 3000, 1, 0.9); [410, 933, 1621, 2590].forEach((h, i) => { ring(i * 0.004, h * (0.9 + Math.random() * 0.2), 0.7 - i * 0.1, 0.28); ring(0.22 + i * 0.01, h * 1.07, 0.3, 0.12); }); }
     else if (kind === 'glass') { burst(0, 0.25, 5200, 0.8, 0.9, 'highpass'); for (let i = 0; i < 9; i++) ring(0.03 + Math.random() * 0.5, 2500 + Math.random() * 4500, 0.12, 0.12); }
     else if (kind === 'splat') { burst(0, 0.16, 420, 1.2, 1.6, 'lowpass'); burst(0.06, 0.2, 1800, 0.8, 0.35); }
