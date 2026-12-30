@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Field } from './field.js';
 import { lighter } from './lod.js';
 import { WEAR } from './wear.js';
+import { parade } from './parade.js';
 import { SIDEWALK_Y, clamp } from './config.js';
 
 // What stands along the pavements of a living street: stalls, benches with a bin, advertising lights, rows of rental scooters,
@@ -223,7 +224,7 @@ export class Dressing {
     for (const l of d.ped_paths || []) for (let i = 1; i < l.length; i++) { const [ax, az] = l[i - 1], [bx, bz] = l[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 1.6); for (let k = 0; k <= n; k++) path.add(ax + (bx - ax) * k / n, az + (bz - az) * k / n); }
     const paved = (x, z) => { const h = ph.groundHeight(x, z); return h > 0.1 && h < 0.2; };
     // room for a thing of radius r: pavement under all of it, nothing in the way, nobody's path through it
-    const room = (x, z, r, way = 0.75) => !taken.any(x, z, r + 0.5) && !cross.any(x, z, r) && !path.any(x, z, r + way) && paved(x, z) && paved(x + r, z) && paved(x - r, z) && paved(x, z + r) && paved(x, z - r) && !ph.resolveCircle(x, z, r + 0.25, SIDEWALK_Y).hit;
+    const room = (x, z, r, way = 0.75) => !parade(x, z) && !taken.any(x, z, r + 0.5) && !cross.any(x, z, r) && !path.any(x, z, r + way) && paved(x, z) && paved(x + r, z) && paved(x - r, z) && paved(x, z + r) && paved(x, z - r) && !ph.resolveCircle(x, z, r + 0.25, SIDEWALK_Y).hit;
     const put = (list, x, z, yaw, r, top = 2) => { list.push([x, z, yaw]); taken.add(x, z, r); ph.addCircle(x, z, r, top); };
     (d.lanes || []).forEach((l, li) => {
       const every = RATE[l.hw]; if (!every || !l.pts || l.pts.length < 2) return;

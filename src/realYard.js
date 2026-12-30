@@ -114,7 +114,7 @@ ${WINTER_GLSL}
 ${ERK_GLSL}
 ${SQUARE_GLSL}
 attribute vec2 aC; attribute vec4 aB;${o.flower ? ' attribute vec3 aH;' : ''}
-uniform vec2 uBase, uEye; uniform float uTime, uSnow, uAutumn, uLush;
+uniform vec2 uBase, uEye; uniform float uTime, uSnow, uAutumn, uLush, uGroundY;
 uniform sampler2D uSplat, uAux, uDitch; uniform vec4 uRect, uDitchR;
 varying vec3 vTint; varying float vH;`)
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
@@ -148,7 +148,7 @@ vec2 _side = vec2(_cs, _sn), _fwd = vec2(-_sn, _cs);
 objectNormal = normalize(vec3(_fwd.x * 0.35, 1.0, _fwd.y * 0.35));`)
         .replace('#include <begin_vertex>', `float _bend = (0.35 + 0.6 * _r) * position.y * position.y;
 float _gust = (vnoise(_w * 0.22 + uTime * vec2(0.55, 0.3)) - 0.35) * position.y * position.y * ${o.weed ? '0.28' : '0.5'};
-vec3 transformed = vec3(_w.x, ${SIDEWALK_Y.toFixed(3)}, _w.y);
+vec3 transformed = vec3(_w.x, uGroundY, _w.y);
 float _wd = ${o.width.toFixed(4)} * (0.7 + 0.6 * _r) * step(0.001, _hgt);
 transformed.xz += _side * position.x * _wd + _fwd * _bend * _hgt + vec2(0.8, 0.5) * _gust * _hgt;
 transformed.y += position.y * _hgt * (1.0 - 0.3 * _bend) - 0.005;${o.flower ? '\ntransformed.xz += aH.xy * mix(0.024, 0.046, _r) * step(0.001, _hgt);' : ''}`);
@@ -307,7 +307,7 @@ export function installRealYard(up, zones) {
   const root = new THREE.Group();
   root.name = 'RealYard';
   up.root.add(root);
-  const zu = { uDitch: DITCH.map, uDitchR: DITCH.rect, uSplat: { value: null }, uAux: { value: null }, uRect: { value: new THREE.Vector4() }, uLush: { value: 0 } };
+  const zu = { uDitch: DITCH.map, uDitchR: DITCH.rect, uSplat: { value: null }, uAux: { value: null }, uRect: { value: new THREE.Vector4() }, uLush: { value: 0 }, uGroundY: { value: SIDEWALK_Y } };
   const shared = up.b.shared, mk = (o) => new GrassLayer(root, shared, zu, o);
   const layers = [
     mk({ name: 'near', cell: 0.13, R: 8, blades: 9, width: 0.0046 }),
@@ -337,7 +337,7 @@ export function installRealYard(up, zones) {
     inZone = Boolean(q); map = q ? grassMap(q, up.b.renderer) : null;
     for (const y of layers) y.mesh.visible = inZone;
     if (!q) { light.update(x, z); return; }
-    zu.uSplat.value = q.splat; zu.uAux.value = q.aux; zu.uRect.value.set(...q.rect); zu.uLush.value = q === zones.strip ? 1 : 0;
+    zu.uSplat.value = q.splat; zu.uAux.value = q.aux; zu.uRect.value.set(...q.rect); zu.uLush.value = q === zones.strip || q.lush ? 1 : 0; zu.uGroundY.value = q.y ?? SIDEWALK_Y;
   };
   pick(up.b.data?.start?.x ?? 0, up.b.data?.start?.z ?? 0);
   up.fields.push({ update: pick });

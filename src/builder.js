@@ -6,6 +6,11 @@ import { buildSquare, isSquareLamp, lanternLamp } from './square.js';
 import { ALATOO, buildAlaToo, worldMat } from './alatoo.js';
 import { SKYLINE, buildFoothills, buildSites } from './skyline.js';
 import { buildMuseum } from './museum.js';
+import { buildCircus } from './circus.js';
+import { buildVictory } from './victory.js';
+import { ringZone } from './ringGround.js';
+import { heroSkin, heroWash, heroRooms, heroSign } from './heroes.js';
+import { whiteHouseYard, operaGroup, sinkBlock } from './whitehouse.js';
 import { NightLamps } from './nightLamps.js';
 import * as THREE from 'three';
 import { treePits, rootFlare, rightSide } from './treePits.js';
@@ -37,6 +42,7 @@ import { shopInterior, windowRooms, windowGlass, weathered } from './shopGlass.j
 import { loadMs } from './weather.js';
 import { buildSovietHouses } from './sovietHouses.js';
 
+const HEROES = !/[?&](lite=1|heroskin=0)/.test(globalThis.location?.search || '');   // src/heroes.js
 const LITE_GLASS = /[?&](lite=1|rooms=0)/.test(globalThis.location?.search || '');
 
 // Boxes [[size], [centre], [r, g, b]] merged into one vertex-coloured geometry (far-LOD proxies).
@@ -383,6 +389,7 @@ export class CityBuilder {
     this.groundTex = texPack;   // uptown.js reuses the shared ground textures
     this.texPack = { concTex, elmLeaves, barkDiff, shopSigns };
 
+    if (FX_CFG.yard && !LITE_GLASS && new URLSearchParams(window.location.search).get('ring') !== '0') texPack.ring = this.ring = ringZone(this.data, this.blockRect);   // ?ring=0: a bald field round the strip
     this.mats.ground = createGroundMaterial(texPack, this.blockRect, this.shared, false);
     this.mats.groundCtx = createGroundMaterial(texPack, this.blockRect, this.shared, true);
     this.mats.road = createAsphaltMaterial(texPack, this.blockRect, this.shared);
@@ -1671,11 +1678,15 @@ if (uSnow > 0.01) {
         this.stats.landmarks++; this.stats.landmarksList.push(lm.name);
         continue;
       }
+      const place = { circus: buildCircus, victory_memorial: buildVictory }[lm.name];   // built from code with the ground round them
+      if (place && new URLSearchParams(window.location.search).get('places') !== '0') { place(this, holder); continue; }
       if (lm.name === 'agroprom') {
         holder.add(buildAgroprom(this.shared, this.physics));
         this.stats.landmarks++; this.stats.landmarksList.push(lm.name);
         continue;
       }
+      if (HEROES && lm.name === 'white_house') whiteHouseYard(this, holder);
+      if (HEROES && lm.name === 'opera_ballet') operaGroup(this, holder, heroWash(lm.name));
       if (lm.name === 'tsum_aichurek') this._hasTsumHero = true;
       const [lx, lz] = b.outer[0], st = this.data.uptown && this.data.start, away = st ? Math.hypot(lx - st.x, lz - st.z) : 0;
       const put = async () => {
@@ -1703,11 +1714,15 @@ if (uSnow > 0.01) {
             o.castShadow = true;
             o.receiveShadow = true;
             for (const m of [o.material].flat()) if (/^shop_interior/.test(m?.name || '')) shopInterior(m, this.shared);
+            if (HEROES && lm.name === 'opera_ballet' && o.material?.name === 'opera_trim') { node.updateMatrixWorld(true); root.updateMatrixWorld(true); sinkBlock(o, root === node || root.parent ? o.matrixWorld : node.matrixWorld.clone().multiply(o.matrixWorld)); }
+            if (HEROES) heroSign(o, this.shared);
+            if (HEROES && heroSkin(lm.name, o, this.shared, node.position.y)) return;
+            const pane = HEROES && !LITE_GLASS && o.material?.name ? heroRooms(lm.name, o.material) : null;
             if (/glass/.test(o.material?.name || '') && !/stained|panel/.test(o.material.name) && !o.material.map && !LITE_GLASS) {
               const own = root === node || root.parent;   // a detailed copy that comes later is not in the scene yet
-              o.updateWorldMatrix(true, false); if (windowRooms(o, own ? 1 : sc, own ? node.position.y : 0)) windowGlass(o.material, this.shared, !/opera|drama|krsu|museum|white_house|cinema/.test(lm.name));
+              o.updateWorldMatrix(true, false); if (windowRooms(o, own ? 1 : sc, own ? node.position.y : 0)) windowGlass(o.material, this.shared, pane ? pane.trade : !/opera|drama|krsu|museum|white_house|cinema/.test(lm.name));
             }
-            if (!LITE_GLASS) for (const m of [o.material].flat()) if (m && !/glass|screen|sign|shop_interior/i.test(m.name || '')) weathered(m, node.position.y);
+            if (!LITE_GLASS) for (const m of [o.material].flat()) if (m && !/glass|screen|sign|shop_interior/i.test(m.name || '')) weathered(m, node.position.y, HEROES ? heroWash(lm.name) : '', this.shared);
             if (lm.name === 'tsum_aichurek') {
               this._hasTsumHero = true;
               this._scrMat ||= createLedScreenMaterial(this.shared);

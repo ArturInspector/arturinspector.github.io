@@ -48,6 +48,9 @@ import { installWet } from './wet.js';
 import { Pause } from './pause.js';
 import { squareData } from './square.js';
 import { alaTooData } from './alatoo.js';
+import { circusData } from './circus.js';
+import { victoryData } from './victory.js';
+import { patchCrisp } from './cladding.js';
 import { installGrade, ResolutionGovernor } from './post.js';
 import { installTouch, MOBILE } from './touch.js';
 import { Settings } from './settings.js';
@@ -106,6 +109,7 @@ async function boot() {
   patchSunlight(!LITE);   // sun / shade balance, shadows of the whole district; same rule
   if (!LITE) patchStreet();   // houses and trees in the reflections; same rule
   if (!LITE && params.get('uptown') !== '0') patchTerrain();   // hills (src/terrain.js)
+  if (!LITE && params.get('crisp') !== '0') patchCrisp();   // no sparkle on bent normals (src/cladding.js)
   const canvas = document.getElementById('gl');
   if (params.get('texbudget') !== '0') installTexBudget(canvas);   // ?texbudget=0: full-size model textures (4 GB)
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -137,6 +141,7 @@ async function boot() {
 
   squareData(data);
   alaTooData(data);
+  if (params.get('places') !== '0') { circusData(data); victoryData(data); }   // ?places=0: the old generated models on bare ground
   const streetPts = data.street_pts || [];
   const nearestStreet = (x, z) => {
     let best = '', bd = 2600;

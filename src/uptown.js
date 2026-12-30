@@ -373,7 +373,7 @@ export class Uptown {
     this.under.install(b.physics);
     const uz = Object.values(zone).find(({ rect: [a, c, w, h] }) => { const x = this.under.X(1450); return x > a && x < a + w && 1450 > c && 1450 < c + h; });
     this.under.build(this, uz);
-    if (FX_CFG.yard) { installRealYard(this, { ...zone, strip: { splat: b.groundTex.splat, aux: b.groundTex.aux, rect: b.blockRect } }); this.fields.push(new WinterYard(this, zone)); }
+    if (FX_CFG.yard) { installRealYard(this, { ...zone, strip: { splat: b.groundTex.splat, aux: b.groundTex.aux, rect: b.blockRect }, ...b.plots, ...(b.ring && { ring: b.ring }) }); this.fields.push(new WinterYard(this, zone)); }
   }
 
   // the kerb is a single sheet: under the winter yard's relief it would stick out like a blade

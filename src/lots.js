@@ -4,6 +4,7 @@ import { lighter } from './lod.js';
 import { paint, box, rod, rnd, board } from './dressing.js';
 import { cyl, ball, join, pick, umbrella, stool } from './busy.js';
 import { Game } from './yardGame.js';
+import { parade } from './parade.js';
 import { PLACES, PVAR, crewsOf, showPlaces } from './places.js';
 
 // The third layer of a living street: what people make of the empty ground. Along every street and walk the bare rectangles are
@@ -176,7 +177,7 @@ const STEP = 1.5;    // metres between the soundings across a street
 export function lots(dr, F, mat, lists, baked) {
   const t0 = performance.now(), { data: d, physics: ph, taken, path, paved, cross } = dr, posts = dr.posts, L = Object.fromEntries(Object.keys(SETS).map((k) => [k, []])), out = { smoke: [], games: [], sheep: [], lights: [], count: {} };
   const spot = (x, z, yaw, r, f) => [x + Math.cos(yaw) * r + Math.sin(yaw) * f, z - Math.sin(yaw) * r + Math.cos(yaw) * f];
-  const free = (x, z, way) => !taken.any(x, z, 0.35) && !path.any(x, z, way) && paved(x, z) && !ph.resolveCircle(x, z, 0.5, SIDEWALK_Y).hit;
+  const free = (x, z, way) => !parade(x, z, 2) && !taken.any(x, z, 0.35) && !path.any(x, z, way) && paved(x, z) && !ph.resolveCircle(x, z, 0.5, SIDEWALK_Y).hit;
   // corners and sides first: most of the bad places fall there
   const clear = (x, z, yaw, w, dd, way) => {
     const nx = Math.ceil(w / 1.0), nz = Math.ceil(dd / 1.0), ok = (i, j) => free(...spot(x, z, yaw, w * i / nx, dd * j / nz), way);
@@ -234,7 +235,7 @@ export function lots(dr, F, mat, lists, baked) {
     }
   });
   if (!baked) (d.ped_paths || []).forEach((l, li) => {
-    if (l.low) return; let run = 0, s = 16 * rnd(li, 8), n = 0;
+    if (l.low || l.quiet) return; let run = 0, s = 16 * rnd(li, 8), n = 0;
     for (let i = 1; i < l.length; i++) {
       const [ax, az] = l[i - 1], [bx, bz] = l[i], len = Math.hypot(bx - ax, bz - az); if (len < 0.5) continue; const ux = (bx - ax) / len, uz = (bz - az) / len;
       for (; s < run + len; s += 27 * (0.6 + 0.8 * rnd(li, n))) { const X = ax + ux * (s - run), Z = az + uz * (s - run), sd = rnd(X, Z) < 0.5 ? 1 : -1; n++; if (!settle(X, Z, -uz * sd, ux * sd, 4, 13, li * 3 + n, 0.8)) settle(X, Z, uz * sd, -ux * sd, 4, 13, li * 5 + n, 0.8); }

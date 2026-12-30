@@ -93,17 +93,20 @@ export function windowGlass(mat, shared, trade = true) {   // trade: wide panes 
 uniform sampler2D tGoods; uniform float uNight; varying vec4 vWin; varying vec2 vWinId; varying vec3 vRoomP; varying vec3 vRoomN;
 float wh(float a) { return fract(sin(a * 12.9898 + 4.1) * 43758.5453); }
 vec4 winLook() {                                                   // colour of what is behind the pane; w: share of the frame
-  float id = floor(vWinId.x + 0.5), base = vWinId.y, W = vWin.z, H = vWin.w; if (id < 0.5) return vec4(0.02, 0.022, 0.025, 0.0);
+  float id = floor(vWinId.x + 0.5), base = vWinId.y; vec4 wp = vWin; if (id < 0.5) return vec4(0.02, 0.022, 0.025, 0.0);
+  bool lobby = false;${trade ? '' : ` if (wp.z > 14.0) {   // one sheet of glass behind a whole front: storeys and rooms of its own
+    lobby = base < 1.6; float cw0 = wp.z / floor(wp.z / 3.1 + 0.5), ch0 = lobby ? wp.w : wp.w / max(1.0, floor(wp.w / 3.6 + 0.5)); vec2 c0 = floor(wp.xy / vec2(cw0, ch0)); id += c0.x * 7.0 + c0.y * 131.0; base += c0.y * ch0; wp = vec4(wp.xy - c0 * vec2(cw0, ch0), cw0, ch0); }`}
+  float W = wp.z, H = wp.w;
   vec2 px = fwidth(vWin.xy) + 1e-5; bool shop = ${trade} && W > 1.9 && H > 1.5 && base < 1.6;
-  float n = max(1.0, floor(W / (shop ? 2.1 : 0.95) + 0.5)), cw = W / n, bar = shop ? 0.035 : 0.045, cx = abs(fract(vWin.x / cw + 0.5) - 0.5) * cw;
-  float fr = 1.0 - smoothstep(bar - px.x * 0.5, bar + px.x, cx); float ey = min(vWin.y, H - vWin.y);
+  float n = max(1.0, floor(W / (shop ? 2.1 : 0.95) + 0.5)), cw = W / n, bar = shop ? 0.035 : 0.045, cx = abs(fract(wp.x / cw + 0.5) - 0.5) * cw;
+  float fr = 1.0 - smoothstep(bar - px.x * 0.5, bar + px.x, cx); float ey = min(wp.y, H - wp.y);
   fr = max(fr, 1.0 - smoothstep(bar * 1.4 - px.y * 0.5, bar * 1.4 + px.y, ey));
-  if (!shop && H > 1.7) fr = max(fr, 1.0 - smoothstep(bar - px.y * 0.5, bar + px.y, abs(vWin.y - H * 0.70)));
+  if (!shop && H > 1.7) fr = max(fr, 1.0 - smoothstep(bar - px.y * 0.5, bar + px.y, abs(wp.y - H * 0.70)));
   fr *= clamp(0.12 / max(px.x, px.y), 0.25, 1.0);
   float room = shop ? floor(id * 0.5) : id, R = wh(room), R2 = wh(room + 31.0), R3 = wh(room + 77.0);
   vec3 nn = normalize(vec3(vRoomN.x, 0.0, vRoomN.z) + 1e-5), e = normalize(vRoomP - cameraPosition), t = vec3(nn.z, 0.0, -nn.x);
   vec3 d = vec3(dot(e, t), e.y, max(0.03, -dot(e, nn))); d.x = d.x < 0.0 ? min(d.x, -1e-4) : max(d.x, 1e-4); d.y = d.y < 0.0 ? min(d.y, -1e-4) : max(d.y, 1e-4);
-  float mx = shop ? 0.05 : 0.7, fl = min(shop ? base : 0.85, base + 0.02), D = shop ? 3.6 : 2.6 + 2.4 * R; vec3 B = vec3(W + 2.0 * mx, H + fl + 0.35, D), p = vec3(vWin.x + mx, vWin.y + fl, 0.0);
+  float mx = shop ? 0.05 : 0.7, fl = min(shop ? base : 0.85, base + 0.02), D = shop ? 3.6 : 2.6 + 2.4 * R; vec3 B = vec3(W + 2.0 * mx, H + fl + 0.35, D), p = vec3(wp.x + mx, wp.y + fl, 0.0);
   vec3 k = vec3(((d.x > 0.0 ? B.x : 0.0) - p.x) / d.x, ((d.y > 0.0 ? B.y : 0.0) - p.y) / d.y, D / d.z); float m = min(k.x, min(k.y, k.z)); vec3 q = p + d * m, c;
   bool back = k.z <= min(k.x, k.y), wall = back || k.x <= k.y;
   vec3 paint = mix(mix(vec3(0.62, 0.57, 0.48), vec3(0.50, 0.56, 0.58), step(0.5, R2)), vec3(0.66, 0.60, 0.55), step(0.8, R2));
@@ -116,9 +119,9 @@ vec4 winLook() {                                                   // colour of 
   } else if (d.y < 0.0) c = vec3(0.30, 0.21, 0.14);
   else { c = vec3(0.72); float l = shop ? step(abs(fract(q.x / 1.47) - 0.5), 0.09) * step(0.2, fract(q.z / 1.6)) : 1.0 - smoothstep(0.10, 0.22, length(q.xz - vec2(B.x, D) * 0.5)); c = mix(c, vec3(4.0, 3.8, 3.4), l); }
   c *= mix(1.0, 0.45, q.z / D);
-  bool lit = shop ? R2 > 0.12 : wh(id + 13.0) < 0.46; vec3 lamp = shop ? vec3(0.85, 0.76, 0.62) : mix(vec3(0.95, 0.66, 0.36), vec3(0.74, 0.80, 0.86), step(0.72, R3));
+  bool lit = shop ? R2 > 0.12 : lobby || wh(id + 13.0) < 0.46; vec3 lamp = shop ? vec3(0.85, 0.76, 0.62) : mix(vec3(0.95, 0.66, 0.36), vec3(0.74, 0.80, 0.86), step(0.72, R3));
   c *= mix(shop ? vec3(0.40, 0.39, 0.37) : vec3(0.13, 0.135, 0.14), lit ? lamp * 0.8 : vec3(0.006, 0.007, 0.010), uNight);
-  if (!shop) {                                                    // what hangs right behind the glass
+  if (!shop && !lobby) {                                                    // what hangs right behind the glass
     vec3 z = p + d * (0.11 / d.z); float x = (z.x - mx) / W, y = (z.y - fl) / H, side = min(x, 1.0 - x), kind = wh(id + 5.0), op = 0.08 + 0.26 * wh(id + 9.0), a = 0.0, fold = 0.78 + 0.22 * sin(z.x * 46.0 + 2.0 * sin(z.x * 13.0)); vec3 h = vec3(0.0);
     if (kind < 0.34) { h = mix(mix(vec3(0.46, 0.16, 0.13), vec3(0.62, 0.52, 0.36), step(0.35, R3)), vec3(0.22, 0.34, 0.33), step(0.75, R3)) * fold; a = smoothstep(op + 0.01, op - 0.01, side); }
     else if (kind < 0.64) { h = vec3(0.80, 0.79, 0.75) * fold; a = 0.62; }
@@ -136,15 +139,15 @@ vec4 winLook() {                                                   // colour of 
 
 // Walls that have stood in the rain: splashes and dust by the ground, drips from above, a tone that is never quite even
 const plain = new THREE.MeshStandardMaterial().onBeforeCompile;
-export function weathered(mat, ground) {
+export function weathered(mat, ground, light = '', shared = null) {   // light: GLSL of the evening lamps (src/heroes.js)
   if (mat.userData.aged || mat.onBeforeCompile !== plain || !mat.isMeshStandardMaterial || mat.transparent || mat.emissiveMap || mat.metalness > 0.5 || (mat.emissive?.getHex() && mat.emissiveIntensity > 0)) return; mat.userData.aged = true;
-  const key = `aged-${ground.toFixed(1)}`; mat.customProgramCacheKey = () => key;
+  const key = `aged-${ground.toFixed(1)}${light ? `-lit${[...light].reduce((q, ch) => (q * 31 + ch.charCodeAt(0)) | 0, 7)}` : ''}`; mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = (s) => {
-    msUniforms(s.uniforms);
+    msUniforms(s.uniforms); if (light) s.uniforms.uNight = shared.uNight;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAgeP; varying vec3 vAgeN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAgeP = (modelMatrix * vec4(position, 1.0)).xyz; vAgeN = mat3(modelMatrix) * objectNormal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 ${MS_PARS}
-vec3 gAgeN = vec3(0.0);
+vec3 gAgeN = vec3(0.0);${light ? '\nuniform float uNight; vec3 gLit = vec3(0.0);' : ''}
 varying vec3 vAgeP; varying vec3 vAgeN;
 float ageH(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
 float ageV(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ageH(i), ageH(i + vec2(1, 0)), f.x), mix(ageH(i + vec2(0, 1)), ageH(i + vec2(1, 1)), f.x), f.y); }`)
@@ -159,7 +162,9 @@ float ageV(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f
   if (side > 0.5) { vec2 ap = vec2(a, h); vec3 grain = vec3(0.0, 0.0, 1.0), at = normalize(vec3(-an.z, 0.0, an.x)); if (abs(an.x) <= abs(an.z)) at *= -sign(an.z); else at *= sign(an.x);
     msConcrete(c, grain, ap * 1.15, 0.55); vec2 w0 = vec2(ageV(ap * 1.3 + 0.12) - ageV(ap * 1.3 - vec2(0.12, -0.12)), ageV(ap * 1.3 + 0.12) - ageV(ap * 1.3 + vec2(0.12, -0.12)));
     msAge(c, ap, h, 0.55); gAgeN = (at * (grain.x + w0.x * 0.35) + vec3(0.0, 1.0, 0.0) * (grain.y + w0.y * 0.35)) * far; }
-  diffuseColor.rgb = c; }`)
+  diffuseColor.rgb = c;${light ? `
+  if (uNight > 0.01) { vec3 gl = vec3(0.0), n = an; ${light} gLit = gl * uNight; }` : ''} }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${light ? '\ntotalEmissiveRadiance += diffuseColor.rgb * gLit;' : ''}`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(gAgeN, 0.0)).xyz * 0.8);');
   };
   mat.needsUpdate = true;

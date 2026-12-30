@@ -143,7 +143,7 @@ function carpetTexture() {
 }
 
 // --- water in the air
-function spray(shared, jets, sheets, drops) {
+export function spray(shared, jets, sheets, drops) {
   const pos = [], q = [], p = [], idx = [], N = 7;
   for (const [x, y, z, h, w] of jets) {
     const ph = Math.abs(Math.sin(x * 12.9 + z * 78.2)), k = pos.length / 3;
@@ -208,6 +208,16 @@ export function bush(rng, s, tall = 1) {
   for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = s * (1 + 0.13 * Math.sin(x * 9 + o) * Math.sin(y * 8 + z * 7 + o) + 0.06 * Math.sin(x * 23 + z * 19 + o)) * (tall > 1.4 ? 1 - 0.45 * Math.max(0, y) : 1); p.setXYZ(i, x * k, y * s * tall * (0.94 + 0.06 * Math.sin(x * 31 + z * 27)), z * k); }
   g.computeVertexNormals(); return g;
 }
+
+// a tuft of blossoms for one instance
+const bloom = (r, hex, a, x, y, z) => {   // six notched petals round a raised, darker heart
+  const N = 12, p = [], c = [], A2 = new THREE.Color(hex), B2 = A2.clone().multiplyScalar(0.42), q = new THREE.Euler(0.5 * Math.sin(a * 3), a, 0.5 * Math.cos(a * 2)), v = new THREE.Vector3();
+  for (let i = 0; i < N; i++) for (const [t, k] of [[-1, 0], [i, 1], [i + 1, 1]]) { const w = t < 0 ? 0 : r * (t % 2 ? 0.72 : 1), e = t * Math.PI * 2 / N; v.set(Math.cos(e) * w, k ? -r * 0.12 : r * 0.30, -Math.sin(e) * w).applyEuler(q); p.push(x + v.x, y + v.y, z + v.z); (k ? A2 : B2).toArray(c, c.length); }
+  const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g2.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g2.setAttribute('normal', new THREE.Float32BufferAttribute(p.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); return g2; };
+export const tuft = (cols) => { const l = []; for (let i = 0; i < 9; i++) { const a = i * 2.4, r = 0.04 + 0.022 * i, y = 0.15 + 0.022 * ((i * 5) % 4); l.push(bloom(0.040 + 0.008 * (i % 3), cols[i % cols.length], a, Math.cos(a) * r, y, Math.sin(a) * r)); }
+  for (let i = 0; i < 9; i++) { const a = i * 0.7 + 0.2, q = tint(new THREE.PlaneGeometry(0.07, 0.17).rotateX(-0.75).translate(0, 0.075, 0.07 + 0.06 * (i % 3)).rotateY(a), [0x35591c, 0x476f26, 0x2c4c18][i % 3]); q.deleteAttribute('uv'); l.push(q); } return mergeGeometries(l); };
+let _tm = null;
+export const tuftMaterial = (shared) => (_tm ??= worldMat(shared, 'tuft', { vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }, 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.075, 0.05), smoothstep(0.2, 0.5, uSnow));'));
 
 export async function buildAlaToo(builder, holder) {
   const { shared, physics } = builder, m = squareMaterials(shared), g = new THREE.Group(), rng = makeRng(2309);
@@ -341,13 +351,7 @@ export async function buildAlaToo(builder, holder) {
 
   // blossoms that stand up near the camera
   if (!LITE) {
-    const bloom = (r, hex, a, x, y, z) => {   // six notched petals round a raised, darker heart
-      const N = 12, p = [], c = [], A2 = new THREE.Color(hex), B2 = A2.clone().multiplyScalar(0.42), q = new THREE.Euler(0.5 * Math.sin(a * 3), a, 0.5 * Math.cos(a * 2)), v = new THREE.Vector3();
-      for (let i = 0; i < N; i++) for (const [t, k] of [[-1, 0], [i, 1], [i + 1, 1]]) { const w = t < 0 ? 0 : r * (t % 2 ? 0.72 : 1), e = t * Math.PI * 2 / N; v.set(Math.cos(e) * w, k ? -r * 0.12 : r * 0.30, -Math.sin(e) * w).applyEuler(q); p.push(x + v.x, y + v.y, z + v.z); (k ? A2 : B2).toArray(c, c.length); }
-      const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g2.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g2.setAttribute('normal', new THREE.Float32BufferAttribute(p.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); return g2; };
-    const tuft = (cols) => { const l = []; for (let i = 0; i < 9; i++) { const a = i * 2.4, r = 0.04 + 0.022 * i, y = 0.15 + 0.022 * ((i * 5) % 4); l.push(bloom(0.040 + 0.008 * (i % 3), cols[i % cols.length], a, Math.cos(a) * r, y, Math.sin(a) * r)); }
-      for (let i = 0; i < 9; i++) { const a = i * 0.7 + 0.2, q = tint(new THREE.PlaneGeometry(0.07, 0.17).rotateX(-0.75).translate(0, 0.075, 0.07 + 0.06 * (i % 3)).rotateY(a), [0x35591c, 0x476f26, 0x2c4c18][i % 3]); q.deleteAttribute('uv'); l.push(q); } return mergeGeometries(l); };
-    const tm = worldMat(shared, 'tuft', { vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }, 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.075, 0.05), smoothstep(0.2, 0.5, uSnow));');
+    const tm = tuftMaterial(shared);
     [[0xe0560c, 0xd8420c, 0xe8740f], [0xb3140f, 0xc7240f, 0xa81010], [0xf0c215, 0xe6b010, 0xc9cf2a]].forEach((cols, i) => { if (clumps[i].length) builder.lodSets.push(new InstanceLodSet(holder, `Tufts${i}`, clumps[i], [{ parts: [{ geometry: tuft(cols), material: tm }], maxDist: 34 }], { cell: 14 })); });
   }
   builder.stats.alatoo = { jets: jets.length, bowls: bowls.length, tufts: clumps.reduce((s, q) => s + q.length, 0) };

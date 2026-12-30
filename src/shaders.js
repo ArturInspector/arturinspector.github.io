@@ -1,3 +1,4 @@
+import { screenAtlas } from './screens.js';
 import { FARWALL_GLSL } from './farWall.js';
 import { ERK_GLSL, ERK_PAVE_GLSL, ERK_ON } from './erkindik.js';
 import { SQUARE_GLSL, PAVE_GLSL } from './square.js';
@@ -185,7 +186,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
   const real = Boolean(tex.real), cut = real || (contextMode && FX_CFG.yard);   // reference-yard look / aryk cut-out
   const grassPbr = tex.grassPbr || null;
   if (grassPbr) mat.defines = { ...(mat.defines || {}), USE_PBR_GRASS: '' };
-  mat.customProgramCacheKey = () => (contextMode ? 'chuy-ground-ctx' : 'chuy-ground-sq') + (grassPbr ? '-pbr' : '') + (real ? '-real' : cut ? '-cut' : '');
+  mat.customProgramCacheKey = () => (contextMode ? 'chuy-ground-ctx' : 'chuy-ground-sq') + (grassPbr ? '-pbr' : '') + (real ? '-real' : cut ? '-cut' : '') + (tex.lush ? '-lush' : '') + (contextMode && tex.ring ? '-ring' : '');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
     shader.uniforms.uWetness = shared.uWetness;
@@ -196,6 +197,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
     shader.uniforms.uSunDir = shared.uSunDir;
     shader.uniforms.splat_tex = { value: tex.splat };
     shader.uniforms.aux_tex = { value: tex.aux };
+    if (contextMode && tex.ring) { shader.uniforms.ring_tex = { value: tex.ring.splat }; shader.uniforms.ring_rect = { value: new THREE.Vector4(...tex.ring.rect) }; }
     shader.uniforms.uThaw = shared.uThaw;
     shader.uniforms.pave_albedo = { value: tex.paveAlbedo };
     shader.uniforms.pave_normal = { value: tex.paveNormal };
@@ -239,6 +241,7 @@ uniform float uSnow;
 uniform float uSmog;
 uniform float uNight;
 uniform vec3 uSunDir;
+${contextMode && tex.ring ? 'uniform sampler2D ring_tex; uniform vec4 ring_rect;' : ''}
 uniform sampler2D splat_tex;
 uniform sampler2D aux_tex;
 uniform float uThaw;
@@ -310,7 +313,8 @@ vec2 _p = vWPos.xz;
 ${cut ? 'if (arykCut(_p) > 0.0 || winterCut(_p)) discard;' : ''}
 ${contextMode ? '' : 'if (inApron(_p)) discard;'}
 vec2 _buv = (_p - block_rect.xy) / block_rect.zw;
-${contextMode ? `bool _inside = false;   // no maps out there: two samplers less, 16 is the limit
+${contextMode && tex.ring ? `_buv = (_p - ring_rect.xy) / ring_rect.zw; bool _inside = _buv.x > 0.0 && _buv.y > 0.0 && _buv.x < 1.0 && _buv.y < 1.0;   // one map: src/ringGround.js
+vec4 _sp4 = _inside ? texture2D(ring_tex, _buv) : vec4(0.0, 0.45, 0.15, 0.0);` : contextMode ? `bool _inside = false;   // no maps out there: two samplers less, 16 is the limit
 vec4 _sp4 = vec4(0.0, 0.45, 0.15, 0.0);` : `bool _inside = _buv.x > 0.0 && _buv.y > 0.0 && _buv.x < 1.0 && _buv.y < 1.0;
 vec4 _sp4 = _inside ? texture2D(splat_tex, _buv) : vec4(0.0, 0.45, 0.15, 0.0);`}
 vec3 _sp = _sp4.rgb;
@@ -325,8 +329,10 @@ float _n2 = vnoise(_p * 2.3);
 float _w_pave = smoothstep(0.42, 0.58, _sp.r + (_n2 - 0.5) * 0.18);
 float _w_grass = smoothstep(0.30, 0.62, _sp.g + (_n1 - 0.5) * 0.55);
 float _bald = smoothstep(0.50, 0.66, fbm3(_p * 0.09 + 7.0)) + smoothstep(0.55, 0.0, _d_road) * 0.5;
-_w_grass *= 1.0 - clamp(_bald, 0.0, 1.0) * 0.85;
-${real ? 'vec4 _ls = lawnState(_p, _d_wall);\n_w_grass = smoothstep(0.30, 0.62, _sp.g + (_n1 - 0.5) * 0.55) * (1.0 - _ls.y * 0.92);' : ''}
+_w_grass *= 1.0 - clamp(_bald, 0.0, 1.0) * ${contextMode && tex.ring ? '(_inside ? 0.25 : 0.85)' : '0.85'};
+${real ? `vec4 _ls = lawnState(_p, _d_wall);
+${tex.lush ? '_ls = vec4(max(_ls.x, 0.6), _ls.y * 0.4, _ls.z * 0.2, _ls.w);   // watered and mown' : ''}
+_w_grass = smoothstep(0.30, 0.62, _sp.g + (_n1 - 0.5) * 0.55) * (1.0 - _ls.y * 0.92);` : ''}
 float _w_asph = smoothstep(0.35, 0.6, _sp.b + (_n2 - 0.5) * 0.2);
 // Neither paving nor lawn on the map: in a town that is not bare earth but old asphalt or concrete slabs, laid piece by piece
 float _town = 0.0, _slab = 0.0;
@@ -1852,31 +1858,27 @@ diffuseColor.rgb = _col;
 // 12. TSUM LED billboard
 export function createLedScreenMaterial(shared) {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: shared.uTime, uBright: { value: 1.6 } },
+    uniforms: { uTime: shared.uTime, uNight: shared.uNight, uBright: { value: 1.25 }, tAds: { value: screenAtlas() } },
     vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+      varying vec2 vUv; varying float vUp;
+      void main() { vUv = uv; vUp = (modelMatrix * vec4(position, 1.0)).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uBright;
-      varying vec2 vUv;
+      uniform float uTime, uBright, uNight;
+      uniform sampler2D tAds;
+      varying vec2 vUv; varying float vUp;
+      vec3 ad(float i, vec2 p) { return textureLod(tAds, (vec2(mod(i, 2.0), 1.0 - floor(i * 0.5)) + clamp(p, 0.004, 0.996)) * 0.5, 0.0).rgb; }
       void main() {
-        vec2 px = floor(vUv * vec2(96.0, 120.0)) / vec2(96.0, 120.0);
-        float t = uTime * 0.12;
-        float slot = mod(floor(t), 3.0);
-        float f = fract(t);
-        vec3 a = slot < 0.5 ? vec3(0.85, 0.10, 0.35) : (slot < 1.5 ? vec3(0.05, 0.45, 0.85) : vec3(0.95, 0.65, 0.05));
-        vec3 b = slot < 0.5 ? vec3(0.20, 0.05, 0.30) : (slot < 1.5 ? vec3(0.02, 0.10, 0.25) : vec3(0.35, 0.10, 0.02));
-        vec3 col = mix(b, a, px.y);
-        float disc = smoothstep(0.26, 0.24, length((px - vec2(0.5, 0.58)) * vec2(1.0, 1.25)));
-        col = mix(col, vec3(1.0, 0.95, 0.85), disc * 0.85);
-        float bar = step(abs(px.y - 0.18), 0.06) * step(px.x, f * 1.4);
-        col = mix(col, vec3(1.0), bar);
-        col *= smoothstep(0.0, 0.06, f) * smoothstep(1.0, 0.94, f);
-        vec2 cell = fract(vUv * vec2(96.0, 120.0));
-        float led = smoothstep(0.5, 0.3, length(cell - 0.5));
-        gl_FragColor = vec4(col * (0.35 + 0.65 * led) * uBright, 1.0);
+        const vec2 N = vec2(192.0, 240.0);
+        vec2 vuv = vUv; if (dFdx(vUp) * dFdx(vUv.y) + dFdy(vUp) * dFdy(vUv.y) < 0.0) vuv.y = 1.0 - vuv.y; if (dFdx(vUv.x) < 0.0) vuv.x = 1.0 - vuv.x;   // the models lay their pictures either way up
+        vec2 q = vuv * N, px = (floor(q) + 0.5) / N; float t = uTime * 0.14, i = floor(t), f = fract(t), far = smoothstep(0.35, 0.9, max(fwidth(vUv.x) * N.x, fwidth(vUv.y) * N.y));
+        px = mix(px, vuv, far); vec2 z = (px - 0.5) * (1.0 - 0.05 * f) + 0.5;                                  // each picture drifts in slowly
+        float w = smoothstep(0.88, 1.0, f), edge = step(px.x + 0.06 * sin(px.y * 9.0), w * 1.12 - 0.06);         // the next one is wiped over it
+        vec3 col = mix(ad(mod(i, 4.0), z), ad(mod(i + 1.0, 4.0), (px - 0.5) * 1.0 + 0.5), edge);
+        vec2 cell = fract(q) - 0.5; float led = mix(smoothstep(0.52, 0.28, length(cell)), 0.62, far);
+        gl_FragColor = vec4(col * (0.30 + 0.70 * led) * uBright * (1.0 - 0.35 * uNight), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });

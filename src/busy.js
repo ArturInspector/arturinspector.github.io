@@ -230,7 +230,7 @@ export function busy(dr, F, mat, lists) {
   // along the walks of squares, parks and yards: somewhere to sit, flowers, somebody with sunflower seeds
   const WALK = [['bench', 34], ['bed', 17], ['bowl', 17], ['SL_bikes', 7], ['SL_seeds_summer', 6], ['SL_balloon_summer', 2], ['SL_ice_summer', 3], ['SL_cabinet', 5], ['SL_water', 4]], all = WALK.reduce((s, k) => s + k[1], 0);
   if (!LITE) (d.ped_paths || []).forEach((l, li) => {
-    if (l.low) return; let s = 21 * rnd(li, 3), run = 0, n = 0;
+    if (l.low || l.quiet) return; let s = 21 * rnd(li, 3), run = 0, n = 0;
     for (let i = 1; i < l.length; i++) {
       const [ax, az] = l[i - 1], [bx, bz] = l[i], len = Math.hypot(bx - ax, bz - az); if (len < 0.5) continue;
       const ux = (bx - ax) / len, uz = (bz - az) / len;
