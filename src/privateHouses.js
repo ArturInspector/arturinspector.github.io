@@ -606,7 +606,7 @@ export async function buildPrivateHouses(up, list) {
   const t0 = performance.now(), ph = up.b.physics, shared = up.b.shared;
   // neighbours: every footprint of the upper city in a hash of 24 m cells
   const G = new Map(), CS = 24;
-  const recs = up.d.buildings.map((b) => {
+  const recs = [...(up.b.data.buildings || []), ...(up.b.data.ctx_buildings || up.d.buildings)].map((b) => {
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (const p of b.outer) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
     const e = { b, x0, x1, z0, z1 };
@@ -651,7 +651,7 @@ export async function buildPrivateHouses(up, list) {
       });
     }
     if (signH && lv === 1) top = Math.max(top, SIDEWALK_Y + 3.1 + signH + 0.38);        // a shop is taller: its sign has to fit under the eaves
-    ph.addBuildingPoly(b.outer, b.base, top);
+    if (!b.town) ph.addBuildingPoly(b.outer, b.base, top);
 
     // street door: where the orders lead, else the freest long wall
     let de = null, du = 0;
@@ -694,7 +694,7 @@ export async function buildPrivateHouses(up, list) {
     }
 
     // roof
-    const tile = up._tileAt(cx, cz) || up.tiles[0];
+    const tile = (b.town ? up._townTile(cx, cz) : up._tileAt(cx, cz) || up.tiles[0]);
     let B = bufs.get(tile);
     if (!B) bufs.set(tile, B = new Buf());
     const partyAt = (a, c) => { const L = Math.hypot(c[0] - a[0], c[1] - a[1]), nx = (c[1] - a[1]) / L, nz = -(c[0] - a[0]) / L; return [0.2, 0.5, 0.8].some((f) => other(a[0] + (c[0] - a[0]) * f + nx * 0.75, a[1] + (c[1] - a[1]) * f + nz * 0.75, b)); };

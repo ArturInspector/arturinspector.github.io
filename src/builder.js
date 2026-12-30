@@ -275,6 +275,9 @@ export class CityBuilder {
     }
     this.typicalIds = typicalIds;
     const keep = (b) => !(data.uptown && uptownOwner(b)) && !typicalIds.has(Number(b.id)) && !lmById.has(Number(b.id)) && !hidden.has(Number(b.id));   // ctx footprints can carry a landmark too
+    // houses of the centre that the generators of the upper city draw later (uptown.js); their walls are solid at once
+    this.town = new Set(data.uptown ? [...plainBuildings, ...(data.ctx_buildings || [])].filter((b) => b.town && uptownOwner(b) && !typicalIds.has(Number(b.id)) && !lmById.has(Number(b.id)) && !hidden.has(Number(b.id))) : []);
+    for (const b of this.town) this.physics.addBuildingPoly(b.outer, Number(b.base), Number(b.top));
     this._buildBuildings(plainBuildings.filter(keep), 220.0, false);
     this._buildBuildings((data.ctx_buildings || []).filter(keep), 600.0, true);
     this.stats.buildings = plainBuildings.length + (data.ctx_buildings || []).length;
@@ -1032,6 +1035,8 @@ if (uSnow > 0.01) {
     // Was: whole 440 m cells at lod1/lod2 by distance from the map origin (1.5 M tris in view).
     const all = kinds.map(() => []);
     all.push([]);
+    // in winter uptown.js hides these and shows bare trees on the same spots
+    const leafy = this.leafyTown = new THREE.Group(); leafy.name = 'TownTrees'; holder.add(leafy); this.townTrees = [];
     for (const cell of cellMap.values()) for (let k = 0; k < 7; k++) for (const m of cell.groups[k]) all[k].push(m);
     const impostors = [];
     const imp = (k) => {
@@ -1055,7 +1060,8 @@ if (uSnow > 0.01) {
         { parts: mid, maxDist: TREE_MID, castShadow: false, cell: 120 },
       ];
       if (far) levels.push({ parts: [far], maxDist: 1400, castShadow: false, cell: 0 });
-      this.lodSets.push(new InstanceLodSet(holder, `Tree${k}`, all[k], levels));
+      this.lodSets.push(new InstanceLodSet(leafy, `Tree${k}`, all[k], levels));
+      this.townTrees.push({ k: kk, h: modelH[kk], M: this.lodSets.at(-1).mats });
     }
 
     // tree models per kind for uptown.js, which places its own instances round the camera
@@ -1075,10 +1081,11 @@ if (uSnow > 0.01) {
     // Context ring (2000 trees, 300-1200 m out): impostors only, lod2 inside 260 m of the camera.
     const farTree = imp(0);
     if (farTree && ctx.length) {
-      this.lodSets.push(new InstanceLodSet(holder, 'ContextTrees', ctx, [
+      this.lodSets.push(new InstanceLodSet(leafy, 'ContextTrees', ctx, [
         { parts: treeParts(lod2Models[0]), maxDist: TREE_MID, cell: 300 },
         { parts: [farTree], maxDist: 1600, cell: 0 },
       ]));
+      this.townTrees.push({ k: 0, h: 16, M: this.lodSets.at(-1).mats });
     } else if (lod2Models[0]?.leafGeo) {
       this._spawnInstanced(holder, 'ContextTrees', lod2Models[0].leafGeo, this.mats.leaf, ctx, false);
     }
@@ -2176,7 +2183,7 @@ if (uSnow > 0.01) {
     const one = new THREE.Vector3(1, 1, 1);
 
     for (const d of this.data.doors || []) {
-      if (this._nearLandmark(d.x, d.z) || hidesDoor(this.data, d)) continue;
+      if (this.town?.has(d.house) || this._nearLandmark(d.x, d.z) || hidesDoor(this.data, d)) continue;
       const ox = -Math.sin(d.yaw), oz = -Math.cos(d.yaw);
       const wx = d.x - ox * 1.6, wz = d.z - oz * 1.6;
       const yaw = Math.atan2(ox, oz);
@@ -2200,7 +2207,7 @@ if (uSnow > 0.01) {
     const pipeXfs = [];
     for (const bld of this.data.buildings) {
       const H = bld.top - bld.base;
-      if (H > 35 || H < 4 || HARDCODED_LANDMARK_IDS.has(Number(bld.id)) || bld.type === 'glass') continue;
+      if (H > 35 || H < 4 || this.town?.has(bld) || HARDCODED_LANDMARK_IDS.has(Number(bld.id)) || bld.type === 'glass') continue;
       const o = bld.outer;
       for (let i = 0; i < o.length; i++) {
         const p0 = o[(i - 1 + o.length) % o.length];

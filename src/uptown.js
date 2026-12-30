@@ -17,7 +17,8 @@ import { buildPublicHouses } from './publicHouses.js';
 import { buildYards } from './yards.js';
 import { subdivide, densify, height } from './terrain.js';
 import { AlaArcha, inGorge } from './alaarcha.js';
-import { uptownOwner } from './uptownOwner.js';
+import { buildOutskirts, loadOutskirts, plantGaps } from './outskirts.js';
+import { dropTwins, prepareTown, uptownOwner } from './uptownOwner.js';
 import { buildRivers, buildStreetThings } from './rivers.js';
 import { buildMagistral } from './magistral.js';
 import { clearParked } from './parking.js';
@@ -166,6 +167,9 @@ export class Uptown {
     const ids = new Set(this.d.buildings.map((b) => Number(b.id)));
     data.ctx_buildings = (data.ctx_buildings || []).filter((b) => !ids.has(Number(b.id)) && !this.inRect(b.outer[0][0], b.outer[0][1])).concat(this.d.buildings);
     data.ctx_trees = (data.ctx_trees || []).filter((t) => !this.inRect(t[0], t[1]));
+    if (new URLSearchParams(location.search).get('town') === '0') return;       // ?town=0: the old houses of the centre
+    { const twins = new Set(dropTwins(data)); if (twins.size) this.d.buildings = this.d.buildings.filter((b) => !twins.has(b)); }
+    prepareTown(data);
   }
 
   mergeGraph(data) {
@@ -220,7 +224,7 @@ export class Uptown {
   _season() {
     if (!this.bare) return;
     const w = this.b.shared.uSnow.value > 0.5;
-    this.bare.holder.visible = w; this.leafy.visible = !w;
+    this.bare.holder.visible = w; this.leafy.visible = !w; if (this.b.leafyTown) this.b.leafyTown.visible = !w;
   }
 
   async build(builder, data) {
@@ -233,6 +237,7 @@ export class Uptown {
     this.fields = [];
     this.tiles = [];
     this.rng = makeRng(52703994);
+    const outer = loadOutskirts();
     await this._ground();
     buildRivers(this);
     const own = { private: [], public: [] };
@@ -240,6 +245,7 @@ export class Uptown {
       const o = builder.typicalIds.has(Number(h.id)) || builder.replacedCtx?.has(Number(h.id)) ? null : uptownOwner(h);
       if (o) own[o].push(h);
     }
+    for (const h of builder.town) own[uptownOwner(h)].push(h);
     this._roofs(new Set(own.private));
     await buildPrivateHouses(this, own.private);
     await buildPublicHouses(this, own.public);
@@ -249,6 +255,9 @@ export class Uptown {
     if (this.teahouse) buildChaikhana(this, this.teahouse);
     if (FX_CFG.yard) await buildShops(this);
     this.signTex = await buildBrands(this, this.brands);   // small shops: shopFronts.js, after build()
+    const around = { root: this.root, shared: builder.shared, physics: builder.physics, buildings: builder.data?.ctx_buildings ?? [], city: this.d, rect: this.d.rect, osm: await outer, streetPts: data.street_pts };
+    plantGaps(around);
+    builder.stats.outskirts = this.outskirts = buildOutskirts(around);
     this._trees();
     this._lamps();
     this._scooters();
@@ -295,11 +304,12 @@ export class Uptown {
     if (low === this._low && Math.abs(x - this._tx) < 20 && Math.abs(z - this._tz) < 20) return;
     this._tx = x; this._tz = z; this._low = low;
     this.b.streamLandmarks(x, z);
+    this.outskirts?.update(x, z, low);
     // street furniture of the Chuy strip is whole-map instancing: off when the strip is out of sight
     this._strip ??= ['StreetFurniture', 'RoadHardware', 'FacadeDetails', 'EdgeDressing', 'SegmentLayouts', 'Fences'].map((n) => this.b.scene.getObjectByName(n)).filter(Boolean);
     const near = z < this.d.rect[1] + 420;
     for (const g of this._strip) g.visible = near;
-    for (const t of this.tiles) {
+    for (const t of this.townTiles ? [...this.tiles, ...this.townTiles.values()] : this.tiles) {
       const d = Math.hypot(Math.max(0, Math.abs(x - t.cx) - t.hx), Math.max(0, Math.abs(z - t.cz) - t.hz));
       const hill = t.cz + t.hz > 320;   // raised ground (terrain.js) shows over the roofs
       for (const [m, far] of t.meshes) m.visible = d < (low && !hill && far > 1e8 ? 1400 : far);
@@ -412,6 +422,14 @@ export class Uptown {
 
   _tileAt(x, z) { return this.tiles.find((t) => Math.abs(x - t.cx) <= t.hx && Math.abs(z - t.cz) <= t.hz); }
 
+  // the centre has no ground tiles here: its cottages are grouped by squares of 400 m
+  _townTile(x, z) {
+    const H = 200, i = Math.floor(x / 400), j = Math.floor(z / 400), k = `${i},${j}`, M = this.townTiles ??= new Map();
+    let t = M.get(k);
+    if (!t) M.set(k, t = { cx: (i + 0.5) * 400, cz: (j + 0.5) * 400, hx: H, hz: H, meshes: [], add: (geo, mat, name, far) => { const m = new THREE.Mesh(geo, mat); m.name = name; m.receiveShadow = true; m.matrixAutoUpdate = false; this.root.add(m); t.meshes.push([m, far]); } });
+    return t;
+  }
+
   // pitched sheet-metal roofs of the private houses, one mesh per tile
   _roofs(skip) {
     const bufs = new Map();
@@ -476,7 +494,7 @@ export class Uptown {
 
   _trees() {
     const P = this.b.treeProtos;   // [{ near, mid, far, h, r }] per kind, kept by CityBuilder._buildTrees
-    const by = P.map(() => []);
+    const by = P.map(() => []), [cx0, , cx1, cz1] = this.d.rect;
     for (const t of FX_CFG.yard ? this.d.trees.filter(([x, z]) => { const a = x - WINTER.view[0], c = z - WINTER.view[1]; return !(a > 0 && a < 95 && c > -a * 0.27 - 2 && c < (a < 62 ? a * 0.42 + 3 : a * 0.10)); }).concat(YARD_TREES, WINTER.trees) : this.d.trees) {
       const [x, z, h, needle] = t, run = hash2(Math.floor(x / 90) * 1.7, Math.floor(z / 90) * 2.3), hh = hash2(x * 0.13, z * 0.11);
       let k = Math.min(2, Math.floor(hh * 3));
@@ -512,9 +530,11 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
       const p = P[k], M = new Float32Array(list.length * 16);
       list.forEach(([x, z, h, wide, slim], i) => {
         const s = h / p.h, w = s * (0.88 + 0.3 * hash2(x, z)) * (slim || (wide ? 1.35 : 1));
-        putXf(M, i, x, SIDEWALK_Y - 0.05, z, hash2(z, x) * 6.28, w, s, w);
+        putXf(M, i, x, x > cx0 && x < cx1 && z < cz1 ? SIDEWALK_Y - 0.05 : -0.2, z, hash2(z, x) * 6.28, w, s, w);
       });
-      bare.push({ M, h: p.h, poplar: k >= 3 && k < 5 });
+      const town = (this.b.townTrees || []).filter((t) => t.k === k), all = town.length ? new Float32Array(M.length + town.reduce((s, t) => s + t.M.length, 0)) : M;
+      if (town.length) { all.set(M); let o = M.length; for (const t of town) { all.set(t.M, o); o += t.M.length; } }
+      bare.push({ M: all, h: p.h, poplar: k >= 3 && k < 5 });
       near.push(new Field(leafy, `UpTree${k}`, M, [{ parts: p.near, maxDist: 45, castShadow: true }, { parts: p.mid, maxDist: TREE_NEAR }]));
       if (FX_CFG.yard) this.fields.push(treeShade(this, `UpTreeShade${k}`, M, this.b.shared, p.h, k >= 3 && k < 5 ? 1.7 : 5.2));
       // impostors: the ring 200-1100 m, the inner edge is cut exactly by the shader
@@ -719,7 +739,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.6, 1.25, 0.7)
       zs.forEach((z, j) => {
         for (let i = 0; i <= NX; i++) {
           const x = xs[i];
-          pos.push(x, inGorge(x, z, 350) || (Math.abs(x - 600) < 230 && z > 1070 && z < 1830) ? -60 : under(x, z) ? -3 : z > 300 ? -0.45 : -0.08, z); nor.push(0, 1, 0); uv.push(x / 27000, z / 27000);
+          pos.push(x, inGorge(x, z, 350) || (Math.abs(x - 600) < 230 && z > 1070 && z < 1830) ? -60 : under(x, z) ? -3 : z > 300 ? -0.15 : -0.08, z); nor.push(0, 1, 0); uv.push(x / 27000, z / 27000);
           if (i && j) { const a = j * (NX + 1) + i, b = a - NX - 1; idx.push(b - 1, a - 1, a, b - 1, a, b); }
         }
       });

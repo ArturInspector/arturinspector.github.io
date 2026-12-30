@@ -61,7 +61,7 @@ const ROLL = LS([[0.70, 0.66, 0.56], [0.40, 0.26, 0.18], [0.66, 0.66, 0.66], [0.
 const RAIL = LS([[0.10, 0.36, 0.38], [0.06, 0.06, 0.07], [0.10, 0.10, 0.11], [0.62, 0.63, 0.65], [0.30, 0.18, 0.12]]);
 const CANOPY = LS([[0.36, 0.22, 0.14], [0.14, 0.34, 0.52], [0.16, 0.42, 0.30], [0.48, 0.14, 0.14], [0.62, 0.60, 0.56]]);
 const AWN = LS([[0.60, 0.10, 0.10], [0.10, 0.36, 0.22], [0.12, 0.24, 0.50], [0.76, 0.46, 0.10], [0.36, 0.12, 0.20]]);
-const WHITE = lin([0.90, 0.90, 0.88]), DARK = lin([0.12, 0.125, 0.135]), CONC = lin([0.56, 0.55, 0.52]), BROWN = lin([0.26, 0.16, 0.11]), AC = lin([0.84, 0.84, 0.81]);
+const BLACK = lin([0.10, 0.10, 0.11]), WHITE = lin([0.90, 0.90, 0.88]), DARK = lin([0.12, 0.125, 0.135]), CONC = lin([0.56, 0.55, 0.52]), BROWN = lin([0.26, 0.16, 0.11]), AC = lin([0.84, 0.84, 0.81]);
 
 // trade (cell of the old sign sheet) -> kinds, room, films
 const TRADE = [
@@ -99,6 +99,7 @@ function shop(u, art, big, small, block) {
   const board = (z, y0, maxH, wide = 0.96, frame = null, side = 0) => {
     if (sign === null || u.board === false) return;
     const bh = Math.min(maxH, (w * wide) / 3.6, side ? (w - 1.25) / 4 : 9), bw = Math.min(bh * 4, w * wide), x = side ? (side > 0 ? w - bw / 2 - 0.12 : bw / 2 + 0.12) : w / 2 + (how === 1 || w - bw < 0.5 ? 0 : (R(10) - 0.5) * (w - bw) * 0.6), sx = (sign % 8) / 8, sy = Math.floor(sign / 8) / 32, i = 0.0006;
+    if (u.code) { const t = z + 0.02; B(0, w, y0 - 0.08, Math.min(H, y0 + bh + 0.08), z - 0.02, t, COMP, BLACK); B(x - bw / 2, x + bw / 2, y0, y0 + bh, t, t + 0.05, ART, bgc, lit + 10, [sx + i, sy + 1 / 32 - i, sx + 1 / 8 - i, sy + i]); return [x - bw / 2, x + bw / 2, y0 + bh]; }
     if (frame) B(x - bw / 2 - 0.04, x + bw / 2 + 0.04, y0 - 0.04, y0 + bh + 0.04, z, z + 0.09, METAL, frame);
     B(x - bw / 2, x + bw / 2, y0, y0 + bh, z, z + 0.1, ART, bgc, lit, [sx + i, sy + 1 / 32 - i, sx + 1 / 8 - i, sy + i]);
     return [x - bw / 2, x + bw / 2, y0 + bh];
@@ -220,8 +221,10 @@ void front(out vec3 alb, out float ro, out float me, out vec3 em, inout vec3 n) 
     else { float sl = aline(vWP.y, 0.14, 0.03); alb *= (0.75 + 0.4 * vnoise(g * vec2(3.0, 40.0))) * (1.0 - 0.75 * sl); } }
   else if (k == ${BARS}) { float w = pr > 1.5 ? 0.014 : 0.018, a = aline(p.x, pr > 1.5 ? 0.13 : 0.125, w); float r = max(smoothstep(0.045, 0.035, p.y), smoothstep(0.045, 0.035, s.y - p.y)); r = max(r, pr > 1.5 ? step(abs(p.y - s.y * 0.5), 0.012) : 0.0); r = max(r, max(step(p.x, 0.03), step(s.x - p.x, 0.03))); if (max(a, r) < 0.3 + 0.4 * fh(gl_FragCoord.xy)) discard; ro = 0.45; me = 0.4; }
   else if (k == ${SUN}) { vec2 q = p - vec2(s.x * 0.5, 0.0); float an2 = atan(q.y, q.x), r = length(q), w = 0.012, a = 0.0; float da = abs(fract(an2 / 0.2618) - 0.5); a = step(0.30, r) * (1.0 - smoothstep(w, w + fwidth(q.x), (0.5 - da) * 0.2618 * r)); a = max(a, 1.0 - smoothstep(w, w + fwidth(r), min(abs(r - 0.30), abs(r - 0.85)))); a = max(a, max(max(step(p.x, 0.025), step(s.x - p.x, 0.025)), max(step(p.y, 0.025), step(s.y - p.y, 0.025)))); if (a < 0.3 + 0.4 * fh(gl_FragCoord.xy)) discard; ro = 0.45; me = 0.4; }
-  else if (k == ${ART}) {
-    if (vNL.z > 0.5) { vec2 q = p / s; vec4 t = texture2D(tArt, vec2(mix(vU.x, vU.z, q.x), mix(vU.y, vU.w, q.y))); alb = t.rgb * 0.86; float age = vnoise(g * vec2(1.1, 0.5) + sd * 30.0); alb = mix(alb, vec3(dot(alb, vec3(0.3, 0.59, 0.11))) * 1.1 + 0.03, 0.10 + 0.16 * sd * age); em = t.rgb * uNight * pr * (0.75 + 0.35 * smoothstep(0.0, 0.5, 0.5 - abs(q.y - 0.5))); ro = pr < 0.2 ? 0.16 : 0.38; if (pr > 0.01 && pr < 0.2) { gMir = 1.0; } }
+  else if (k == ${ART}) { float code = step(9.5, pr); pr -= 10.0 * code;
+    if (vNL.z > 0.5) { vec2 q = p / s; vec4 t = texture2D(tArt, vec2(mix(vU.x, vU.z, q.x), mix(vU.y, vU.w, q.y)));
+      if (code > 0.5) t.rgb = mix(vec3(0.010), sd < 0.24 ? vec3(0.62, 0.02, 0.02) : vec3(0.88), smoothstep(0.10, 0.36, length(t.rgb - c)));      // one black band, light letters
+      alb = t.rgb * 0.86; float age = vnoise(g * vec2(1.1, 0.5) + sd * 30.0); alb = mix(alb, vec3(dot(alb, vec3(0.3, 0.59, 0.11))) * 1.1 + 0.03, 0.10 + 0.16 * sd * age); em = t.rgb * uNight * pr * (0.75 + 0.35 * smoothstep(0.0, 0.5, 0.5 - abs(q.y - 0.5))); ro = pr < 0.2 ? 0.16 : 0.38; if (pr > 0.01 && pr < 0.2) { gMir = 1.0; } }
     else { alb = c * 0.55; ro = 0.6; } }
   else if (k == ${GLASS}) {
     float nx = mod(pr, 10.0), dr = mod(floor(pr / 10.0), 2.0), cu = floor(pr / 20.0), cw = s.x / nx, fx = mod(p.x, cw), fw = dr > 0.5 ? 0.09 : 0.055, aw = fwidth(p.x) + 1e-4;
@@ -283,7 +286,7 @@ export async function buildShopFronts(b, up, brands) {
   const roads = (D.lanes || []).flatMap((l) => l.pts.flatMap((p, i) => { const q = l.pts[i + 1]; if (!q) return [p]; const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 8); return Array.from({ length: n }, (_, k) => [p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n]); })), road = (x, z, r) => roads.some((p) => Math.abs(p[0] - x) < r && Math.abs(p[1] - z) < r);
   const doors = (D.doors || []).filter((d) => !hidesDoor(D, d));
   for (const h of D.buildings) {
-    if (!h.shops || h.type === 'glass' || !h.outer || h.outer.length < 4) continue; const q = h.outer, n = q.length; let A = 0; for (let i = 0; i < n; i++) A += q[i][0] * q[(i + 1) % n][1] - q[(i + 1) % n][0] * q[i][1];
+    if (!h.shops || b.town?.has(h) || h.type === 'glass' || !h.outer || h.outer.length < 4) continue; const q = h.outer, n = q.length; let A = 0; for (let i = 0; i < n; i++) A += q[i][0] * q[(i + 1) % n][1] - q[(i + 1) % n][0] * q[i][1];
     for (let i = 0; i < n; i++) {
       const p0 = q[i], p1 = q[(i + 1) % n], L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); if (L < 6) continue; const k = Math.sign(A) / L, nx = (p1[1] - p0[1]) * k, nz = -(p1[0] - p0[0]) * k, mx = (p0[0] + p1[0]) / 2, mz = (p0[1] + p1[1]) / 2;
       if (own(mx + nx * 1.5, mz + nz * 1.5) || b._nearLandmark?.(mx, mz) || !road(mx + nx * 14, mz + nz * 14, 40)) continue;
@@ -291,7 +294,9 @@ export async function buildShopFronts(b, up, brands) {
       let a = 0; for (const c of [...cut, L + 1.35]) { const e = Math.min(L, c - 1.35); if (e - a > 2.6) WALLS.push({ x: o[0] + nz * a, z: o[1] - nx * a, nx, nz, L: e - a, H: Math.min(4.2, h.plinth + h.floor_h + 0.35), P: 0.2, kind: 'new', id: Number(h.id) % 9973 + i, fill: true }); a = c + 1.35; }
     }
   }
-  const units = [], add = (W, a, w, o) => { const rx = W.nz, rz = -W.nx, x = W.x + rx * a, z = W.z + rz * a, seed = hash2(x * 0.731 + W.id * 0.013, z * 0.917); const at = (s, t) => free(x + rx * s + W.nx * t, z + rz * s + W.nz * t); units.push({ x, z, nx: W.nx, nz: W.nz, w, H: o?.H || W.H, P: W.P, kind: o?.kind || W.kind, cat: o ? o.cat : Math.floor(hash2(seed * 77.7, 5.1) * 32), brand: o?.brand, room: o?.room, plain: W.plain, seed, free: at(0.6, 1.2) && at(w / 2, 1.2) && at(w - 0.6, 1.2) }); };
+  // Chuy avenue and Abdrakhmanov street after 2026: one design code for all boards
+  const ave = (b.data.street_pts || []).filter((p) => /Чуй|Абдрахман/.test(p[2])), coded = (x, z) => ave.some((p) => Math.abs(p[0] - x) < 42 && Math.abs(p[1] - z) < 42 && Math.hypot(p[0] - x, p[1] - z) < 42);
+  const units = [], add = (W, a, w, o) => { const rx = W.nz, rz = -W.nx, x = W.x + rx * a, z = W.z + rz * a, seed = hash2(x * 0.731 + W.id * 0.013, z * 0.917); const at = (s, t) => free(x + rx * s + W.nx * t, z + rz * s + W.nz * t); units.push({ x, z, nx: W.nx, nz: W.nz, w, H: o?.H || W.H, P: W.P, kind: o?.kind || W.kind, cat: o ? o.cat : Math.floor(hash2(seed * 77.7, 5.1) * 32), brand: o?.brand, room: o?.room, plain: W.plain, code: coded(x, z), seed, free: at(0.6, 1.2) && at(w / 2, 1.2) && at(w - 0.6, 1.2) }); };
   for (const W of WALLS) {
     const rx = W.nz, rz = -W.nx, on = [];
     for (let s = 0; s <= W.L + C; s += C) for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const o of sg.get(key(W.x + rx * Math.min(s, W.L) + i * C, W.z + rz * Math.min(s, W.L) + j * C)) || []) {

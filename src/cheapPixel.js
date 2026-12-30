@@ -8,8 +8,10 @@ export function skipFarLamps() {
   const [head, tail] = C.lights_fragment_begin.split('#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )');
   if (!tail) return;
   C.lights_fragment_begin = `${head.replace('RE_Direct( directLight,', 'if ( directLight.visible ) RE_Direct( directLight,')}#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )${tail.replace('RE_Direct( directLight,', 'if ( directLight.visible ) RE_Direct( directLight,')}`;
-  put('lights_pars_begin', 'float lightDistance = length( lVector );\n\n\t\tlight.color = pointLight.color;',
-    'float lightDistance = length( lVector );\n\t\tif ( pointLight.distance > 0.0 && lightDistance >= pointLight.distance ) { light.color = vec3( 0.0 ); light.visible = false; return; }\n\n\t\tlight.color = pointLight.color;');
+  // written with a regular expression: the built three.js has no blank lines, its sources do
+  const lamp = /(float lightDistance = length\( lVector \);)(\s*light\.color = pointLight\.color;)/;
+  if (!lamp.test(C.lights_pars_begin)) { console.warn('cheapPixel: three.js has changed lights_pars_begin'); return; }
+  C.lights_pars_begin = C.lights_pars_begin.replace(lamp, '$1\n\t\tif ( pointLight.distance > 0.0 && lightDistance >= pointLight.distance ) { light.color = vec3( 0.0 ); light.visible = false; return; }$2');
 }
 
 // Bloom on a quarter of the pixels, with kernels half as long: on the screen the glow is as wide as before.

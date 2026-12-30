@@ -220,7 +220,11 @@ float _leaf = smoothstep(0.0, 0.006, diffuseColor.g - max(diffuseColor.r, diffus
 float _lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
 diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.00, 0.90, 0.58), _leaf * (1.0 - uSnow));   // far crowns are olive, not mint
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.62, 0.50, 0.14), vec3(0.56, 0.28, 0.07), step(0.7, vTreeId)) * (0.25 + _lum * 3.0), _leaf * clamp(uAutumn * 1.4 - 0.5 + (vTreeId - 0.5) * 0.5, 0.0, 1.0));
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.46, 0.50, 0.55), _leaf * uSnow * 0.70);`);
+if (uSnow > 0.5 && _leaf > 0.3) {      // the picture has summer leaves: in winter a thin grey-brown crown with snow on some twigs
+  float _tw = fract(sin(dot(floor(vMapUv * vec2(46.0, 60.0)), vec2(127.1, 311.7)) + vTreeId * 40.0) * 43758.5);
+  if (_tw < 0.40) discard;
+  diffuseColor.rgb = mix(vec3(0.125, 0.108, 0.095) * (0.7 + 2.0 * _lum), vec3(0.44, 0.48, 0.54), smoothstep(0.62, 1.0, _tw) * 0.75);
+}`);
   };
   return { geometry: geo, material: mat };
 }

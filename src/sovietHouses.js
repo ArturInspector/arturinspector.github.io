@@ -1,3 +1,4 @@
+import { newTower } from './publicHouses.js';
 import { FARWALL_GLSL } from './farWall.js';
 import { eliteLook, genLook, mansard, FAR_LOOK } from './eliteLooks.js';
 import * as THREE from 'three';
@@ -2856,6 +2857,7 @@ export async function buildSovietHouses(builder, lists, holder) {
   for (const { buildings, ctx, skip } of lists) {
     for (const b of buildings) {
       if (skip && skip(b)) continue;
+      if (newTower(b)) continue;                 // publicHouses.js
       const ups = b.up ? fitUp(b) : null;
       if (ups) {
         const rec = { id: Number(b.id) || 1, name: b.name, levels: b.levels, look: b.look, tints: b.tints, shops: Boolean(b.shops), outer: b.outer, ctr: b.outer.reduce((a, p) => [a[0] + p[0] / b.outer.length, a[1] + p[1] / b.outer.length], [0, 0]) };
