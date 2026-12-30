@@ -1,6 +1,8 @@
 import { newTower } from './publicHouses.js';
 import { FARWALL_GLSL } from './farWall.js';
 import { eliteLook, genLook, mansard, FAR_LOOK } from './eliteLooks.js';
+import { soften, addTwin, fadeAttr, Swaps, clock, SPAN, GONE } from './fade.js';
+import { TW, loadTowers, newBuild, inCells, towerLook, Towers, genGround } from './towers.js';
 import * as THREE from 'three';
 import { primeLater } from './prime.js';
 import { NOISE_GLSL } from './shaders.js';
@@ -10,6 +12,7 @@ import { SIDEWALK_Y, FX_CFG } from './config.js';
 import { CityDetails } from './details.js';
 import { footprintObb } from './typicalHouses.js';
 import { KIT, KIT_W, KIT_BOX, KIT_ATTR, loadPanelKit, makeKitMaterial } from './panelKit.js';
+import { genStal } from './stalinka.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Procedural typical houses on plain OSM footprints (replaces the image-to-3D meshes of typicalHouses.js):
@@ -47,8 +50,8 @@ export function houseKind(b, o) {
   const lv = Number(b.levels), t = String(b.type), nm = String(b.name || '');
   if (nm) return (lv >= 8 && lv <= 16 && RES_NAME.test(nm) && o.D >= 11 && o.D <= 30) ? 'elit' : null;
   if (lv >= 9 && lv <= 10 && (t === 'panel' || t === 'admin')) {
-    if (o.D >= 10 && o.D <= 15.5 && o.L >= 24) return 'p105';
-    return o.D >= 12 && o.D <= 30 ? 'elit' : null;
+    if (o.D >= 10 && o.D <= 15.5 && o.L >= 24 && !(TW.ready && newBuild(b, o))) return 'p105';
+    return o.D >= (TW.ready ? 9.5 : 12) && o.D <= 30 ? 'elit' : null;
   }
   if (lv >= 11 && lv <= 16 && (t === 'panel' || t === 'admin') && o.D >= 12 && o.D <= 30) return 'elit';
   if (((lv === 5 && (t === 'stalinka' || t === 'khrushchevka' || t === 'admin')) || (t === 'khrushchevka' && lv === 4))
@@ -92,7 +95,7 @@ const jit = (r, c, a) => { const k = 1 + (r() - 0.5) * a; return c.map((x) => Ma
 const SPEC = {
   khr: { cell: 3.2, fh: 2.8, fh0: 2.8, P: 0.9, parapet: 0.45, win: [1.5, 1.4], sill: 0.85, rev: 0.15 },
   p105: { cell: 3.2, fh: 2.8, fh0: 2.8, P: 1.1, parapet: 0.9, win: [1.8, 1.5], sill: 0.8, rev: 0.16 },
-  stal: { cell: 3.0, fh: 3.2, fh0: 3.5, P: 0.9, parapet: 0, win: [1.4, 2.1], sill: 0.8, rev: 0.3 },
+  stal: { cell: 3.0, fh: 3.2, fh0: 3.5, P: 0.9, parapet: 0, win: [1.4, 1.95], sill: 0.8, rev: 0.28 },
   elit: { cell: 3.4, fh: 3.0, fh0: 4.4, P: 0.15, parapet: 1.3, win: [1.6, 1.6], sill: 0.8, rev: 0.2 },
 };
 
@@ -251,7 +254,9 @@ function kit(h) {
 
 function genModules(h, tier) {
   const k = kit(h), S = h.S;
+  if (h.tw) { genGround(h, k, hashN, jointOf); return k.pack(); }
   if (h.look) { genLook(h, k, hashN, tier); return k.pack(); }
+  if (h.kind === 'stal' && KIT.walls) return genStal(h, k, Acc, hashN);
   const { panel, box, tbox, ring, dish, hbox, quad, band, fac, r, glass } = k;
 
   const frameFor = (key) => {
@@ -399,13 +404,13 @@ function genModules(h, tier) {
         // ---------------- loggias (105 series)
         const aptKey = fw.side * 100000 + f * 1000 + Math.floor((i + 1) / 2);
         const fr = frameFor(aptKey);
-        // owners who insulated their flat from outside: foam + coloured plaster over the panel, no joints
+        // owners who insulated their flat from outside: smooth plaster over the panel, no joints, nearly the paint of the house
         let wTint = h.tint, wKind = wallKind, wSeams = seams;
         if ((h.kind === 'khr' || h.kind === 'p105') && f > 0 && hashN(h.id, aptKey, 21) < 0.09) {
-          wTint = lin(pick(rngOf(aptKey + h.id), [[0.86, 0.76, 0.60], [0.84, 0.70, 0.62], [0.80, 0.80, 0.74], [0.72, 0.78, 0.70]]));
+          const v = 0.90 + hashN(h.id, aptKey, 22) * 0.14; wTint = h.tint.map((t) => t * v);
           wKind = 2; wSeams = 0;
         }
-        const ww = S.win[0], wh = h.kind === 'stal' && f === 0 ? 2.1 : S.win[1];
+        const ww = S.win[0], wh = S.win[1];
         const sill = h.kind === 'stal' && f === 0 ? 1.0 : S.sill;
         const hx0 = w / 2 - ww / 2;             // every window of a column sits at the same x: one module, one grid
         // ---------------- 105 series: bands of loggias on the yard side, 2 of 3 cells, each flat glazed its own way
@@ -661,6 +666,7 @@ function genModules(h, tier) {
 // ---------------------------------------------------------------- far facade quads (one per facade + roof)
 
 function genFar(h, out) {
+  if (h.tw) return;                    // towers.js draws it, near and far
   const S = h.S;
   const fac = facades(h);
   const T = h.look ? 8 + h.look : { khr: 0, p105: 1, stal: 2, elit: 3 }[h.kind];
@@ -731,9 +737,12 @@ const QUARTERS = [
   { walls: [[0.80, 0.80, 0.77], [0.74, 0.76, 0.77], [0.80, 0.75, 0.66], [0.72, 0.70, 0.66]], accent: [[0.20, 0.46, 0.56], [0.74, 0.46, 0.22], [0.30, 0.50, 0.34], [0.62, 0.28, 0.24]], brick: 0.2, imp: 0.6, s106: 0.5, scheme: [1, 2, 3, 0], art: 1, ends: 0.8 },
   { walls: [[0.80, 0.77, 0.70], [0.70, 0.71, 0.70], [0.78, 0.70, 0.60]], accent: [[0.58, 0.26, 0.30], [0.26, 0.44, 0.62], [0.72, 0.56, 0.22]], brick: 0.25, imp: 0.5, s106: 0.65, scheme: [2, 1, 0, 3], art: 3, ends: 0.6 },
 ];
-const BRICKS = [[0.70, 0.67, 0.60], [0.62, 0.36, 0.26], [0.74, 0.71, 0.65], [0.66, 0.44, 0.33]];
+const BRICKS = [[0.70, 0.67, 0.60], [0.55, 0.385, 0.32], [0.74, 0.71, 0.65], [0.62, 0.47, 0.385]];
 const INSUL = [[0.86, 0.76, 0.60], [0.84, 0.70, 0.62], [0.82, 0.81, 0.76], [0.74, 0.79, 0.71], [0.70, 0.76, 0.82], [0.88, 0.82, 0.66]];
 const RES_UP = /^\s*\d|микрорайон|мкр|общежит|жил|\bЖК\b|\bЖД\b|ТЖК|дом\b|резид|resid/i;
+
+// khrushchevkas of the old centre: panel and brick, the colours of describe()
+const CENTRE = { walls: PAL.khr, accent: [[0.20, 0.42, 0.60], [0.62, 0.30, 0.20], [0.24, 0.46, 0.40]], brick: 0.5, imp: 0, s106: 0, art: 0, label: null };
 
 function quarterOf(quarters, x, z) {
   const q = quarters.find((a) => pointIn(a.ring, x, z));
@@ -825,7 +834,7 @@ function fitUp(b) {
   let kind = null;
   if (b.look) kind = 'elit';          // looked up by hand (build_uptown.py)
   else if (lv <= 8 && m.D <= 19 && m.D >= 7 && m.L >= 10) kind = 'khr';
-  else if (lv >= 9 && lv <= 10 && m.D <= 19 && m.D >= 8.5 && m.L >= 12 && !lux) kind = 'p105';
+  else if (lv >= 9 && lv <= 10 && m.D <= 19 && m.D >= 8.5 && m.L >= 12 && !lux && !(TW.ready && newBuild(b, m))) kind = 'p105';
   else if (lv >= 5 && m.D >= 9 && m.D <= 40 && m.L >= 12) kind = 'elit';
   if (!kind) return null;
   return ps.map((p) => ({ kind, o: p.o, wing: ps.length > 1 }));
@@ -835,8 +844,8 @@ const UP_SPEC = {
   p464: { cell: 3.2, fh: 2.8, fh0: 2.8, P: 0.9, parapet: 0.5, win: [1.5, 1.4], sill: 0.85, rev: 0.15 },
   brick: { cell: 3.1, fh: 2.8, fh0: 2.8, P: 0.8, parapet: 0.35, win: [1.45, 1.45], sill: 0.85, rev: 0.2 },
   s104: { cell: 3.2, fh: 2.8, fh0: 2.8, P: 1.0, parapet: 0.8, win: [1.7, 1.45], sill: 0.8, rev: 0.16 },
-  s105: { cell: 3.2, fh: 2.8, fh0: 2.8, P: 1.1, parapet: 1.3, win: [1.8, 1.5], sill: 0.8, rev: 0.16 },
-  s106: { cell: 3.4, fh: 2.8, fh0: 2.8, P: 1.1, parapet: 1.6, win: [1.8, 1.5], sill: 0.8, rev: 0.16 },
+  s105: { cell: 3.2, fh: 2.8, fh0: 2.8, P: 1.0, parapet: 1.3, win: [1.7, 1.45], sill: 0.8, rev: 0.16 },
+  s106: { cell: 3.4, fh: 2.8, fh0: 2.8, P: 1.0, parapet: 1.6, win: [1.7, 1.45], sill: 0.8, rev: 0.16 },
 };
 
 // what the far quad and the modules must agree on; h.flipped = side 1 (balconies, shops) looks the other way
@@ -910,41 +919,72 @@ const LWASH = [[0.88, 0.88, 0.85], [0.80, 0.78, 0.72], [0.62, 0.68, 0.76], [0.78
 const LSIDING = [[0.84, 0.82, 0.76], [0.78, 0.72, 0.60], [0.66, 0.70, 0.72], [0.62, 0.44, 0.30], [0.82, 0.82, 0.82], [0.60, 0.66, 0.58]].map(lin);
 
 const _u = new THREE.Matrix4(), _w = new THREE.Matrix4();
+// where the holes of the Blender cells are, for the panes the game puts in: landing window [width, height, sill], balcony door with window [x, width, height], plane of the glass
+const CELLS = {
+  p464: { p: '', stair: [1.1, 1.15, 1.35], bd: [0.11, 2.24, 2.15], gz: -0.125 }, brick: { p: 'b_', stair: [1.1, 1.15, 1.35], bd: [0.135, 2.19, 2.2], gz: -0.175 },
+  s104: { p: 'i_', stair: [1.4, 1.5, 0.9], bd: [0.36, 2.44, 2.15], gz: -0.135 },
+};
+CELLS.s105 = CELLS.s106 = CELLS.s104;
+
+// what the owner closed a balcony with: 0 open, 1 old wooden sashes, 2 white PVC, 3 sheathed with a small window
+const closed = (q) => (q < 0.15 ? 0 : q < 0.40 ? 1 : q < 0.86 ? 2 : 3);
+// an open one: bars or a sheet, the sheet mostly in the paint of the house; sd: the numbers of genUp
+const barred = (q, how) => q < (how ? 0.12 : 0.5);
+const railPaint = (h, sd, key) => { const own = sd(key, 5); return own < 0.45 ? h.tint : own < 0.68 ? LSIDING[Math.floor(sd(key, 6) * 6)] : LRAIL[Math.floor(sd(key, 2) * 8)]; };
+// the picture of a balcony for towers.js, its colour (null: the house's own) and whether that is a wall; the numbers are those of genUp
+function balcony(h, side, f, i) {
+  const id = h.rec.id * 1 + h.wing * 13, key = side * 100000 + f * 1000 + i, ser = h.series, how = closed(hashN(id, key, 6)), q = hashN(id, key, 61);
+  const sd = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233 + h.seed * 311.7) * 43758.5453; return v - Math.floor(v); };
+  if (CELLS[ser].p === 'i_') {
+    const lg = ser === 's105' && side === 1, proj = ser === 's106' && side === 1, scr = lg ? (hashN(id, 3, i >> 1) < 0.5 ? UC.rib : h.soft) : hashN(id, 4, proj ? 0 : f & 1) < 0.6 ? h.soft : UC.rib;
+    if (how < 3 || lg || proj) return [['p_log3', 'p_log2', 'p_log1', 'p_log4'][how], scr, 1];
+  }
+  if (how === 3) return ['k_log4', LSIDING[Math.floor(sd(key, 7) * 6)], 0];
+  if (!how && barred(q, how)) return ['k_log3', null, 1];
+  return [['k_log5', 'k_log2', 'k_log1'][how], (how === 2 ? LSIDING[Math.floor(sd(key, 7) * 6)] : railPaint(h, sd, key)), 0];
+}
 
 function genUp(h, tier) {
   const fullP = new Acc(4), lite = new Acc(4), flat = new Acc(4), boxes = new Acc(2), fine = new Acc(2), bars = new Acc(2), glass = new Acc(3), dishes = new Acc(0);
   const S = h.S, id = h.rec.id * 1 + h.wing * 13, g0 = h.y0, near = tier === 0, ser = h.series;
-  const fac = facades(h), wt = h.wallTop;
+  const fac = facades(h), wt = h.wallTop, thin = !near && inCells(h);      // thin: towers.js draws the walls, only entrances, signs, extensions and aerials are left
+  let mute = thin;
   const sd = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233 + h.seed * 311.7) * 43758.5453; return v - Math.floor(v); };
   const H = (...k) => hashN(id, ...k);
 
   const at = (W, x, y, z) => { const e = W.elements, o = _u.elements; for (let i = 0; i < 12; i++) o[i] = e[i]; for (let i = 0; i < 3; i++) o[12 + i] = e[i] * x + e[4 + i] * y + e[8 + i] * z + e[12 + i]; o[3] = o[7] = o[11] = 0; o[15] = 1; return _u; };
   const scl = (m, x, y, z) => { const o = m.elements; for (let i = 0; i < 3; i++) { o[i] *= x; o[4 + i] *= y; o[8 + i] *= z; } return m; };
   const panel = (W, x, y, w, hh, depth, kind, hole, tint, fl = 6, z = 0) => {
+    if (mute) return;
     const acc = !hole ? flat : near ? fullP : lite, hl = hole || [w / 2, hh / 2, w / 2, hh / 2];
     acc.push(at(W, x, y, z), [w, hh, hole ? depth : 0.001, kind], hl, [tint[0], tint[1], tint[2], h.dirt], [hole ? fl : fl & ~1, g0 + wt, sd(x + y, z + w), g0]);
   };
   const boxTo = (acc, W, x0, x1, y0, y1, z0, z1, kind, tint, rust = 0, pat = 0) => {
+    if (mute && kind !== 15 && kind !== 12) return;
     acc.push(scl(at(W, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.max(0.005, x1 - x0), Math.max(0.005, y1 - y0), Math.max(0.005, z1 - z0)), [tint[0], tint[1], tint[2], rust], [kind + 64, pat, sd(x0 + z0, y0 + z1), g0]);
   };
   const box = (...a) => boxTo(boxes, ...a);
   // the cells made in Blender (panelKit.js) take the place of the boxes
-  const K = near && ser === 'p464' && KIT.ready ? {} : null;
-  const cell = (name, W, x, y, w, tint, acc = UC.iron, frm = UC.pvc) => {
-    (K[name] ??= new Acc(4)).push(scl(at(W, x, y, 0), w / KIT_W, 1, 1), [tint[0], tint[1], tint[2], h.dirt], [name === 'door' ? 1 : 0, 0, sd(x + y, x - y + W.elements[12]), g0], [acc[0], acc[1], acc[2], 0], [frm[0], frm[1], frm[2], 0]);
+  const kc = CELLS[ser], K = near && KIT.ready && (!kc.p || KIT.walls) ? {} : null, imp = kc.p === 'i_';
+  const cell = (nm, W, x, y, w, tint, acc = UC.iron, frm = UC.pvc, sy = 1, sz = 1, z = 0) => {
+    const name = KIT.geo[kc.p + nm] ? kc.p + nm : nm;
+    (K[name] ??= new Acc(4)).push(scl(at(W, x, y, z), w / KIT_W, sy, sz), [tint[0], tint[1], tint[2], h.dirt], [name === 'door' ? 1 : 0, 0, sd(x + y, x - y + W.elements[12]), g0], [acc[0], acc[1], acc[2], 0], [frm[0], frm[1], frm[2], 0]);
   };
   const small = (...a) => { if (near) boxTo(fine, ...a); };
   const tilt = (W, cx, cy, cz, sx, sy, sz, rot, kind, tint, rust, pat, axis = 0) => {
+    if (mute) return;
     _w.multiplyMatrices(W, _t.makeTranslation(cx, cy, cz)).multiply(axis ? _r.makeRotationZ(rot) : _r.makeRotationX(rot)).multiply(_s.makeScale(sx, sy, sz));
     boxes.push(_w, [tint[0], tint[1], tint[2], rust], [kind + 64, pat, sd(cx, cy), g0]);
   };
   // alpha-cut sheet of bars: rot 0 facing out, +-1 along z from the wall outwards
   const grid = (W, x, y, z, w, hh, tint, pat, rot = 0) => {
+    if (mute) return;
     const m = at(W, x, y, z);
     if (rot) m.multiply(_r.makeRotationY(-Math.PI / 2));
     bars.push(scl(m, w, hh, 1), [tint[0], tint[1], tint[2], 0.4], [8, pat, sd(x, y), g0]);
   };
   const quad = (W, x, y, z, w, hh, style, frame, roomW, curtain, lit, roomD, sill, rot = 0) => {
+    if (mute) return;
     const m = at(W, x, y, z);
     if (rot) m.multiply(_r.makeRotationY((rot * Math.PI) / 2));
     glass.push(scl(m, w, hh, 1), [w, hh, style, sd(x + z, y)], [frame[0], frame[1], frame[2], roomW], [curtain, lit, roomD, sill]);
@@ -973,20 +1013,19 @@ function genUp(h, tier) {
     if (screen) {
       box(W, x0, x1, y, y + 1.0, z - 0.07, z, 7, screen, 0, 2);
       if (zb !== null) side((x) => box(W, x - 0.03, x + 0.03, y, y + 1.0, zb, z - 0.07, 7, screen));
-    } else if (q < (closing(key) ? 0.12 : 0.5)) {
+    } else if (barred(q, closing(key))) {
       const c = LSTEEL[Math.floor(sd(key, 1) * 4)];
       grid(W, x0, y + 0.02, z - 0.02, bw, 1.0, c, 5);
       if (zb !== null) side((x) => grid(W, x, y + 0.02, zb, d, 1.0, c, 5, 1));
       small(W, x0, x1, y + 1.0, y + 1.04, z - 0.045, z, 8, c, 0.5);
     } else {
-      const own = sd(key, 5), c = own < 0.45 ? h.tint : own < 0.68 ? LSIDING[Math.floor(sd(key, 6) * 6)] : LRAIL[Math.floor(sd(key, 2) * 8)], pat = own < 0.45 ? 0 : own < 0.68 ? 2 : Math.floor(sd(key, 3) * 4), ru = own < 0.68 ? 0 : sd(key, 4) ** 3 * 0.5;
+      const own = sd(key, 5), c = railPaint(h, sd, key), pat = own < 0.45 ? 0 : own < 0.68 ? 2 : Math.floor(sd(key, 3) * 4), ru = own < 0.68 ? 0 : sd(key, 4) ** 3 * 0.5;
       box(W, x0, x1, y, y + 1.0, z - 0.035, z, 8, c, ru, pat);
       if (zb !== null) side((x) => box(W, x - 0.018, x + 0.018, y, y + 1.0, zb, z - 0.035, 8, c, ru, pat));
       small(W, x0 - 0.02, x1 + 0.02, y + 1.0, y + 1.04, z - 0.06, z + 0.01, 8, c, 0.4);
     }
   };
-  // what the owner closed it with above the rail: 0 open, 1 old wooden sashes, 2 white PVC, 3 sheathed with a small window
-  const closing = (key) => { const q = H(key, 6); return q < 0.15 ? 0 : q < 0.40 ? 1 : q < 0.86 ? 2 : 3; };
+  const closing = (key) => closed(H(key, 6));
   const glaze = (W, x0, x1, y, hh, z, zb, how, key) => {
     const lit = H(key, 9), d = z - zb;
     if (how === 3) {
@@ -1026,20 +1065,21 @@ function genUp(h, tier) {
       // blind area, plinth
       const kk = w / KIT_W;
       if (!stair && !(K && !shop)) box(W, x, x + w, -0.4, 0.05, 0, 0.85, 7, UC.apron);
-      if (K && !stair && !shop) cell(long && i % 2 === 0 && !jt[i] ? 'plinth_v' : 'plinth', W, x, 0, w, UC.plinth);
+      if (K && !stair && !shop) cell(long && i % 2 === 0 && !jt[i] ? 'plinth_v' : 'plinth', W, x, 0, w, UC.plinth, UC.iron, UC.pvc, S.P / 0.9);
       else if (!stair && !shop) {
         const vent = long && near && (i % 2 === 0) && !jt[i];
         panel(W, x, -0.6, w, S.P + 0.6, 0.3, 6, vent ? [w / 2 - 0.2, S.P * 0.5 + 0.45, w / 2 + 0.2, S.P * 0.5 + 0.65] : null, h.scheme === 3 ? h.accent.map((v) => v * 0.45 + 0.045) : UC.plinth, 2);
       }
       // ---------------- entrance
+      mute = thin && !stair;
       if (stair) {
         const dw = 1.15, dh = 2.1, dy = 0.45, cx = x + w / 2, ph = S.P + 0.6 + S.fh;
         const pt = h.tint;
         const door = H(i, 12) < 0.7 ? h.door : lin(UP_DOORS[Math.floor(H(i, 13) * 6)]);
         if (K) { cell('entr', W, x, 0, w, pt); cell('door', W, x, 0, w, pt, UC.iron, door); }
         else {
-          panel(W, x, -0.6, w, ph, 0.25, wall === 4 ? 4 : 2, [w / 2 - dw / 2, dy + 0.6, w / 2 + dw / 2, dy + 0.6 + dh], pt, 0);
-          quad(W, cx - dw / 2, dy, -0.23, dw, dh, 5, door, 2, 0, 0.7, 2.5, 0);
+          if (!thin) panel(W, x, -0.6, w, ph, 0.25, wall === 4 ? 4 : 2, [w / 2 - dw / 2, dy + 0.6, w / 2 + dw / 2, dy + 0.6 + dh], pt, 0);
+          quad(W, cx - dw / 2, dy, thin ? 0.04 : -0.23, dw, dh, 5, door, 2, 0, 0.7, 2.5, 0);
         }
         const pw = 2.7, pd = 1.7, cy = dy + dh + 0.22;
         if (!K) box(W, cx - pw / 2, cx + pw / 2, -0.3, dy, 0, pd, 7, UC.step);
@@ -1071,6 +1111,7 @@ function genUp(h, tier) {
           if (s > 0) small(W, b0 + 1.7, b0 + 2.0, 0, 0.55, 1.05, 1.35, 7, UC.conc);
         }
       }
+      mute = thin;
       if (shop) {
         const glassW = w - 0.5, sc = (i + Math.floor(h.seed * 7)) % 3 === 0;
         panel(W, x, -0.6, w, S.P + 0.6 + S.fh, 0.22, 5, [0.25, 0.75, w - 0.25, 0.6 + 2.95], h.soft, 0);
@@ -1099,7 +1140,8 @@ function genUp(h, tier) {
         if (stair) {
           if (K) {
             cell('stair', W, x, y, w, tint, UC.iron, LWOOD[1]);
-            quad(W, x + w / 2 - 0.55 * kk, y + 1.35, -0.125, 1.1 * kk, 1.15, 11, LWOOD[1], w, 0.97, 0.95, 2.5, 1.35);
+            const [sw, sh, sy] = kc.stair;
+            quad(W, x + w / 2 - sw / 2 * kk, y + sy, kc.gz, sw * kk, sh, 11, LWOOD[1], w, 0.97, 0.95, 2.5, sy);
             continue;
           }
           const tall = ser === 's105' || ser === 's106', sw = tall ? 1.4 : 1.1, sh = tall ? 1.5 : 1.15, sy = tall ? 0.9 : 1.35;
@@ -1116,6 +1158,16 @@ function genUp(h, tier) {
         // ---------------- loggias of the 105 series: recessed, rail panel flush with the wall
         if (canBal && ser === 's105' && side === 1) {
           const ld = 1.2, dB = Math.min(0.74, hx - 0.1), how = closing(key), scr = H(3, i >> 1) < 0.5 ? UC.rib : h.soft;
+          if (K) {
+            const frm = how === 1 ? LWOOD[Math.floor(sd(key, 7) * 4)] : UC.pvc;
+            cell(fr.style === 0 ? 'log_w' : 'log_p', W, x, y, w, tint, scr, fr.col); cell('lrail', W, x, y, w, tint, scr);
+            if (how !== 3) quad(W, x + 0.42 * kk, y + 0.1, -1.285, 2.36 * kk, 2.15, 11, fr.col, w, cur, lit, 3.5, 0.1);
+            if (how === 3) glaze(W, x + 0.15, x + w - 0.15, y + 1.05, S.fh - 0.25 - 1.05, -0.05, null, how, key);
+            else if (how) { cell(how === 1 ? 'gl_w' : 'gl_p', W, x, y, w, tint, scr, frm, 1, 1, -1); quad(W, x + 0.16 * kk, y + 1.06, -0.115, 2.88 * kk, 1.5, 12, frm, w, H(key, 7), lit, 1.15, 1.0); }
+            else if (H(key, 62) < 0.4) wash(W, x + 0.2, x + w - 0.2, y + 2.05, -0.6, key);
+            an.list.push({ t: 'bal', log: 1, side, f, key, x0: x + 0.15, x1: x + w - 0.15, y, z: -0.02, how });
+            continue;
+          }
           panel(W, x, y, w, S.fh, ld, kd, [0.15, 0, w - 0.15, S.fh - 0.25], tint, sm);
           if (how !== 3) quad(W, x + hx - dB, y + 0.1, -ld + 0.02, ww + dB, 2.15, 3, fr.col, w, cur, lit, 3.5, dB);
           box(W, x + 0.15, x + w - 0.15, y, y + 1.05, -0.12, -0.02, 7, scr, 0, 2);
@@ -1128,14 +1180,31 @@ function genUp(h, tier) {
         if (canBal) {
           const dB = Math.min(0.74, hx - 0.1), hb = hx - dB, how = closing(key);
           if (K) {
-            const q = H(key, 61), name = how === 1 ? 'bal_wood' : how === 2 ? 'bal_pvc' : how === 3 ? ['bal_box1', 'bal_box2', 'bal_box3'][Math.floor(sd(key, 8) * 3)] : q < 0.42 ? 'bal_bars' : 'bal_sheet';
-            const acc = how >= 2 ? LSIDING[Math.floor(sd(key, 7) * 6)] : name === 'bal_bars' ? LSTEEL[Math.floor(sd(key, 1) * 4)] : LRAIL[Math.floor(sd(key, 2) * 8)];
+            const q = H(key, 61), proj = ser === 's106' && side === 1;
+            if (imp && (how !== 3 || proj)) {                      // precast screen, what closes it stands on top
+              const sz = proj ? 1.25 / 0.95 : 1, scr = H(4, proj ? 0 : f & 1) < 0.6 ? h.soft : UC.rib, frm = how === 1 ? LWOOD[Math.floor(sd(key, 7) * 4)] : UC.pvc, X = (v) => x + v * kk;
+              cell(H(16) < 0.5 ? 'scr_lat' : 'scr_rib', W, x, y, w, tint, scr, frm, 1, sz);
+              if (how) {
+                const z = 0.9 * sz;
+                cell('blank', W, x, y, w, tint); cell(how === 1 ? 'gl_w' : 'gl_p', W, x, y, w, tint, scr, frm, 1, sz);
+                quad(W, X(0.16), y + 1.06, z, 2.88 * kk, 1.54, 12, frm, w, H(key, 7), lit, z, 1.0);
+                quad(W, X(0.165), y + 1.06, 0, z, 1.54, 12, frm, z, 0.9, lit, 0.6, 1.0, -1); quad(W, X(3.035), y + 1.06, z, z, 1.54, 12, frm, z, 0.9, lit, 0.6, 1.0, 1);
+                if (f === h.levels - 1) box(W, X(0.06), X(3.14), y + S.fh - 0.17, y + S.fh - 0.11, -0.02, 0.95 * sz + 0.12, proj ? 7 : 8, proj ? UC.conc : LRAIL[Math.floor(sd(key, 2) * 8)], 0.6, 1);
+              } else {
+                cell(fr.style === 0 ? 'bdoor_w' : 'bdoor_p', W, x, y, w, tint, scr, fr.col); quad(W, X(kc.bd[0]), y + 0.1, kc.gz, kc.bd[1] * kk, kc.bd[2], 11, fr.col, w, cur, lit, 3.6, 0.1);
+                if (H(key, 62) < 0.35) wash(W, X(0.3), X(2.9), y + 1.9, 0.57, key);
+              }
+              an.list.push({ t: 'bal', side, f, key, x0: X(0.12), x1: X(3.08), y, z: 0.95 * sz, how, over: f === 1 && (h.shopCells.has(side * 1000 + i) || behind) });
+              continue;
+            }
+            const name = how === 1 ? 'bal_wood' : how === 2 ? 'bal_pvc' : how === 3 ? ['bal_box1', 'bal_box2', 'bal_box3'][Math.floor(sd(key, 8) * 3)] : barred(q, how) ? 'bal_bars' : 'bal_sheet';
+            const acc = how >= 2 ? LSIDING[Math.floor(sd(key, 7) * 6)] : name === 'bal_bars' ? LSTEEL[Math.floor(sd(key, 1) * 4)] : railPaint(h, sd, key);
             const frm = how === 1 ? LWOOD[Math.floor(sd(key, 7) * 4)] : UC.pvc, b = KIT_BOX[name], zf = b ? b[5] : how === 2 ? 0.98 : 0.95, X = (v) => x + v * kk;
             cell(name, W, x, y, w, tint, acc, frm);
             if (how) cell('blank', W, x, y, w, tint);
             else {
               cell(fr.style === 0 ? 'bdoor_w' : 'bdoor_p', W, x, y, w, tint, acc, fr.col);
-              quad(W, X(0.11), y + 0.1, -0.125, 2.24 * kk, 2.15, 11, fr.col, w, cur, lit, 3.6, 0.1);
+              quad(W, X(kc.bd[0]), y + 0.1, kc.gz, kc.bd[1] * kk, kc.bd[2], 11, fr.col, w, cur, lit, 3.6, 0.1);
               if (H(key, 62) < 0.35) wash(W, X(0.3), X(2.9), y + 1.9, 0.57, key);
             }
             if (b) quad(W, X(b[0]), y + b[2], b[4], (b[1] - b[0]) * kk, b[3] - b[2], 12, frm, w, H(key, 7), lit, b[4], 1.0);
@@ -1167,14 +1236,14 @@ function genUp(h, tier) {
         }
         // ---------------- plain window
         if (K) {
-          cell(`${ww < 1.35 ? 'kit' : 'win'}_${fr.style === 0 ? 'w' : 'p'}`, W, x, y, w, tint, UC.iron, fr.col);
-          quad(W, x + w / 2 - ww * kk / 2, y + S.sill, -0.125, ww * kk, wh, 11, fr.col, w, cur, lit, 3.8, S.sill);
+          cell(`${ww < S.win[0] ? 'kit' : 'win'}_${fr.style === 0 ? 'w' : 'p'}`, W, x, y, w, tint, UC.iron, fr.col);
+          quad(W, x + w / 2 - ww * kk / 2, y + S.sill, kc.gz, ww * kk, wh, 11, fr.col, w, cur, lit, 3.8, S.sill);
         } else {
           panel(W, x, y, w, S.fh, S.rev, kd, [hx, S.sill, hx + ww, S.sill + wh], tint, sm | 1);
           quad(W, x + hx, y + S.sill, -S.rev + 0.02, ww, wh, fr.style, fr.col, w, cur, lit, 3.8, S.sill);
           ring(W, x + hx, y + S.sill, ww, wh, -S.rev, fr.col);
         }
-        if (ser === 'brick') small(W, x + hx - 0.12, x + hx + ww + 0.12, y + S.sill + wh, y + S.sill + wh + 0.2, 0, 0.02, 7, UC.conc);
+        if (ser === 'brick' && !K) small(W, x + hx - 0.12, x + hx + ww + 0.12, y + S.sill + wh, y + S.sill + wh + 0.2, 0, 0.02, 7, UC.conc);
         if (f === 0 && H(apt, 31) < 0.55) grid(W, x + hx - 0.06, y + S.sill - 0.06, 0.06, ww + 0.12, wh + 0.12, H(33) < 0.65 ? UC.dark : UC.pale, H(apt, 34) < 0.5 ? 6 : 7);
         if (f > 0 && H(key, 43) < 0.05) dish(W, x + hx + ww + 0.45, y + S.sill + 0.3, 0, 0.8);
         if (!jt[i]) an.list.push({ t: 'win', side, f, key, x0: x + hx, x1: x + hx + ww, y0: y + S.sill, y1: y + S.sill + wh, over: f === 1 && behind });
@@ -1189,11 +1258,11 @@ function genUp(h, tier) {
       // ---------------- parapet; attic vents
       if (!h.slate) {
         const pt = h.scheme === 3 ? h.soft : !long && h.wrap ? h.accent : h.tint, ph = S.parapet;
-        if (K) { cell('parapet', W, x, wt, w, pt); continue; }
+        if (K) { cell(kc.p ? 'par' : 'parapet', W, x, wt, w, pt, UC.iron, UC.pvc, imp ? ph / 0.8 : 1); continue; }
         panel(W, x, wt, w, ph, 0.25, !long && h.wrap ? 2 : wall, long && ph > 0.7 && !jt[i] ? [w / 2 - 0.35, ph - 0.62, w / 2 + 0.35, ph - 0.3] : null, pt, seams & 4 ? 4 : 0);
         box(W, x - (i === 0 && long ? 0.05 : 0), x + w + (i === n - 1 && long ? 0.05 : 0), wt + ph, wt + ph + 0.05, -0.26, 0.05, 10, UC.tin, 0.4);
         box(W, x, x + w, wt, wt + ph, -0.24, -0.02, 7, UC.conc);
-      }
+      } else if (K && !jt[i]) cell('corn', W, x, wt, w, h.tint);
     }
     // side fins of the projecting loggias
     if (ser === 's106' && side === 1) for (let i = 0; i < n; i++) {
@@ -1218,6 +1287,7 @@ function genUp(h, tier) {
   }
 
   // ---------------- ground-floor extensions
+  mute = false;
   for (const e of h.exts) {
     const W = fac[e.side].W, { x0, x1, d } = e, eh = 3.0, wd = x1 - x0, sh = e.shop;
     const F = new THREE.Matrix4().multiplyMatrices(W, _t.makeTranslation(x0, 0, d));
@@ -1248,6 +1318,7 @@ function genUp(h, tier) {
   }
 
   // ---------------- roof
+  mute = thin;
   const hb = (x0, x1, y0, y1, z0, z1, k, t, ru = 0, p = 0) => box(h.H, x0, x1, y0, y1, z0, z1, k, t, ru, p);
   const L2 = h.L / 2, D2 = h.D / 2;
   if (!near) {
@@ -2631,7 +2702,7 @@ function makeRoofMaterial(shared) {
 
 class DynInst {
   constructor(holder, name, geo, mat, specs, { castShadow = false, depth = null, min = 256 } = {}) {
-    Object.assign(this, { holder, name, geo, mat, specs, castShadow, depth, min });
+    Object.assign(this, { holder, name, geo, mat: soften(mat), specs, castShadow, depth, min });
     this.cap = 0;
     this.mesh = null;
     primeLater(() => { if (this.mesh) return null; const min = this.min; this.min = 16; this._alloc(1); this.min = min; return this.mesh; });
@@ -2646,6 +2717,7 @@ class DynInst {
       g.setAttribute(nm, a);
       return a;
     });
+    g.setAttribute('aF', this.fade = fadeAttr(this.cap));
     const m = new THREE.InstancedMesh(g, this.mat, this.cap);
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     m.name = this.name;
@@ -2653,25 +2725,27 @@ class DynInst {
     m.castShadow = this.castShadow;
     m.receiveShadow = true;
     if (this.depth) m.customDepthMaterial = this.depth;
+    addTwin(m);
     this.holder.add(m);
     this.mesh = m;
   }
-  // chunks: [{ n, mat: Float32Array, attr: Float32Array[] }]
-  set(chunks) {
+  // chunks: [{ n, mat: Float32Array, attr: Float32Array[] }]; fade: the time of change of each (fade.js)
+  set(chunks, fade = null) {
     let n = 0;
     for (const c of chunks) n += c.n;
     if (n > this.cap) this._alloc(n);
     if (!this.mesh) return;
     let o = 0;
-    for (const c of chunks) {
+    for (const [q, c] of chunks.entries()) {
       if (!c.n) continue;
+      this.fade.array.fill(fade ? fade[q] : 0, o, o + c.n);
       this.mesh.instanceMatrix.array.set(c.mat, o * 16);
       for (let k = 0; k < this.attrs.length; k++) this.attrs[k].array.set(c.attr[k], o * 4);
       o += c.n;
     }
     this.mesh.count = n;
     this.mesh.visible = n > 0;
-    for (const a of [this.mesh.instanceMatrix, ...this.attrs]) {
+    for (const a of [this.mesh.instanceMatrix, ...this.attrs, this.fade]) {
       a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize);      // not the whole capacity
       a.needsUpdate = true;
     }
@@ -2688,6 +2762,7 @@ class SovietHouseSet {
     this.cache = new Map();       // house * 2 + tier -> modules
     this.near = new Map();        // shown now: house -> tier
     this.want = new Map();
+    this.swaps = new Swaps();
     this.queue = [];
     this._lx = 1e9; this._lz = 1e9;
     this.hasUp = houses.some((h) => h.up);
@@ -2710,23 +2785,26 @@ class SovietHouseSet {
     if (this.planned) this._far();
   }
   // the cells from Blender have arrived: houses near by are put together once more
-  useKit(mat) {
+  useKit(...mats) {
     this.kit = {};
-    for (const [k, g] of Object.entries(KIT.geo)) this.kit[k] = new DynInst(this.holder, `Kit_${k}`, g, mat, KIT_ATTR, { castShadow: true, min: 64 });
-    for (const q of [...this.cache.keys()]) if (!(q & 1) && this.houses[q >> 1].series === 'p464') this.cache.delete(q);
+    for (const [k, g] of Object.entries(KIT.geo)) this.kit[k] = new DynInst(this.holder, `Kit_${k}`, g, mats[KIT.set[k]], KIT_ATTR, { castShadow: !(TW.ready && /blank|plinth|par|door$|lrail|quoin|trim$/.test(k)), min: 64 });      // flat ones: the box of towers.js casts for them
+    for (const q of [...this.cache.keys()]) if (!(q & 1) && (this.houses[q >> 1].series || this.houses[q >> 1].kind === 'stal')) this.cache.delete(q);
     this.queue = [...this.want].filter(([i, t]) => !this.cache.has(i * 2 + t));
     this.dirty = true;
   }
-  // far quads keep fixed slots; a house shown near has its slots collapsed, so a change touches five instances, not the city
+  // far quads keep fixed slots; a house shown near has its slots marked as gone, so a change touches five instances, not the city
   _far() {
     let o = 0;
-    this.farChunks = this.houses.map((h) => { const a = new Acc(4); if (h.series) genFarUp(h, a); else genFar(h, a); const c = a.pack(); c.at = o; o += c.n; return c; });
+    this.farChunks = this.houses.map((h) => { const a = new Acc(4); if (inCells(h)) ; else if (h.series) genFarUp(h, a); else genFar(h, a); const c = a.pack(); c.at = o; o += c.n; return c; });
     this.far.set(this.farChunks);
+    if (TW.ready) this.towers = new Towers(this.holder, this.houses, this.shared, BOUNCE, { facades, jointOf, hashN, balcony });
   }
-  _hideFar(i, hide) {
-    const c = this.farChunks[i], a = this.far.mesh.instanceMatrix;
-    if (hide) a.array.fill(0, c.at * 16, (c.at + c.n) * 16); else a.array.set(c.mat, c.at * 16);
-    a.addUpdateRange(c.at * 16, c.n * 16);
+  _farFade(i, f) {
+    const c = this.farChunks[i], a = this.far.fade;
+    this.towers?.fade(i, f);
+    if (!c.n) return;
+    a.array.fill(f, c.at, c.at + c.n);
+    a.addUpdateRange(c.at, c.n);
     a.needsUpdate = true;
   }
   _dist(h, x, z) {
@@ -2767,7 +2845,7 @@ class SovietHouseSet {
       for (let i = 0; i < this.houses.length; i++) {
         const h = this.houses[i], d = this._dist(h, x, z), was = this.want.get(i);
         if (d > (was === undefined ? NEAR_IN : NEAR_OUT)) continue;
-        want.set(i, h.up && d > (was === 0 ? UP_T0_OUT : UP_T0) ? 1 : 0);
+        want.set(i, (h.up || h.series || (h.kind === 'stal' && inCells(h))) && d > (was === 0 ? UP_T0_OUT : UP_T0) ? 1 : 0);
       }
       let changed = want.size !== this.want.size;
       for (const [i, t] of want) if (this.want.get(i) !== t) changed = true;
@@ -2775,9 +2853,10 @@ class SovietHouseSet {
         this.want = want;
         this.dirty = true;
         this.queue = [...want].filter(([i, t]) => !this.cache.has(i * 2 + t)).sort((a, b) => this._dist(this.houses[a[0]], x, z) - this._dist(this.houses[b[0]], x, z));
-        if (jump) { for (const [i, t] of this.queue) this._mods(i, t); this.queue.length = 0; this._apply(); return; }
+        if (jump) { for (const [i, t] of this.queue) this._mods(i, t); this.queue.length = 0; this._apply(true); return; }
       }
     }
+    if (this.swaps.rested()) this.dirty = true;       // what has gone leaves the lists
     if (!this.dirty) return;
     // one frame builds houses for up to 3 ms, the refill waits for a frame of its own
     if (this.queue.length) {
@@ -2795,8 +2874,8 @@ class SovietHouseSet {
     let m = this.cache.get(k);
     if (!m) {
       const h = this.houses[i];
-      m = h.series ? genUp(h, tier) : genModules(h, tier);
-      if (tier && !h.series) { m.lite = m.panels; m.panels = null; }
+      m = h.series ? genUp(h, tier) : tier && h.kind === 'stal' ? {} : genModules(h, tier);
+      if (tier && !h.series && m.panels) { m.lite = m.panels; m.panels = null; }
       this.cache.set(k, m);
       if (this.cache.size > 90) {
         for (const q of this.cache.keys()) { if (this.want.get(q >> 1) !== (q & 1)) { this.cache.delete(q); break; } }
@@ -2804,12 +2883,25 @@ class SovietHouseSet {
     }
     return m;
   }
-  _apply() {
-    const mods = [...this.want].map(([i, t]) => this._mods(i, t));
-    for (const k of MODS) if (this[k]) this[k].set(mods.map((m) => m[k]).filter(Boolean));
-    if (this.kit) for (const k in this.kit) this.kit[k].set(mods.map((m) => m.kit?.[k]).filter(Boolean));
-    for (const i of this.near.keys()) if (!this.want.has(i)) this._hideFar(i, false);
-    for (const i of this.want.keys()) if (!this.near.has(i)) this._hideFar(i, true);
+  // at once: after a jump across the map nobody has seen the old look
+  _apply(once = false) {
+    const W = this.swaps, FAR = 2, look = (m, i) => (m.has(i) ? m.get(i) : FAR);
+    W.sweep();
+    if (once) W.m.clear();
+    // the cells of towers.js stay on the wall of a house in its second tier
+    const wall = (l, i) => l === FAR || (l === 1 && inCells(this.houses[i]));
+    for (const i of new Set([...this.near.keys(), ...this.want.keys()])) {
+      const from = look(this.near, i), to = look(this.want, i);
+      if (from === to) continue;
+      const f = once || !SPAN ? null : W.start(i, from, to, { m: from === FAR ? null : this._mods(i, from) }), a = wall(from, i), b = wall(to, i);
+      if (a !== b || f) this._farFade(i, a && b ? 0 : !a && !b ? GONE : !f ? (b ? 0 : GONE) : b ? f.s : -f.s);
+    }
+    const mods = [], fade = [];
+    for (const [i, t] of this.want) { mods.push(this._mods(i, t)); fade.push(W.m.get(i)?.s || 0); }
+    for (const f of W.m.values()) if (f.m) { mods.push(f.m); fade.push(-f.s); }
+    const put = (set, get) => { const c = [], t = []; mods.forEach((m, k) => { const q = get(m); if (q) { c.push(q); t.push(fade[k]); } }); set.set(c, t); };
+    for (const k of MODS) if (this[k]) put(this[k], (m) => m[k]);
+    if (this.kit) for (const k in this.kit) put(this.kit[k], (m) => m.kit?.[k]);
     this.near = new Map(this.want);
     this.dirty = false;
   }
@@ -2848,22 +2940,29 @@ function addHipRoofs(houses, holder, shared) {
   }
 }
 
+// a tower as deep as it is long: these cells know long sides and ends, highEdge() of publicHouses.js goes round it with balconies
+const square = (b, o) => TW.ready && newTower(b) && o.D >= 22 && o.L < o.D * 1.7;
+
 // lists: [{ buildings, ctx, skip }]; returns the Set of OSM ids now carried by a procedural house
 export async function buildSovietHouses(builder, lists, holder) {
+  if (FX_CFG.towers) await loadTowers(/[?&]lite=1/.test(location.search)).catch((e) => console.warn('towers', e));
   const used = new Set();
   const houses = [];
   const counts = { khr: 0, p105: 0, stal: 0, elit: 0 };
   const upCounts = { records: 0, wings: 0 };
+  // with the upper city on board (not on phones) there are cells from Blender for the old centre too
+  const cells = TW.low = TW.ready && FX_CFG.kit && lists.some((l) => l.buildings.some((b) => b.up));
   for (const { buildings, ctx, skip } of lists) {
     for (const b of buildings) {
       if (skip && skip(b)) continue;
-      if (newTower(b)) continue;                 // publicHouses.js
+      if (!TW.ready && newTower(b)) continue;    // no facade cells (phones, ?towers=0): publicHouses.js
       const ups = b.up ? fitUp(b) : null;
+      if (ups?.length === 1 && square(b, ups[0].o)) continue;
       if (ups) {
         const rec = { id: Number(b.id) || 1, name: b.name, levels: b.levels, look: b.look, tints: b.tints, shops: Boolean(b.shops), outer: b.outer, ctr: b.outer.reduce((a, p) => [a[0] + p[0] / b.outer.length, a[1] + p[1] / b.outer.length], [0, 0]) };
         ups.forEach((f, k) => {
           const h = linkUp(describe({ ...b, id: rec.id + k * 1e-3 }, f, Number(b.base || 0) + SIDEWALK_Y), rec, ups, k);
-          eliteLook(h, hashN);
+          towerLook(h, hashN) || eliteLook(h, hashN);
           houses.push(h);
           upCounts.wings++;
         });
@@ -2873,9 +2972,14 @@ export async function buildSovietHouses(builder, lists, holder) {
         continue;
       }
       const fit = b.up ? null : fitHouse(b);
-      if (!fit) continue;
+      if (!fit || square(b, fit.o)) continue;
       const h = describe(b, fit, Number(b.base || 0) + SIDEWALK_Y);
-      eliteLook(h, hashN);
+      if (cells && h.kind === 'khr') {
+        styleUp(linkUp(h, { id: h.id, name: b.name, levels: b.levels, shops: false, outer: b.outer, ctr: [h.cx, h.cz] }, [fit], 0), CENTRE);
+        h.up = 0;                                    // its sides are known without the streets
+        if (FX_CFG.details) h.det = 1;
+      }
+      towerLook(h, hashN) || eliteLook(h, hashN);
       houses.push(h);
       counts[h.kind]++;
       used.add(Number(b.id));
@@ -2918,7 +3022,7 @@ export async function buildSovietHouses(builder, lists, holder) {
       return n;
     };
   }
-  if (FX_CFG.kit && set.hasUp) loadPanelKit().then(() => set.useKit(makeKitMaterial(shared, BOUNCE))).catch((e) => console.warn('panel kit', e));
+  if (FX_CFG.kit && set.hasUp) loadPanelKit().then(() => set.useKit(makeKitMaterial(shared, BOUNCE), makeKitMaterial(shared, BOUNCE, true))).catch((e) => console.warn('panel kit', e));
   builder.sovietHouses = set;
   builder.stats.typical = houses.length;
   builder.stats.sovietHouses = counts;

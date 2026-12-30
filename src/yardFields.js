@@ -97,6 +97,7 @@ function fields(RX, RZ, RS, M, N) {
     g.strokeStyle = '#000'; for (const { w, p, b } of roads.main) if (near(b, w)) { g.lineWidth = w * 2; g.beginPath(); open(p); g.stroke(); }
     g.fillStyle = '#fff'; g.fillRect(A.rect[0], A.rect[1], A.rect[2], A.rect[2]);
     g.lineWidth = 2.6; g.lineCap = 'butt'; g.beginPath(); open(src.aryk); g.stroke(); g.lineCap = 'round';
+    g.fillStyle = '#000'; for (const p of A.flat || []) { g.beginPath(); ring(p); g.fill(); }       // paved squares (dk.js)
   });
   // open ground that nobody drives on is no mud: off the blocks the relief keeps to the driveways, and to the square by the shop
   const drive = read(() => { g.lineWidth = 11; for (const l of lanes) { g.beginPath(); open(l.line); g.stroke(); }

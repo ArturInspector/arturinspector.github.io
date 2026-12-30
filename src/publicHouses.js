@@ -1,3 +1,4 @@
+import { soften, addTwin, fadeAttr, Swaps, SPAN } from './fade.js';
 import * as THREE from 'three';
 import { primeLater } from './prime.js';
 import { NOISE_GLSL } from './shaders.js';
@@ -170,7 +171,7 @@ export function describe(b) {
     wall = h.wk === 1 ? [0.68, 0.46, 0.35] : pick(q3, [[0.72, 0.71, 0.68], [0.66, 0.67, 0.66], [0.74, 0.69, 0.60]]);
   } else if (kind === 'shop') {
     const tiny = area < 70 && lv === 1;
-    Object.assign(h, { P: 0.12, fh0: 4.25, fh: 3.1, cell: tiny ? 2.6 : 3.4, win: [1.7, 1.5], sill: 0.85, parapet: lv === 1 ? 0.45 : 0.6, shop: true, wk: q < 0.35 ? 0 : q < 0.6 ? 12 : q < 0.85 ? 3 : 1, lit: 0.4, sparseBack: true });
+    Object.assign(h, { P: 0.12, fh0: 4.25, fh: 3.1, cell: tiny ? 2.6 : 3.4, win: [1.7, 1.5], sill: 0.85, parapet: lv === 1 ? 0.45 : 0.6, shop: true, wk: q < 0.35 ? 0 : q < 0.6 ? 12 : q < 0.85 ? 3 : 1, lit: 0.4, sparseBack: lv === 1 || area < 350 });
     if (lv === 1) { h.fh0 = 3.15; h.parapet = 1.15; }
     wall = h.wk === 1 ? pick(q3, [[0.72, 0.52, 0.38], [0.80, 0.74, 0.64]]) : pick(q3, [[0.86, 0.83, 0.76], [0.82, 0.74, 0.60], [0.74, 0.76, 0.78], [0.90, 0.88, 0.84], [0.60, 0.62, 0.65]]);
     h.acc = pick(q2, [[0.72, 0.13, 0.12], [0.10, 0.42, 0.24], [0.12, 0.28, 0.58], [0.90, 0.68, 0.12], [0.20, 0.21, 0.24], [0.86, 0.38, 0.10], [0.42, 0.20, 0.44]]);
@@ -1322,19 +1323,21 @@ function roofMaterial(shared) {
 
 // one InstancedMesh over interleaved per-instance floats (matrix first): chunks of ready arrays are copied in
 class Inst {
-  constructor(holder, name, geo, mat, names, cast, depth = null) { Object.assign(this, { holder, name, geo, mat, names, cast, depth, cap: 0, mesh: null, stride: 16 + names.length * 4 }); primeLater(() => { if (this.mesh) return null; this.alloc(1); return this.mesh; }); }
+  constructor(holder, name, geo, mat, names, cast, depth = null) { Object.assign(this, { holder, name, geo, mat: soften(mat), names, cast, depth, cap: 0, mesh: null, stride: 16 + names.length * 4 }); primeLater(() => { if (this.mesh) return null; this.alloc(1); return this.mesh; }); }
   alloc(n) {
     if (this.mesh) { this.holder.remove(this.mesh); this.mesh.dispose(); this.mesh.geometry.dispose(); }
     this.cap = Math.max(256, Math.ceil(n * 1.4));
     const g = this.geo.clone();
     this.attrs = this.names.map((nm) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(this.cap * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute(nm, a); return a; });
+    g.setAttribute('aF', this.fade = fadeAttr(this.cap));
     const m = this.mesh = new THREE.InstancedMesh(g, this.mat, this.cap);
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     m.name = this.name; m.frustumCulled = false; m.castShadow = this.cast; m.receiveShadow = true; m.matrixAutoUpdate = false;
     if (this.depth) m.customDepthMaterial = this.depth;
+    addTwin(m);
     this.holder.add(m);
   }
-  set(chunks) {
+  set(chunks, fade = null) {      // fade: when each of them began to change (fade.js)
     const S = this.stride;
     let n = 0;
     for (const c of chunks) n += c.length / S;
@@ -1342,19 +1345,21 @@ class Inst {
     if (!this.mesh) return;
     const M = this.mesh.instanceMatrix.array, A = this.attrs;
     let o = 0;
+    for (const [q, c] of chunks.entries()) this.fade.array.fill(fade ? fade[q] : 0, o, o += c.length / S);
+    o = 0;
     for (const c of chunks) for (let i = 0; i < c.length; i += S, o++) {
       for (let k = 0; k < 16; k++) M[o * 16 + k] = c[i + k];
       for (let a = 0; a < A.length; a++) { const T = A[a].array, q = i + 16 + a * 4, p = o * 4; T[p] = c[q]; T[p + 1] = c[q + 1]; T[p + 2] = c[q + 2]; T[p + 3] = c[q + 3]; }
     }
     this.mesh.count = n; this.mesh.visible = n > 0;
-    for (const a of [this.mesh.instanceMatrix, ...A]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
+    for (const a of [this.mesh.instanceMatrix, ...A, this.fade]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
   }
 }
 
 class PublicSet {
   constructor(holder, houses, mats) {
     this.edges = houses.flatMap((h) => h.edges);
-    this.near = new Set(); this.cache = new Map(); this._x = this._z = 1e9;
+    this.near = new Set(); this.cache = new Map(); this.swaps = new Swaps(); this._x = this._z = 1e9;
     this.houses = houses.map((h) => ({ x: h.o.cx, z: h.o.cz, r: Math.hypot(h.o.L, h.o.D) / 2, edges: h.edges }));
     this.P = new Inst(holder, 'PubPanels', panelGeometry(), mats.panel, ['aDim', 'aHole', 'aTint', 'aMisc'], true, mats.depth);
     this.B = new Inst(holder, 'PubBoxes', new THREE.BoxGeometry(1, 1, 1), mats.box, ['aTint', 'aMisc'], true);
@@ -1365,10 +1370,22 @@ class PublicSet {
     this.F.set([this.far]);
   }
 
+  // the far picture of a wall: there or not, and since when it has been changing
+  _wall(e, on, f) {
+    const M = this.F.mesh.instanceMatrix, A = this.F.fade, o = e.k * 16;
+    if (M.array[o] === 0 && M.array[o + 2] === 0 ? on : !on) {
+      for (const j of [0, 2, 5]) M.array[o + j] = on ? this.far[e.k * FK + j] : 0;
+      M.addUpdateRange(o, 16); M.needsUpdate = true;
+    }
+    A.array[e.k] = f; A.addUpdateRange(e.k, 1); A.needsUpdate = true;
+  }
+
   update(x, z) {
+    if (this.swaps.rested()) this._fill();
     if (Math.abs(x - this._x) < 3 && Math.abs(z - this._z) < 3) return;
+    const once = !SPAN || Math.abs(x - this._x) > 60 || Math.abs(z - this._z) > 60;      // a jump across the map: nobody has seen the old look
     this._x = x; this._z = z;
-    const N = this.near;
+    const N = this.near, W = this.swaps;
     let changed = false;
     for (const h of this.houses) {
       const far = Math.hypot(x - h.x, z - h.z) - h.r > NEAR_OUT;
@@ -1380,21 +1397,26 @@ class PublicSet {
         if (want === is) continue;
         changed = true;
         if (want) N.add(e); else N.delete(e);
-        const M = this.F.mesh.instanceMatrix, o = e.k * 16;
-        for (const j of [0, 2, 5]) M.array[o + j] = want ? 0 : this.far[e.k * FK + j];
-        M.addUpdateRange(o, 16); M.needsUpdate = true;
+        if (once) { W.m.delete(e); this._wall(e, !want, 0); continue; }
+        const f = W.start(e, is, want, { m: is ? this._mods(e) : null });
+        this._wall(e, true, want ? -f.s : f.s);
       }
     }
-    if (!changed) return;
-    const P = [], B = [], G = [];
-    for (const e of N) {
-      let m = this.cache.get(e);
-      if (m) this.cache.delete(e); else m = genEdge(e);
-      this.cache.set(e, m);
-      P.push(m.P); B.push(m.B); G.push(m.G);
-    }
+    if (changed) this._fill();
+  }
+  _mods(e) {
+    let m = this.cache.get(e);
+    if (m) this.cache.delete(e); else m = genEdge(e);
+    this.cache.set(e, m);
+    return m;
+  }
+  _fill() {
+    const N = this.near, P = [], B = [], G = [], T = [], put = (m, f) => { P.push(m.P); B.push(m.B); G.push(m.G); T.push(f); };
+    this.swaps.sweep((e, f) => { if (f.to) this._wall(e, false, 0); });      // a wall that is gone leaves the shadow map too
+    for (const e of N) put(this._mods(e), this.swaps.m.get(e)?.s || 0);
+    for (const f of this.swaps.m.values()) if (f.m) put(f.m, -f.s);
     if (this.cache.size > 260) for (const k of this.cache.keys()) { if (this.cache.size <= 200) break; if (!N.has(k)) this.cache.delete(k); }
-    this.P.set(P); this.B.set(B); this.G.set(G);
+    this.P.set(P, T); this.B.set(B, T); this.G.set(G, T);
   }
 }
 

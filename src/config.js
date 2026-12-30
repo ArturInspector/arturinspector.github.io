@@ -186,6 +186,7 @@ export const FX_CFG = {
   yard: _flag('yard', true),     // reference yard: blade grass, aryk, leaf-shaped shadows, precise ground noise (src/realYard.js)
   lens: _flag('lens', true),     // eye adaptation, sun shafts and flare, blur at speed (src/lens.js)
   kit: _flag('kit', true),           // panel houses close by from cells made in Blender (src/panelKit.js)
+  towers: _flag('towers', true),     // high new houses from facade cells made in Blender (src/towers.js); 0: before
   details: _flag('details', true),   // lived-in details of houses and yards by rules (src/details.js)
   wet: _flag('wet', false),      // wet streets after rain (no rain particles)
   grain: 0.015,

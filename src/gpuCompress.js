@@ -62,11 +62,11 @@ export function installCompressor(renderer) {
   const none = { step: () => false, stats: { count: 0, beforeMB: 0, afterMB: 0 } };
   if (!gl.getExtension('EXT_texture_compression_bptc')) return none;
   const raw = {}; for (const k of ['bindTexture', 'deleteTexture', 'texStorage2D', 'texSubImage2D']) raw[k] = gl[k].bind(gl);
-  const queue = new Set(), stats = { count: 0, beforeMB: 0, afterMB: 0 }; let now = null, prog = null, fb = null, locs = null;
+  const queue = new Set(), stats = { count: 0, beforeMB: 0, afterMB: 0 }; let refused = 0, now = null, prog = null, fb = null, locs = null;
   gl.bindTexture = (target, t) => { if (target === T2) now = t; raw.bindTexture(target, t?.packed || t); };
   gl.deleteTexture = (t) => { if (!t) return; queue.delete(t); if (t.packed) { raw.deleteTexture(t.packed); t.packed = null; } raw.deleteTexture(t); };
   gl.texStorage2D = (target, levels, format, w, h) => {
-    if (target === T2 && now && format === SRGB8_A8 && w * h >= MIN && !(w % 4) && !(h % 4)) now.room = { levels, w, h, sent: 0 };
+    if (target === T2 && now && format === SRGB8_A8 && w * h >= MIN && !(w % 4) && !(h % 4)) now.room = { levels: Math.floor(levels), w, h, sent: 0 };      // three.js counts log2(1536) + 1 = 11.58 of them
     raw.texStorage2D(target, levels, format, w, h);
   };
   gl.texSubImage2D = (...a) => {
@@ -120,7 +120,10 @@ export function installCompressor(renderer) {
       if (n-- <= 0) break;
       queue.delete(t);
       const out = pack(t), mb = (t.room.w * t.room.h * (t.room.levels > 1 ? 4 / 3 : 1)) / 1e6;
-      if (gl.getError()) { raw.deleteTexture(out); queue.clear(); console.warn('gpuCompress: refused by the video card'); break; }
+      if (gl.getError()) {      // this one stays as it is; three in a row: the card cannot do it at all
+        raw.deleteTexture(out); console.warn(`gpuCompress: refused by the video card ${t.room.w}x${t.room.h}`); if (++refused > 2) { queue.clear(); break; } continue;
+      }
+      refused = 0;
       raw.deleteTexture(t); t.packed = out; stats.count++; stats.beforeMB += mb * 4; stats.afterMB += mb;
     }
     for (const [p, v] of unpack) gl.pixelStorei(p, v);

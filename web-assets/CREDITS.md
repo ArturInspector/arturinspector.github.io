@@ -89,3 +89,10 @@ Downloaded 2026-12-24 as glb, unchanged; clothes are recoloured at runtime.
 
 ## Fonts
 - fonts/Oswald-SemiBold.ttf: Oswald, SIL Open Font License 1.1, The Oswald Project Authors (github.com/googlefonts/OswaldFont)
+
+## Mountains
+- mountains/colour.jpg, kind.jpg: contains modified Copernicus Sentinel data 2026 (Sentinel-2 L2A, free and open; `scripts/build_mountain_colour.py`).
+- mountains/range.bin.gz, relief.jpg: AWS Terrain Tiles (Terrarium).
+
+## Code
+- `src/fade.js` (soft swap of houses): idea and parts of the shader from [almaty-3d](https://github.com/tokkozhin/almaty-3d), MIT License, Copyright (c) 2026 tokkozhin (text: LICENSE-almaty-3d.txt).

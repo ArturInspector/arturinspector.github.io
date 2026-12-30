@@ -123,7 +123,7 @@ async function boot() {
   if (!LITE) patchStreet();   // houses and trees in the reflections; same rule
   if (params.get('cheap') !== '0') skipFarLamps();
   const FRONTS = params.get('fronts') !== '0';   // ?fronts=0 = shops as they were
-  const CITY = !LITE && params.get('citylight') !== '0'; if (CITY) patchCityLight();   // ?citylight=0: before; light that knows the houses and crowns around (src/cityLight.js)
+  const CITY = params.get('citylight') !== '0'; if (CITY) patchCityLight();   // ?citylight=0: before; light that knows the houses and crowns around (src/cityLight.js)
   if (!LITE && params.get('uptown') !== '0') patchTerrain();   // hills (src/terrain.js)
   if (!LITE && params.get('crisp') !== '0') patchCrisp();   // no sparkle on bent normals (src/cladding.js)
   const canvas = document.getElementById('gl');
@@ -385,7 +385,6 @@ async function boot() {
     { id: 'time', group: 'Город', label: 'Время', options: () => [['day', 'День'], ['golden', 'Закат'], ['evening', 'Вечер']], get: () => (eveningWanted ? 'evening' : look.golden ? 'golden' : 'day'), set: (v) => { applyGolden(v === 'golden'); applyEvening(v === 'evening'); } },
     { id: 'volume', group: 'Звук', label: 'Игра', range: true, get: () => audio.volume * 100, set: (v) => audio.setVolume(v / 100) },
     { id: 'radio', group: 'Звук', label: 'Радио', range: true, get: () => Math.round(radio.baseVol * 100), set: (v) => radio.setVolume(v / 100) },
-    { id: 'nav', group: 'Звук', label: 'Навигатор', own: true, options: () => [['on', 'Говорит'], ['off', 'Молчит']], get: () => (free?.on === false ? 'off' : 'on'), set: (v) => { if (free && free.on !== (v === 'on')) free.set(v === 'on'); } },
     { id: 'mat', group: 'Звук', label: 'Мат', own: true, options: () => [['on', 'Как есть'], ['off', 'Запикать']], get: () => (dialogue.mat ? 'on' : 'off'), set: (v) => { if (dialogue.mat !== (v === 'on')) dialogue.toggleMat(); } },
     ...(LITE ? [] : [{ id: 'quality', group: 'Управление и картинка', label: 'Графика', options: () => [['sharp', 'Чётко'], ['high', 'Красиво'], ['low', 'Быстро']], get: () => (!look.highQuality ? 'low' : governor.pinned ? 'sharp' : 'high'), set: (v) => { if (look.highQuality !== (v !== 'low')) look.setQuality(v !== 'low'); builder.details?.setScale(v === 'low' ? 0.6 : 1); governor.pin(v === 'sharp'); } }]),
     { id: 'fps', group: 'Управление и картинка', label: 'Кадры в секунду', options: () => [['on', 'Видно'], ['off', 'Скрыты']], get: () => (fpsEl.hidden ? 'off' : 'on'), set: (v) => { fpsEl.hidden = v !== 'on'; } },
@@ -768,7 +767,9 @@ async function boot() {
   const $id = (id) => document.getElementById(id);
   // the start screen: three ways into the city. Nothing waits for the sounds
   const begin = (what) => {
-    startGame(true, true);
+    startGame(true, what === 'work');
+    // a drive is a drive: the Camry on the avenue, by the square, and the moped of the courier out of sight
+    if (what === 'ride') { const d = nav.closestDriveNode(150, 50); car.teleport(d.x, d.z, d.yaw, d.y); player.camYaw = d.yaw + Math.PI; player._pivInit = false; }
     if (what === 'work') work(false);
     else if (what === 'race') race.menu(TITLE ? '' : params.get('race') || '');
     else hud.showToast(MOBILE ? 'Води левым пальцем: вверх — газ, вбок — руль' : 'W A S D — ехать. Tab — места, гонка и работа', 7);
@@ -791,6 +792,7 @@ async function boot() {
   const work = (fresh) => {
     if (hud.phoneOpen) hud.togglePhone();
     hud.setMode(true);
+    if (player.driving) { const { x, z } = car.position; player.enterBike(); goTo({ x, z, look: [x + Math.sin(car.yaw) * 40, z + Math.cos(car.yaw) * 40] }); }   // the bag is on the moped
     story.startWork(fresh);
     saved = true;
   };

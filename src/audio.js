@@ -141,7 +141,6 @@ export class AudioSystem {
       });
       delivery.on('failed', () => this.play('ui_error', -4));
       dialogue.onLineStarted((line) => this._onLine(line));
-      guide.onNavLine(() => this.play('ui_tab', -10, 1.3));
     } catch (e) {
       console.warn('Web Audio init skipped:', e);
     }

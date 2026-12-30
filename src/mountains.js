@@ -3,7 +3,8 @@ import { HAZE_GLSL } from './goldenSky.js';
 import { LIFT_FN } from './terrain.js';
 import { NOISE_GLSL, HEIGHT_SMOG_GLSL } from './shaders.js';
 
-// The Ala-Too range on the southern skyline: real heights (scripts/build_mountains.py), three tiers like in life. Green
+// The Ala-Too range on the southern skyline: real heights (scripts/build_mountains.py), real colour (scripts/build_mountain_colour.py,
+// contains modified Copernicus Sentinel data 2026), three tiers like in life. Green
 // hills right behind the city, dark blue foothills, then the snowy crest. Its depth is squeezed the way a long lens does
 // it, so the crest stands as tall over the streets as people remember it.
 const URL_ROOT = '/web-assets/mountains/';
@@ -45,10 +46,10 @@ vec3 hillLight(vec3 n, vec3 sun, float night) {
 const SKYLINE = new URLSearchParams(globalThis.location?.search || '').get('skyline') !== '0';   // the near hills give way to the foothills of skyline.js
 export const airUniforms = { uAir: { value: new THREE.Color(0.47, 0.60, 0.77) }, uAirK: { value: 1 }, uAirSun: { value: new THREE.Vector4(0, 1, 0, 0) } };
 
-function rangeMaterial(sat, relief, shared) {
+function rangeMaterial(sat, relief, kind, shared) {
   return new THREE.ShaderMaterial({
     uniforms: {
-      tSat: { value: sat }, tRelief: { value: relief }, ...airUniforms,
+      tSat: { value: sat }, tRelief: { value: relief }, tKind: { value: kind }, ...airUniforms,
       uNight: shared.uNight, uSmog: shared.uSmog, uSnow: shared.uSnow, uAutumn: shared.uAutumn, uSunDir: shared.uSunDir,
     },
     fog: false,
@@ -75,7 +76,7 @@ function rangeMaterial(sat, relief, shared) {
       ${HEIGHT_SMOG_GLSL}
       ${RANGE_AIR}
       ${HILL_GLSL}
-      uniform sampler2D tSat, tRelief;
+      uniform sampler2D tSat, tRelief, tKind;
       uniform float uNight, uSmog, uSnow, uAutumn;
       uniform vec3 uSunDir;
       varying vec2 vUv;
@@ -86,21 +87,22 @@ function rangeMaterial(sat, relief, shared) {
         n.y = sqrt(max(0.05, 1.0 - dot(n.xz, n.xz)));
         float y = vWorld.y, steep = 1.0 - n.y;
         float n1 = vnoise(vWorld.xz * 0.0042), n2 = vnoise(vWorld.xz * vec2(0.019, 0.034)), n3 = vnoise(vWorld.xz * 0.0013), n4 = vnoise(vWorld.xz * vec2(0.055, 0.09));
-        float sat = dot(texture2D(tSat, vUv).rgb, vec3(0.30, 0.59, 0.11));
+        vec3 sat = texture2D(tSat, vUv).rgb, kind = texture2D(tKind, vUv).rgb;   // colour from space; spruce, rock, lasting snow
 
-        // hills: grass, darker brush on the shaded sides of the gullies, straw in autumn
-        vec3 col = hillCol(smoothstep(0.46, 0.66, r.b + (n2 - 0.5) * 0.25 + smoothstep(700.0, 1900.0, y) * 0.14), n1, 0.62 + 1.5 * sat, uAutumn);
-        float far = smoothstep(1800.0, 4500.0, length(vWorld - cameraPosition));
-        col = mix(col, vec3(0.255, 0.205, 0.120) * (0.55 + 1.3 * sat), 0.62 * far * (1.0 - smoothstep(0.1, 0.5, uSnow)));   // burnt grass, as seen from the city in September
-        // alpine meadow gives way to rock
-        vec3 rock = mix(vec3(0.070, 0.074, 0.084), vec3(0.150, 0.143, 0.136), n2) * (0.7 + 0.9 * sat);
-        col = mix(col, rock, smoothstep(1500.0, 2700.0, y + (n1 - 0.5) * 700.0 + steep * 900.0));
+        // what grows and lies there in July; the shade in the picture is taken out already, the light below is ours
+        vec3 col = sat * 0.62 * (0.84 + 0.16 * n1 + 0.16 * n4);
+        float lum = dot(sat, vec3(0.30, 0.59, 0.11)), green = smoothstep(0.004, 0.045, sat.g - max(sat.r, sat.b)) * (1.0 - kind.r);
+        float dry = clamp(uAutumn * 1.3 - 0.16, 0.0, 1.0) * (1.0 - smoothstep(0.1, 0.5, uSnow));
+        col = mix(col, vec3(0.92, 0.70, 0.36) * lum, green * dry * 0.85);
+        col *= 1.0 - 0.22 * smoothstep(0.50, 0.68, r.b + (n2 - 0.5) * 0.25);       // brush in the gullies, finer than the picture shows
+        col *= mix(vec3(1.0), vec3(0.88, 0.92, 1.0), kind.g);                       // bare rock is cooler than clay
         // snow: streaks reach far down the gullies, ribs stay bare almost to the top; in winter it covers everything
         float line = mix(3150.0, -900.0, smoothstep(0.1, 0.8, uSnow));
         float h = (y - line + (n3 - 0.5) * 700.0) / 1500.0;
         float snow = smoothstep(0.44, 0.60, r.b * 0.86 + clamp(h, -0.6, 0.62) * 0.62 + (n2 - 0.5) * 0.10 + (n4 - 0.5) * 0.14);
         snow *= mix(1.0, 0.86, smoothstep(0.35, 0.60, steep) * step(uSnow, 0.4));
         snow *= smoothstep(-1700.0, -900.0, y - line);
+        snow = max(snow * (1.0 - 0.6 * kind.r), smoothstep(0.3, 0.7, kind.b));
         col = mix(col, mix(vec3(0.80, 0.85, 0.92), vec3(0.62, 0.68, 0.78), smoothstep(0.1, 0.8, uSnow)), snow);
 
         col *= hillLight(n, uSunDir, uNight);
@@ -112,10 +114,11 @@ function rangeMaterial(sat, relief, shared) {
 }
 
 export async function buildMountains(loadTex, shared, scene) {
-  const [buf, sat, relief] = await Promise.all([
+  const [buf, sat, relief, kind] = await Promise.all([
     fetch(`${URL_ROOT}range.bin.gz`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }),
-    loadTex('/assets/textures/alatoo_satellite_2k.jpg', { srgb: true, flipY: false, repeat: false }),
-    loadTex('/web-assets/mountains/relief.jpg', { srgb: false, flipY: false, repeat: false }),
+    loadTex(`${URL_ROOT}colour.jpg`, { srgb: true, flipY: false, repeat: false }),
+    loadTex(`${URL_ROOT}relief.jpg`, { srgb: false, flipY: false, repeat: false }),
+    loadTex(`${URL_ROOT}kind.jpg`, { srgb: false, flipY: false, repeat: false }),
   ]);
   const h = new Uint8Array(buf, 0, 2);   // some hosts unpack .gz on the way
   const raw = h[0] === 0x1f && h[1] === 0x8b ? await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : buf;
@@ -132,7 +135,7 @@ export async function buildMountains(loadTex, shared, scene) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2, true));
   g.setIndex(new THREE.BufferAttribute(new Uint32Array(raw, at, nt * 3), 1));
   relief.anisotropy = sat.anisotropy = 8;
-  const m = new THREE.Mesh(g, rangeMaterial(sat, relief, shared));
+  const m = new THREE.Mesh(g, rangeMaterial(sat, relief, kind, shared));
   m.name = 'AlaTooRange';
   m.renderOrder = 5;                     // almost always behind houses and trees: draw it after them
   g.computeBoundingSphere();

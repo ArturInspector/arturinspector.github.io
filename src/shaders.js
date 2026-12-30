@@ -773,7 +773,7 @@ _rough = max(_rough, 0.8 * _dust);` : 'vec3 _yc = _col * 0.66;'}
 // dry asphalt is matt and a little warm: with a gloss it took on the blue of the sky (street photos, August 2025)
 float _dryA = (1.0 - smoothstep(0.2, 0.5, uWetness)) * (1.0 - uSnow);
 _rough = max(_rough, 0.90 * _dryA * (1.0 - _water));
-_yc = mix(_yc, vec3(dot(_yc, vec3(0.333))) * vec3(${cityOn.yes ? '1.0, 0.985, 0.955' : '0.93, 0.975, 1.03'}), 0.85 * _dryA);
+_yc = mix(_yc, vec3(dot(_yc, vec3(0.333))) * vec3(${cityOn.yes && !cityOn.small ? '1.0, 0.985, 0.955' : '0.93, 0.975, 1.03'}), 0.85 * _dryA);
 ${'if (inApron(vWPos.xz)) _col = mix(_col, vec3(dot(_col, vec3(0.333))) * vec3(1.10, 1.02, 0.95), 0.6);'}
 float _nrA = 1.0 - smoothstep(3.0, 22.0, length(vWPos - cameraPosition));
 if (_nrA > 0.0 && uSnow < 0.5) {   // stones of the mix, a few paces round the camera: light chips and dark binder between them

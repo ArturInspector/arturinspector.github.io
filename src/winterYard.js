@@ -242,7 +242,7 @@ export class WinterYard {
       if (this.job && data.id === this.job.id) this.job.receive(data);
     };
     this.worker.postMessage({ src: {
-      asia: { rect: WINTER.rect, hard: WINTER.hard, roads: WINTER.roads, walks: WINTER.walks }, aryk: [ARYK.a, ARYK.b], quarters: this.quarters, lots: (d.lots || []).filter((l) => inQ([l.x, l.z])).map((l) => [l.x, l.z, l.yaw, l.w]),
+      asia: { rect: WINTER.rect, hard: WINTER.hard, flat: WINTER.flat || [], roads: WINTER.roads, walks: WINTER.walks }, aryk: [ARYK.a, ARYK.b], quarters: this.quarters, lots: (d.lots || []).filter((l) => inQ([l.x, l.z])).map((l) => [l.x, l.z, l.yaw, l.w]),
       blocks: d.block_rings.filter((b) => some(b.outer)).map((b) => ({ outer: b.outer, holes: b.holes })), walls: buildings.map((b) => ({ outer: xy(b.outer) })),
       parked: d.parked.filter(inQ).map((p) => p.slice(0, 3)), trees: xy(d.trees.filter(inQ)), peds: d.ped_paths.map((l) => l.pts || l).filter((p) => p.length > 1 && some(p)).map(xy),
     } });

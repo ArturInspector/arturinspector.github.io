@@ -7,16 +7,19 @@
 import * as THREE from 'three';
 
 const CROWNS = 256;                                                  // side of a square of trees, metres
-const N = 1024, T = 64, RING = N / T, PAD = 64, SRC = 256;           // map (1 m a texel), tile, tiles across, margin seen round a tile, its height picture
+// phones get a smaller map of 2 m a texel, both bounces in one layer, and a tile now and then: a sixteenth of the memory, a quarter of the work a tile
+const SMALL = typeof location !== 'undefined' && /[?&]lite=1/.test(location.search);
+const N = SMALL ? 512 : 1024, T = 64, M = SMALL ? 2 : 1, TX = T / M, RING = N / T, PAD = 64, SRC = SMALL ? 128 : 256;      // side of the map and of a tile in metres, metres a texel, texels a tile, tiles across, margin seen round a tile, its height picture
+const LAYERS = SMALL ? 3 : 4, SUN = LAYERS - 1;                        // sky, bounce (ground, walls), sun
 const LEVELS = [0.5, 4, 10, 20], REACH = (RING / 2 - 1) * T;         // metres above the ground; where the map is surely ready
 const same = (o) => { o.clone = () => o; return o; };                // three.js clones the uniforms of every material: these stay one object
 
-const map = new THREE.WebGLArrayRenderTarget(N, N, 4, { depthBuffer: false, type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: false });
+const map = new THREE.WebGLArrayRenderTarget(N / M, N / M, LAYERS, { depthBuffer: false, type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: false });
 map.texture.isRenderTargetTexture = false;                            // else cloneUniforms() drops it
 same(map.texture);
 export const cityUniforms = { cityTex: { value: map.texture }, uCity: { value: same(new THREE.Vector4(0, 0, 0, 1)) } };   // x, z of the camera, strength, bounce
 
-export const cityOn = { yes: false };   // for look.js, before the map itself is there
+export const cityOn = { yes: false, small: SMALL };   // for look.js, before the map itself is there
 
 export function patchCityLight() {
   const C = THREE.ShaderChunk; cityOn.yes = true;
@@ -36,7 +39,8 @@ vec4 cityLight( vec3 view, vec3 n ) {
   vec2 q = ( p.xz + w.xz * 1.5 ) / ${N.toFixed(1)};
   vec3 a = clamp( ( vec3( p.y ) - vec3( ${LEVELS.slice(0, 3).map((v) => v.toFixed(1)).join(', ')} ) ) / vec3( ${[0, 1, 2].map((i) => (LEVELS[i + 1] - LEVELS[i]).toFixed(1)).join(', ')} ), 0.0, 1.0 );
   vec4 h = vec4( 1.0 - a.x, a.x - a.y, a.y - a.z, a.z );
-  vec4 r = vec4( dot( texture( cityTex, vec3( q, 0.0 ) ), h ), dot( texture( cityTex, vec3( q, 1.0 ) ), h ), dot( texture( cityTex, vec3( q, 2.0 ) ), h ), dot( texture( cityTex, vec3( q, 3.0 ) ), h ) );
+  ${SMALL ? `vec4 r = vec4( dot( texture( cityTex, vec3( q, 0.0 ) ), h ), 0.0, dot( texture( cityTex, vec3( q, 1.0 ) ), h ) * ( 1.0 - 0.5 * max( w.y, 0.0 ) ), dot( texture( cityTex, vec3( q, 2.0 ) ), h ) );`
+    : 'vec4 r = vec4( dot( texture( cityTex, vec3( q, 0.0 ) ), h ), dot( texture( cityTex, vec3( q, 1.0 ) ), h ), dot( texture( cityTex, vec3( q, 2.0 ) ), h ), dot( texture( cityTex, vec3( q, 3.0 ) ), h ) );'}
   float up = smoothstep( 0.0, 0.9, w.y );
   r.x = clamp( r.x / mix( 0.56, 0.96, up ), 0.10, 1.12 );            // half of the sky of a wall is taken by its own house
   r.y *= 0.5 - 0.5 * w.y;
@@ -82,7 +86,7 @@ export class CityLight {
     const near = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false };
     this.src = new THREE.WebGLRenderTarget(SRC, SRC, { ...near, type: THREE.HalfFloatType });
     this.lit = new THREE.WebGLRenderTarget(SRC, SRC, near);
-    this.rays = new THREE.WebGLRenderTarget(T + 2, T + 2, { ...near, count: 3, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.rays = new THREE.WebGLRenderTarget(TX + 2, TX + 2, { ...near, count: 3, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 10);
     this.uSrc = { value: new THREE.Vector4() }; this.uTile = { value: new THREE.Vector4() }; this.uSun = { value: this.sun }; this.uLayer = { value: 0 };
     this._shapes(polys, trees);
@@ -102,7 +106,7 @@ void main() {
 layout( location = 0 ) out vec4 oSky; layout( location = 1 ) out vec4 oLow; layout( location = 2 ) out vec4 oWall;
 float lit( vec2 p, float y ) { vec4 l = textureLod( tL, ( p - uSrc.xy ) * uSrc.z, 0.0 ); vec3 a = clamp( ( vec3( y ) - LV.xyz ) / ( LV.yzw - LV.xyz ), 0.0, 1.0 ); return dot( l, vec4( 1.0 - a.x, a.x - a.y, a.y - a.z, a.z ) ); }
 void main() {
-  ivec2 ip = ivec2( gl_FragCoord.xy ); vec2 p0 = uTile.xy + ( vec2( ip ) - 0.5 );
+  ivec2 ip = ivec2( gl_FragCoord.xy ); vec2 p0 = uTile.xy + ( vec2( ip ) - 0.5 ) * ${M.toFixed(1)};
   float turn = ( float( ( ip.x & 1 ) + 2 * ( ip.y & 1 ) ) + 0.5 ) * 0.25 * 0.6981;
   vec2 sunH = uSun.xz / max( length( uSun ), 0.01 ); vec4 rSky = vec4( 0.5 ), rLow = vec4( 0.0 ), rWall = vec4( 0.0 );
   for ( int j = 0; j < 4; j ++ ) {
@@ -131,14 +135,14 @@ void main() {
     }
     rSky[ j ] = sky / 9.0; rWall[ j ] = wall / 9.0 * 2.0; rLow[ j ] = low / 9.0 * 2.0;      // light is kept doubled: more steps for the dark end
   }
-  oSky = rSky; oLow = rLow; oWall = rWall;
+  oSky = rSky; oLow = ${SMALL ? 'rLow * 0.5 + rWall' : 'rLow'}; oWall = rWall;
 }`, { ...u, tL: { value: this.lit.texture } });
     const copy = (n) => raw(`uniform sampler2D tR; uniform vec4 uTile; uniform int uLayer; out vec4 o;
-void main() { ivec2 c = ivec2( vUv * ${T.toFixed(1)} ) + 1;
-  if ( uLayer == 3 ) { o = textureLod( tH, ( uTile.xy + vUv * ${T.toFixed(1)} - uSrc.xy ) * uSrc.z, 0.0 ); return; }
+void main() { ivec2 c = ivec2( vUv * ${TX.toFixed(1)} ) + 1;
+  if ( uLayer == ${SUN} ) { o = textureLod( tH, ( uTile.xy + vUv * ${T.toFixed(1)} - uSrc.xy ) * uSrc.z, 0.0 ); return; }
   o = vec4( 0.0 ); for ( int y = - 1; y < 2; y ++ ) for ( int x = - 1; x < 2; x ++ ) o += texelFetch( tR, c + ivec2( x, y ), 0 ) * float( ( 2 - abs( x ) ) * ( 2 - abs( y ) ) ) / 16.0; }`,
-    { ...u, tH: { value: n < 3 ? null : this.lit.texture }, tR: { value: this.rays.textures[Math.min(n, 2)] }, uLayer: { value: n } });
-    this.mCopy = [0, 1, 2, 3].map(copy);
+    { ...u, tH: { value: n < SUN ? null : this.lit.texture }, tR: { value: this.rays.textures[Math.min(n, 2)] }, uLayer: { value: n } });
+    this.mCopy = Array.from({ length: LAYERS }, (_, n) => copy(n));
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
     this.tri = new THREE.Mesh(g, this.mLit); this.tri.frustumCulled = false; this.quad = new THREE.Scene(); this.quad.add(this.tri); this.quad.matrixWorldAutoUpdate = false;
     renderer.initRenderTarget(map);
@@ -181,8 +185,8 @@ void main() { ivec2 c = ivec2( vUv * ${T.toFixed(1)} ) + 1;
     for (let a = c(x0); a <= c(x0 + w); a++) for (let b = c(z0); b <= c(z0 + w); b++) { const o = this.crowns.get(`${a},${b}`); if (o) { o.visible = true; this.near.push(o); } }
     r.setRenderTarget(this.src); r.clear(); r.render(this.shapes, this.cam);
     draw(this.mLit, this.lit); draw(this.mRays, this.rays);
-    const m = (v) => ((v % RING) + RING) % RING; map.viewport.set(m(ix) * T, m(iz) * T, T, T); map.scissor.copy(map.viewport); map.scissorTest = true;
-    for (let i = 0; i < 4; i++) draw(this.mCopy[i], map, i);
+    const m = (v) => ((v % RING) + RING) % RING; map.viewport.set(m(ix) * TX, m(iz) * TX, TX, TX); map.scissor.copy(map.viewport); map.scissorTest = true;
+    for (let i = 0; i < LAYERS; i++) draw(this.mCopy[i], map, i);
     this.stats.tiles++;
   }
 
@@ -199,10 +203,11 @@ void main() { ivec2 c = ivec2( vUv * ${T.toFixed(1)} ) + 1;
       if (this.have[s] !== k) todo.push([(ix + 0.5 - x / T) ** 2 + (iz + 0.5 - z / T) ** 2, ix, iz, s, k]);
     }
     if (!todo.length) { this.done = key; return 0; }
+    if (SMALL && n === 1 && todo.length < 40 && (this.skip = (this.skip || 0) + 1) % 4) return todo.length;
     todo.sort((a, b) => a[0] - b[0]);
     const r = this.r, rt = r.getRenderTarget(), layer = r.getActiveCubeFace(), auto = r.autoClear, col = r.getClearColor(new THREE.Color()), al = r.getClearAlpha(), tone = r.toneMapping, sh = r.shadowMap.enabled;
     r.autoClear = false; r.setClearColor(0x000000, 0); r.shadowMap.enabled = false;
-    for (const [, ix, iz, s, k] of todo.slice(0, todo.length > 60 ? Math.max(n, 6) : n)) { this._tile(ix, iz); this.have[s] = k; }
+    for (const [, ix, iz, s, k] of todo.slice(0, todo.length > 60 && !SMALL ? Math.max(n, 6) : n)) { this._tile(ix, iz); this.have[s] = k; }
     r.setRenderTarget(rt, layer); r.autoClear = auto; r.setClearColor(col, al); r.toneMapping = tone; r.shadowMap.enabled = sh;
     return todo.length;
   }

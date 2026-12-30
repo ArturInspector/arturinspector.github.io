@@ -3,7 +3,7 @@ import { NavSystem } from './nav.js';
 import { DeliveryState } from './delivery.js';
 import { clamp } from './config.js';
 
-// Minimalist AR ground lane hints (next 55 m only — no loud yellow arrow spam!) + TriGIS lines.
+// Minimalist AR ground lane hints (next 55 m only — no loud yellow arrow spam!).
 const MAX_CHEVRONS = 16;
 const AHEAD = 56.0;
 
@@ -24,11 +24,7 @@ export class RouteGuide {
     this.plan = [];
     this._seg = 0;
     this._t = 0;
-    this._navCd = 0;
     this._saidArrive = false;
-    this._saidTurn = null;
-    this._reroutes = 0;
-    this._navListeners = [];
     this.goal = null;
 
     // Subtle slim minimalist lane chevron "^" pointing along +Z
@@ -52,16 +48,6 @@ export class RouteGuide {
     this.im.count = 0;
     this.im.frustumCulled = false;
     scene.add(this.im);
-  }
-
-  onNavLine(fn) { this._navListeners.push(fn); }
-
-  _say(pool, extra = {}, force = false) {
-    if (!this.dialogue || (this._navCd > 0 && !force)) return;
-    const l = this.dialogue.pick(pool, extra);
-    if (!l) return;
-    this._navCd = 9.0;
-    this._navListeners.forEach((fn) => fn(l.text));
   }
 
   // Nearest place on the planned line ahead: moves this._seg along, returns the distance to the line
@@ -118,19 +104,11 @@ export class RouteGuide {
     const key = `${tp[0].toFixed(1)},${tp[2].toFixed(1)}`;
     const mode = this.player.driving ? true : (this.player.biking ? 'bike' : false);
     this._t -= dt;
-    this._navCd = Math.max(0, this._navCd - dt);
     const line = goal?.path;                                     // a race: the way is given, nothing to find or to say
     const off = !line && this._track(me.x, me.z) > (this.player.driving ? 12 : 7) && this._t <= 0;
 
     if (line) { this.plan = line; this._seg = goal.seg; this._targetKey = ''; } else if (key !== this._targetKey) {
       this._saidArrive = false;
-      this._saidTurn = null;
-      if (goal) this._say('nav_go', { place: goal.label }, true);
-      else this._say('nav_start');
-    } else if (off && mode && mode === this._mode && this._navCd <= 0 && this.route.length > 1 && !this._offSaid) {
-      this._offSaid = true;
-      this._reroutes++;
-      if (this._reroutes % 2 === 1) this._say('nav_reroute');
     }
 
     if (!line && (key !== this._targetKey || off || mode !== this._mode)) {
@@ -140,7 +118,6 @@ export class RouteGuide {
       this.nav.y = me.y;
       this.plan = mode !== true && this._clear(me, tp) ? [[me.x, me.z], [tp[0], tp[2]]] : this.nav.route(me.x, me.z, tp[0], tp[2], mode);
       this._seg = 0;
-      this._offSaid = false;
     }
 
     // What is left of the plan: from the player to the end of the current piece and on
@@ -151,31 +128,11 @@ export class RouteGuide {
     nt.street = nt.dir !== 0 ? this.nearestStreet(...this._pointAt(nt.dist + 15)) : '';
     this.turn = nt;
 
-    // TriGIS callouts
-    const dGoal = Math.hypot(me.x - tp[0], me.z - tp[2]);
-    if (line) { /* silent */ } else if (dGoal < 28 && !this._saidArrive) {
+    if (!line && goal && !this._saidArrive && Math.hypot(me.x - tp[0], me.z - tp[2]) < 28) {
       this._saidArrive = true;
-      if (goal) {
-        this._say('nav_here', { place: goal.label }, true);
-        this.goal = null;
-        this.onArrive?.(goal);
-        return;
-      }
-      this._say('nav_arrive', {}, true);
-    } else if (nt.dir !== 0) {
-      const lo = this.player.driving ? 35 : 15;
-      const hi = this.player.driving ? 160 : 60;
-      if (nt.dist >= lo && nt.dist <= hi) {
-        const at = this._pointAt(nt.dist);
-        if (!this._saidTurn || Math.hypot(at[0] - this._saidTurn[0], at[1] - this._saidTurn[1]) > 20) {
-          this._saidTurn = at;
-          this._say('nav_turn', {
-            dist: Math.round(nt.dist / 10) * 10,
-            side: nt.dir > 0 ? 'направо' : 'налево',
-            street: nt.street || 'Улица без названия, как и всё хорошее',
-          }, true);
-        }
-      }
+      this.goal = null;
+      this.onArrive?.(goal);
+      return;
     }
 
     // Place subtle ground lane hints

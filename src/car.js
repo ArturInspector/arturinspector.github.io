@@ -1,3 +1,4 @@
+import { MOBILE } from './touch.js';
 import { grade } from './terrain.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -235,12 +236,12 @@ export class PlayerCar {
   }
 
   update(dt, keys) {
-    let thr = 0, rev = 0, steerIn = 0, hand = false;
+    let thr = 0, rev = 0, steerIn = 0, hand = false, foot = false;
     if (this.active) {
       thr = keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0;
       rev = keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0;
       steerIn = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
-      hand = keys.has('Space');
+      if (MOBILE) foot = keys.has('Space'); else hand = keys.has('Space');      // «Тормоз» on a phone is the pedal: the handbrake took 45 m from 60 km/h and spun the car round
     }
     this.throttle = thr;
 
@@ -250,8 +251,8 @@ export class PlayerCar {
     if (thr && vWas > -0.8) this._rev = false; else if (rev && vWas < 0.8) this._rev = true;
     const back = this._rev, gas = back ? rev : thr, stop = back ? thr : rev, idle = !this.active || (!gas && !stop && Math.abs(vWas) < 0.6);
     const inp = this._inp ??= {};
-    inp.thr = gas && !(hand && !gas) ? 1 : 0; inp.brk = stop ? 1 : idle ? 0.4 : 0; inp.hand = hand; inp.dir = back ? -1 : 1; inp.steer = steerIn;
-    const lamp = stop ? 1 : 0;
+    inp.thr = gas && !foot ? 1 : 0; inp.brk = stop || foot ? 1 : idle ? 0.4 : 0; inp.hand = hand; inp.dir = back ? -1 : 1; inp.steer = steerIn;
+    const lamp = stop || foot ? 1 : 0;
     const slope = this.active && (gas || this.speed > 0.4) ? grade(here.x, here.z, fx, fz) : 0;
     const newVFwd = this.drive.step(this, dt, inp, slope + Math.min(0.05, (this.jolt || 0) * 0.4) * clamp(vWas, -1, 1), !this.physics.relief || this.physics.relief(here.x, here.z) === null);
     this.engineForce = gas ? this.drive.torque * 12 : 0;

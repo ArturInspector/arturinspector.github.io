@@ -186,7 +186,7 @@ export class WildJobs {
     if (this.leaving) { this.leaving.t += dt; this._convoy(this.leaving, dt, 11); this._sendOff(false); }
     const j = this.job;
     if (j) { if (!this.story.freeDrive) { this.stop(); return; } j.t += dt; if (j.id === 'ram') this._ramStep(j, dt); else this._wedStep(j, dt); return; }
-    if (!this.story.freeDrive || this.blocked() || this.ask.on || this.player.fallen || (this.offerT -= dt) > 0) return;
+    if (!this.story.freeDrive || this.blocked() || this.ask.on || this.player.fallen || !this.player.biking || (this.offerT -= dt) > 0) return;   // jobs are for the moped, in the car nobody calls
     const id = this.nextJob++ % 2 ? 'wed' : 'ram'; this.offerT = 100;
     this.audio.play('ui_ring', -6);
     this.ask.show(id === 'ram' ? { who: 'Дядя Болот', title: 'Звонит дядя Болот', note: 'Отвези барана на той. 1500 сом. Баран живой.', yes: 'Везу', no: 'Нет', time: 14, done: (y) => y && this.start('ram') }
