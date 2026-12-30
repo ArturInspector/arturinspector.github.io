@@ -9,11 +9,13 @@ import { Drivers } from './drivers.js';
 import { randomPaint, getCarShadowParts, isBodyPaintMat, getSharedGlass, byShare } from './cars.js';
 import { Chassis, hubsOf } from './chassis.js';
 import { FleetDraw, PLATES } from './fleet.js';
+import { drawPlate } from './plates.js';
 
 // Port of ChuyLife.gd (incl. commit 48678f8 ring recycler + 1fa1009 lamp inset):
 // - 60 AI cars (incl. green Zhongtong CNG buses) recycled into 80–260m ring around player
 // - 70 animated pedestrians recycled into 40–130m ring; far ones freeze mixers & shadows!
 const CAR_COUNT = 60;
+const Q = new URLSearchParams(globalThis.location?.search || ''), THRIFT = Q.get('lite') === '1' && Q.get('thrift') !== '0';   // phones: a car beyond 80 m thinks every other frame, for two
 const PED_COUNT = 70;
 const CAR_RECYCLE_FAR = 330.0;
 const CAR_SPAWN_MIN = 80.0;
@@ -57,7 +59,7 @@ export function busTail(len) {
   r('#11161a', 40, 58, 432, 150); r('#27323a', 52, 70, 408, 60);
   r('#0a5c60', 96, 250, 320, 132); for (let i = 0; i < 9; i++) r('#083f42', 106, 258 + i * 14, 300, 6);
   for (const x of [18, 446]) { r('#b3130f', x, 250, 48, 66); r('#d9780f', x, 320, 48, 28); r('#d8d8d4', x, 352, 48, 24); }
-  r('#f0f0ea', 196, 410, 120, 28); r('#15171a', 204, 416, 104, 16); r('#1a1d20', 0, 462, 512, 50);
+  drawPlate(g, 196, 411, 120, 26, 77); r('#1a1d20', 0, 462, 512, 50);
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   const geo = new THREE.PlaneGeometry(2.42, 2.5); geo.rotateY(Math.PI); geo.translate(0, 1.72, -len * 0.5 - 0.03);
   _tail = [geo, new THREE.MeshStandardMaterial({ map: t, roughness: 0.4, metalness: 0.1 })];
@@ -971,8 +973,9 @@ export class StreetLife {
     }
   }
 
-  update(dt) {
+  update(step) {
     if (!this.lanes.length) return;
+    let dt = step, odd = this._odd = (this._odd || 0) ^ 1;
     const fp = this.focusRef?.getFocusPosition?.() || { x: 1e6, z: 1e6 };
     const pc = this.playerCarRef?.position || { x: 1e6, z: 1e6 };
     let wCount = 0;
@@ -981,6 +984,12 @@ export class StreetLife {
     const users = this._roadUsers(dt, fp, pc);
 
     for (const c of this.cars) {
+      dt = step;
+      if (THRIFT) {
+        odd ^= 1;
+        if (odd && !c.owed && c.lane >= 0 && c.far && !c.bus && !c.pass && !c.kick) { c.owed = step; continue; }
+        dt += c.owed || 0; c.owed = 0;
+      }
       if (c.lane < 0) {
         c.node.visible = false;
         if (this.closed) continue;                          // the streets are closed for a race
@@ -1213,7 +1222,7 @@ export class StreetLife {
       }
       c.prevYaw = c.yaw;
     }
-    this._tick = (this._tick || 0) + 1;
+    dt = step; this._tick = (this._tick || 0) + 1;
     for (const c of this.cars) if (c.lane >= 0 && c.node.visible) this._ride(c, dt, (c.node.position.x - fp.x) ** 2 + (c.node.position.z - fp.z) ** 2);
     this.fleetDraw?.step(fp, (this.shared?.uNight?.value || 0) > 0.22, this._now);
     if (this.farIm) {

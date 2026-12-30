@@ -698,7 +698,7 @@ export class LookSystem {
     this.fog.density = this._fogBase * (1 - 0.62 * Math.min(1, Math.max(0, camHeight() - 190 + this.camera.position.y * 0.5) / 260));
     // Snap shadow target to exact shadow-map texel step so edges NEVER swim or shimmer!
     const frustumW = this.sun.shadow.camera.right - this.sun.shadow.camera.left;
-    const texelStep = Math.max(0.05, frustumW / this.sun.shadow.mapSize.x) * 8;
+    const texelStep = this.shadowGrid || Math.max(0.05, frustumW / this.sun.shadow.mapSize.x) * 8;
     const sx = Math.round(focusPos.x / texelStep) * texelStep;
     const sz = Math.round(focusPos.z / texelStep) * texelStep;
     if (sx !== this._lastSunX || sz !== this._lastSunZ) {

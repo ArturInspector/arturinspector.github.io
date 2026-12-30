@@ -2,6 +2,7 @@ import { lighter, shade } from './lod.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createCarpaintMaterial } from './shaders.js';
+import { drawPlate, plateParts } from './plates.js';
 
 // Real street cars made by scripts/blender/build_fleet.py. No textures: colour, roughness and metal live in the vertices,
 // so every model shares the same materials and is drawn in instances. Per car: dirt, window tint, plate, lit lamps.
@@ -54,19 +55,9 @@ function patch(mat, name, lit, edit) {
 }
 
 function plateTexture() {
-  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 1024;
-  const g = cv.getContext('2d'), L = 'ABCEHKMOPTX';
-  g.textBaseline = 'middle'; g.textAlign = 'center';
-  for (let i = 0; i < PLATES; i++) {
-    const x = (i % 4) * 256, y = Math.floor(i / 4) * 64, q = (n) => L[(i * 7 + n * 5 + (i >> 2) * 3) % L.length];
-    g.fillStyle = '#f2f2ec'; g.fillRect(x, y, 256, 64);
-    g.strokeStyle = '#17191c'; g.lineWidth = 3; g.strokeRect(x + 3, y + 5, 250, 54);
-    g.fillStyle = '#17191c'; g.font = 'bold 34px "DejaVu Sans Condensed", "Arial Narrow", Arial';
-    g.fillText(`0${1 + (i * 5) % 8}`, x + 30, y + 34);
-    g.fillStyle = '#d0142c'; g.fillRect(x + 54, y + 13, 32, 19); g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(x + 70, y + 22.5, 5.5, 0, 7); g.fill();
-    g.fillStyle = '#17191c'; g.font = 'bold 15px "DejaVu Sans", Arial'; g.fillText('KG', x + 70, y + 45);
-    g.font = 'bold 40px "DejaVu Sans Condensed", "Arial Narrow", Arial'; g.fillText(`${100 + ((i * 317 + 131) % 899)}${q(1)}${q(2)}${q(3)}`, x + 170, y + 35, 156);
-  }
+  const N = new URLSearchParams(globalThis.location?.search || '').get('lite') === '1' ? 1024 : 2048, W = N / 4, H = N / 16;   // phones: a quarter of the memory
+  const cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
+  for (let i = 0; i < PLATES; i++) drawPlate(g, (i % 4) * W, Math.floor(i / 4) * H, W, H, i + 5);   // + 5: the player's Camry (7) is of Bishkek
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
@@ -197,17 +188,14 @@ function driver([x, y, z]) {
     S(0.2, 1.08, 1.35, 0.6, 0, -0.42, -0.04, [0.03, 0.035, 0.05]), arm(1), arm(-1)]);
 }
 
-function plates([fz, fy, rz, ry]) {
-  const q = (z, y, back) => { const g = new THREE.PlaneGeometry(0.52, 0.112); if (back) g.rotateY(Math.PI); return g.translate(0, y, z); };
-  return mergeGeometries([q(fz + 0.012, fy, false), q(rz - 0.012, ry, true)]);
-}
+const plates = ([fz, fy, rz, ry], ...body) => plateParts(body, [[1, fy, fz], [-1, ry, -rz]]);
 
 export async function loadFleet(loader, shared) {
   const db = await (await fetch(`${URL}fleet.json`)).json();
   return new Map(await Promise.all(Object.entries(db).map(async ([name, info]) => {
     const g = await loader.loadAsync(`${URL}${name}.glb`), G = {};
     g.scene.traverse((o) => { if (o.isMesh) G[o.name] = floats(o.geometry); });
-    const plate = plates(info.plate), man = info.seat && driver(info.seat), lit = materials(shared, true), still = materials(shared, false);
+    const plate = plates(info.plate, G.L0_paint, G.L0_trim), man = info.seat && driver(info.seat), lit = materials(shared, true), still = materials(shared, false);
     const wheels = (L) => info.hubs.map(([x, y, z]) => { const w = G[`${L}_wheel`].clone(); if (x < 0) w.rotateY(Math.PI); return w.translate(x, y, z); });
     // moving: wheels apart. standing: wheels are part of the trim
     const move = ['L0', 'L1', 'L2'].map((L, i) => [
@@ -305,7 +293,7 @@ async function heroGeo(loader, name) {
 // the same mesh as parts, with somebody at the wheel (films)
 export async function heroParts(loader, name) {
   const info = (await (await fetch(`${URL}fleet.json`)).json())[name], G = await heroGeo(loader, name), m = _mats.get(true);
-  return [['paint', G.H_paint], ['trim', mergeGeometries([G.H_trim, driver(info.seat)])], ['glass', G.H_glass], ['plate', plates(info.plate)]].map(([key, geometry]) => ({ key, geometry, material: m[key] })).concat({ wheel: true, geometry: G.H_wheel, material: m.trim });
+  return [['paint', G.H_paint], ['trim', mergeGeometries([G.H_trim, driver(info.seat)])], ['glass', G.H_glass], ['plate', plates(info.plate, G.H_paint, G.H_trim)]].map(([key, geometry]) => ({ key, geometry, material: m[key] })).concat({ wheel: true, geometry: G.H_wheel, material: m.trim });
 }
 
 export async function heroCar(loader, shared, name, paint, look) {
@@ -317,7 +305,7 @@ export async function heroCar(loader, shared, name, paint, look) {
     im.frustumCulled = false; im.receiveShadow = true;
     return im;
   };
-  body.add(one(G.H_paint, 'paint'), one(G.H_trim, 'trim'), one(G.H_glass, 'glass'), one(plates(info.plate), 'plate'));
+  body.add(one(G.H_paint, 'paint'), one(G.H_trim, 'trim'), one(G.H_glass, 'glass'), one(plates(info.plate, G.H_paint, G.H_trim), 'plate'));
   const wheels = info.hubs.map(([x, y, z]) => { const n = new THREE.Group(), w = one(G.H_wheel.clone(), 'trim'); if (x < 0) w.rotation.y = Math.PI; n.add(w); n.position.set(x, y, z); return n; });
   return { body, wheels, info, light: (head, tail, left, right) => { for (const l of lits) { const a = l.array; if (a[0] === head && a[1] === tail && a[2] === left && a[3] === right) continue; a[0] = head; a[1] = tail; a[2] = left; a[3] = right; l.needsUpdate = true; } } };
 }

@@ -6,6 +6,7 @@ import { CAR_PALETTE, FX_CFG } from './config.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createCarpaintMaterial, createCarShadowMaterial } from './shaders.js';
 import { loadFleet } from './fleet.js';
+import { drawPlate, plateParts } from './plates.js';
 
 // how often a model turns up on the street, the rest count as 1
 const SHARE = { camry70: 5, fit2009: 4, lc200: 2 };
@@ -109,24 +110,17 @@ let _plate = null;
 // Kyrgyz plates on the real surface of the bumper: the outermost vertex in the middle of each end
 function plates(parts, seed) {
   if (!_plate) {
-    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 1024; const g = cv.getContext('2d'); g.textBaseline = 'middle';
-    for (let i = 0; i < 8; i++) {
-      const y = i * 128, L = 'ABCEHKMOPTX', q = (n) => L[(i * 7 + n * 5) % L.length];
-      g.fillStyle = '#f3f3ee'; g.fillRect(0, y, 512, 112); g.strokeStyle = '#15171a'; g.lineWidth = 6; g.strokeRect(5, y + 5, 502, 102);
-      g.fillStyle = '#c8102e'; g.fillRect(16, y + 18, 58, 38); g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(45, y + 37, 11, 0, 7); g.fill();
-      g.fillStyle = '#15171a'; g.font = 'bold 30px "DejaVu Sans", Arial'; g.fillText('KG', 20, y + 80); g.font = 'bold 66px "DejaVu Sans Condensed", Arial Narrow, Arial'; g.fillText(`0${1 + (i % 8)} ${100 + ((i * 317 + 131) % 899)} ${q(1)}${q(2)}${q(3)}`, 88, y + 60, 410);
-    }
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 1024; const g = cv.getContext('2d');
+    for (let i = 0; i < 8; i++) drawPlate(g, 0, i * 128, 512, 128, i + 100);
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; _plate = new THREE.MeshStandardMaterial({ map: t, roughness: 0.45 });
   }
-  const pos = [], nor = [], uv = [], idx = [];
+  const ends = [];
   for (const s of [1, -1]) {
     let z = 0, y = 0;
     for (const p of parts) { const a = p.geometry.attributes.position; for (let i = 0; i < a.count; i++) { const yy = a.getY(i); if (Math.abs(a.getX(i)) < 0.24 && yy > 0.42 && yy < (s > 0 ? 0.62 : 0.95) && a.getZ(i) * s > z) { z = a.getZ(i) * s; y = yy; } } }
-    if (!z) continue;
-    const o = pos.length / 3, zz = s * (z + 0.012), v = 1 - ((seed + (s > 0 ? 0 : 0)) % 8) / 8; y = Math.max(0.5, Math.min(0.82, y));
-    pos.push(-0.26 * s, y - 0.056, zz, 0.26 * s, y - 0.056, zz, 0.26 * s, y + 0.056, zz, -0.26 * s, y + 0.056, zz); uv.push(0, v - 0.1094, 1, v - 0.1094, 1, v, 0, v); for (let k = 0; k < 4; k++) nor.push(0, 0, s); idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+    if (z) ends.push([s, Math.max(0.5, Math.min(0.82, y)), z]);
   }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  const g = plateParts(parts.map((p) => p.geometry), ends, (u, v) => [u, 1 - (seed % 8 + 1 - v) / 8]);
   return { geometry: g, material: _plate };
 }
 const READY_TRAFFIC_OVERRIDES = {

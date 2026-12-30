@@ -47,6 +47,7 @@ const MODELS = [
   { id: 'Business_Female_01', sex: 'f', dir: 'rocketbox', tex: true, rb: true, suit: 0.7, w: 0.4 },
 ];
 
+const THRIFT = new URLSearchParams(location.search).get('lite') === '1' && new URLSearchParams(location.search).get('thrift') !== '0';   // phones: whoever is beyond 40 m moves every other frame, for two
 const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 340;   // ?peds=N (phones: 120)
 const REAL_SHARE = Number(new URLSearchParams(location.search).get('real') ?? 1);
 const NEAR_MAX = 32;
@@ -1236,7 +1237,13 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       this._pairUp();
     }
 
+    const step = dt; let odd = this._odd = (this._odd || 0) ^ 1;
     for (const p of this.peds) {
+      if (THRIFT) {
+        odd ^= 1; dt = step;
+        if (odd && !p.owed && p.d > 40 && !p.rag && !p.hop && jump < 1) { p.owed = step; continue; }
+        dt += p.owed || 0; p.owed = 0;
+      }
       if (p.mode === 'walk') this._walk(p, dt);
       else if (p.mode === 'stand') {
         p.idleT -= dt;
@@ -1264,6 +1271,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       }
     }
 
+    dt = step;
     this._separateNear(dt);
     this._fillRing(cx, cz, cam);
 

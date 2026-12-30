@@ -67,7 +67,7 @@ export function clothFlag(material, shared, w, h, light) {
   m.onBeforeRender = (r, s, cam) => {
     const t = shared.uTime.value; if (t === last) return;
     rest = Math.min(rest + t - last, 0.05); last = t; if (rest < 1 / 75) return;
-    if (cam.position && m.getWorldPosition(m._at ??= new THREE.Vector3()).distanceToSquared(cam.position) > 640000 && rest < 0.045) return;   // far away: 20 times a second
+    if (cam.position && m.getWorldPosition(m._at ??= new THREE.Vector3()).distanceToSquared(cam.position) > (light ? 14400 : 640000) && rest < 0.045) return;   // far away: 20 times a second
     while (rest >= 1 / 75) { cloth.step(1 / 75); rest -= 1 / 75; } write();
   };
   m.name = 'StateFlag'; return m;

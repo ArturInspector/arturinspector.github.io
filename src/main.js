@@ -54,6 +54,7 @@ import { Uptown, PLACES } from './uptown.js';
 import { buildShopFronts } from './shopFronts.js';
 import { installTexBudget } from './texBudget.js';
 import { holdStill } from './still.js';
+import { ShadowCache, GRID } from './shadowCache.js';
 import { primeAll } from './prime.js';
 import { splitWide } from './split.js';
 import { skipFarLamps } from './cheapPixel.js';
@@ -173,6 +174,7 @@ async function boot() {
   installGrade(look);   // after fx: it replaces the output / LUT / CAS / grain chain
   if (!LITE) installWet(look);   // reflections on wet roads (src/wet.js)
   const governor = new ResolutionGovernor(look);
+  const fpsEl = document.createElement('div'); fpsEl.id = 'fps'; fpsEl.hidden = true; document.body.appendChild(fpsEl);
   if (params.get('layouts') !== '0') await new SegmentLayouts(scene, physics, builder).setup(data); // T-034 street layouts (?layouts=0 = before)
   if (params.get('edges') !== '0') await new EdgeDressing(scene, physics).setup(); // S5 edge props from ready assets (?edges=0 = before)
 
@@ -358,6 +360,7 @@ async function boot() {
     { id: 'nav', group: 'Звук', label: 'Навигатор', own: true, options: () => [['on', 'Говорит'], ['off', 'Молчит']], get: () => (free?.on === false ? 'off' : 'on'), set: (v) => { if (free && free.on !== (v === 'on')) free.set(v === 'on'); } },
     { id: 'mat', group: 'Звук', label: 'Мат', own: true, options: () => [['on', 'Как есть'], ['off', 'Запикать']], get: () => (dialogue.mat ? 'on' : 'off'), set: (v) => { if (dialogue.mat !== (v === 'on')) dialogue.toggleMat(); } },
     ...(LITE ? [] : [{ id: 'quality', group: 'Управление и картинка', label: 'Графика', options: () => [['sharp', 'Чётко'], ['high', 'Красиво'], ['low', 'Быстро']], get: () => (!look.highQuality ? 'low' : governor.pinned ? 'sharp' : 'high'), set: (v) => { if (look.highQuality !== (v !== 'low')) look.setQuality(v !== 'low'); builder.details?.setScale(v === 'low' ? 0.6 : 1); governor.pin(v === 'sharp'); } }]),
+    { id: 'fps', group: 'Управление и картинка', label: 'Кадры в секунду', options: () => [['on', 'Видно'], ['off', 'Скрыты']], get: () => (fpsEl.hidden ? 'off' : 'on'), set: (v) => { fpsEl.hidden = v !== 'on'; } },
     { id: 'sens', group: 'Управление и картинка', label: MOBILE ? 'Камера' : 'Мышь', range: true, get: () => player.lookSens * 50, set: (v) => { player.lookSens = Math.max(5, v) / 50; } },
     { id: 'skin', group: 'Герой', label: 'Облик', own: true, wrap: true, options: () => [['rb_male_17', 'Курьер'], ['rb_male_10', 'Спорт'], ['rb_delivery', 'Фланель'], ['rb_male_04', 'Худи'], ['rb_female_11', 'Девушка'], ['nurik', 'Нурик']], get: () => player.skinId, set: (v) => { player.setSkin(v).then(() => syncEnvUi()); } },
   ], {
@@ -966,6 +969,7 @@ async function boot() {
   if (params.get('still') !== '0') {
     scene.updateMatrixWorld(true); scene.matrixAutoUpdate = false;      // else the scene tells all its children, every frame, that it has moved
     for (const n of ['ChuyBlock', 'SegmentLayouts', 'EdgeDressing']) holdStill(scene.getObjectByName(n));
+    if (LITE && params.get('thrift') !== '0') { window.__CHUY__.dbg.shadows = new ShadowCache(renderer, scene, look.sun); look.shadowGrid = GRID; look.shadowEveryFrame = true; }   // ?thrift=0 = all shadows anew every other frame, far cars and people think every frame
   }
 
   let last = performance.now();
@@ -982,6 +986,7 @@ async function boot() {
     // behind the title pictures nobody sees the city: a few seconds to warm it up, then two frames a second
     if (!welcomeEl.classList.contains('hidden') && now - titleSince > 3000 && now - last < 500) return;
     governor.frame(now - last);
+    if (governor.count(now - last) && !fpsEl.hidden) fpsEl.textContent = `${governor.fps} FPS · ${Math.round(look.pixelScale * 100)}%`;
     const dtReal = Math.min(0.1, Math.max(0.001, (now - last) / 1000)), dt = chaos.clock(dtReal);
     last = now;
     shared.uTime.value = (now - pausedMs) * 0.001;
@@ -1035,7 +1040,7 @@ async function boot() {
       builder.updateNightLights(focus);
     }
     look.render();
-    if (packer.queue?.size && ++packWait > 20) { packWait = 0; packer.step(1); }   // pictures that came during the ride
+    if (!LITE && packer.queue?.size && ++packWait > 20) { packWait = 0; packer.step(1); }   // pictures that came during the ride; not in phone mode, there each one is a stutter
     race?.after(renderer.domElement);
   }
   requestAnimationFrame(frame);
