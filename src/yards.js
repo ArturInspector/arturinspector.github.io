@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SIDEWALK_Y } from './config.js';
 import { Field, putXf } from './field.js';
+import { vertexMat, lights } from './dressing.js';
+import { courtNear } from './courtNear.js';
 import { FX_CFG } from './config.js';
 import { detailMaterial } from './detailKit.js';
 import { playgroundNear, linesNear, gazeboNear, binsNear } from './yardKit.js';
@@ -120,14 +122,16 @@ function bins() {
   return k.done();
 }
 
+const LITE = new URLSearchParams(globalThis.location?.search).get('lite') === '1' || new URLSearchParams(globalThis.location?.search).get('yardkit') === '0';   // phones and ?yardkit=0: the simple shapes alone
 export function buildYards(up) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.05, side: THREE.DoubleSide });
   const ph = up.b.physics, D = FX_CFG.details, nearMat = D && detailMaterial(up.b.shared), old = (...t) => (y) => t.includes(y[4] || 0);
+  if (!LITE) lights(up.b.shared); const fine = !LITE && vertexMat();   // the sports ground close by (courtNear.js)
   // kind, what is drawn near by and further away, how far, which kinds of yard (yardPlan.js)
-  const sets = D ? [[0, playgroundNear(), playground(), 260, old(0, 1, 3, 4)], [0, playgroundModern(0), playgroundModern(1), 260, old(2), true], [1, null, court(), 320], [2, linesNear(), lines(), 160],
+  const sets = D ? [[0, playgroundNear(), playground(), 260, old(0, 1, 3, 4)], [0, playgroundModern(0), playgroundModern(1), 260, old(2), true], [1, LITE ? null : courtNear(), court(), 320, null, false, fine], [2, linesNear(), lines(), 160],
     [3, gazeboNear(), gazebo(), 220, old(0, 1)], [3, gazeboNear([0.13, 0.035, 0.022]), gazebo('tile'), 220, old(2)], [3, gazeboNear([0.17, 0.26, 0.30]), gazebo('faded'), 220, old(3, 4)], [4, binsNear(), bins(), 180]]
     : [[0, null, playground(), 260], [1, null, court(), 320], [2, null, lines(), 160], [3, null, gazebo(), 220], [4, null, bins(), 180]];
-  sets.forEach(([k, near, plain, far, only, same], n) => {
+  sets.forEach(([k, near, plain, far, only, same, own], n) => {
     const L = (up.d.yards || []).filter((y) => y[3] === k && (!only || only(y)));
     if (!L.length) return;
     const M = new Float32Array(L.length * 16), parts = [{ geometry: plain, material: same ? nearMat : mat }];
@@ -142,6 +146,6 @@ export function buildYards(up) {
       else if (k === 3) dot(0, 0, 1.9, 2.4);
       else box(0, -0.4, 5, 1.7, 1.5);
     });
-    up.fields.push(new Field(up.root, `UpYard${k}_${n}`, M, [{ parts: near ? [{ geometry: near, material: nearMat }] : parts, maxDist: 55, castShadow: true }, { parts, maxDist: far }], { step: 8 }));
+    up.fields.push(new Field(up.root, `UpYard${k}_${n}`, M, [{ parts: near ? [{ geometry: near, material: own || nearMat }] : parts, maxDist: 55, castShadow: true }, { parts, maxDist: far }], { step: 8 }));
   });
 }

@@ -2,6 +2,9 @@
 // Everything comes from the position in the world, so a wall needs no texture and stays sharp close up; far away the slabs melt
 // into their mean tone. Curved undersides (arches) are smooth white render, as in life.
 import { worldMat } from './alatoo.js';
+import { wash } from './heroes.js';
+
+const glossy = (m) => { const b = m.onBeforeCompile; m.onBeforeCompile = (s) => { b(s); s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mRough, 0.1, 1.0);'); }; return m; };
 
 const COURSE = (seam, tone, sw = '0.62', sh = '0.31') => `
 vec3 wN = normalize(vWN); float wS = 1.0 - smoothstep(0.45, 0.8, abs(wN.y)), wA = smoothstep(0.03, 0.16, -wN.y);
@@ -19,11 +22,14 @@ wc = mix(wc, wc * 0.60, (1.0 - smoothstep(0.002, 0.005 + waa, we)) * (1.0 - smoo
 float wsm = abs(fract(wv / ${seam} + 0.5) - 0.5) * ${seam}; wc *= 1.0 - 0.42 * (1.0 - smoothstep(0.006, 0.012 + waa, wsm)) * (1.0 - smoothstep(0.12, 0.6, waa));
 wc = mix(wc, vec3(0.80, 0.79, 0.77) * (0.92 + 0.12 * fbm3(vW.xz * 0.9 + vW.y)), max(wA, 1.0 - wS));
 wc *= mix(vec3(0.70, 0.67, 0.62), vec3(1.0), smoothstep(0.15, 1.5, wv + 0.5 * vnoise(vec2(wu * 2.6, 1.0))));
-diffuseColor.rgb *= wc * ${tone};`;
+diffuseColor.rgb *= wc * ${tone};
+mRough = mix(0.30, 0.60, wk * wnear + 0.5 * (1.0 - wnear)) + 0.22 * (1.0 - wS) + 0.14 * wfine * (wn1 - 0.5);
+vec2 wsz = vec2(ww, ${sh}), wed = min(wf, 1.0 - wf) * wsz, wbw = max(vec2(0.008), 1.4 * vec2(waa)); mBev = (1.0 - smoothstep(vec2(0.0), wbw, wed)) * sign(wf - 0.5) * min(vec2(1.0), 0.020 / wbw) * wS * (1.0 - wA);`;
 
-export const marble = (shared, { seam = 1.55, tone = 1.0, key = 'arc', params = {}, slab = ['0.62', '0.31'], bounce = 1 } = {}) => worldMat(shared, `marble-${key}`, { color: 0xffffff, roughness: 0.6, ...params }, COURSE(seam.toFixed(3), tone.toFixed(3), ...slab), {
+export const marble = (shared, { seam = 1.55, tone = 1.0, key = 'arc', params = {}, slab = ['0.62', '0.31'], bounce = 1, light = { per: 5, power: 0.42, col: [1, 0.82, 0.58] } } = {}) => glossy(worldMat(shared, `marble-${key}`, { color: 0xffffff, roughness: 0.6, ...params }, COURSE(seam.toFixed(3), tone.toFixed(3), ...slab), {
+  head: 'float mRough = 0.6; vec2 mBev = vec2(0.0);',
   normal: `#include <normal_fragment_maps>
-normal = normalize(normal + (viewMatrix * vec4(vec3(wT.x, 0.0, wT.y) * (h21(wi + 1.0) - 0.5) + vec3(0.0, h21(wi + 2.0) - 0.5, 0.0), 0.0)).xyz * 0.05 * wfine * wS * (1.0 - wA));`,
+normal = normalize(normal + (viewMatrix * vec4(vec3(wT.x, 0.0, wT.y) * (h21(wi + 1.0) - 0.5) + vec3(0.0, h21(wi + 2.0) - 0.5, 0.0), 0.0)).xyz * 0.05 * wfine * wS * (1.0 - wA) + (viewMatrix * vec4(vec3(wT.x, 0.0, wT.y) * mBev.x + vec3(0.0, mBev.y, 0.0), 0.0)).xyz * 0.5);`,
   // light thrown back by the pale paving in front
-  emissive: 'totalEmissiveRadiance += diffuseColor.rgb * vec3(0.120, 0.108, 0.094) * ' + bounce.toFixed(2) + ' * (1.0 - uNight) * (1.0 - uSnow * 0.4) * (1.0 - smoothstep(0.2, 0.7, vWN.y)) * (0.55 + 0.45 * exp(-max(vW.y, 0.0) * 0.06));',
-});
+  emissive: 'totalEmissiveRadiance += diffuseColor.rgb * vec3(0.120, 0.108, 0.094) * ' + bounce.toFixed(2) + ' * (1.0 - uNight) * (1.0 - uSnow * 0.4) * (1.0 - smoothstep(0.2, 0.7, vWN.y)) * (0.55 + 0.45 * exp(-max(vW.y, 0.0) * 0.06));\n' + (light ? `if (uNight > 0.01) { vec3 gl = vec3(0.0), n = wN; float a = wu, h = vW.y - 0.3; ${wash(light)} totalEmissiveRadiance += diffuseColor.rgb * gl * uNight; }` : ''),
+}));

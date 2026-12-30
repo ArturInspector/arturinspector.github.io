@@ -47,6 +47,7 @@ used only for image-based light and reflections; 2K would be 6 MB per file and P
 | materials/concrete_panel | Concrete Wall 008 | Dario Barresi, Charlotte Baglioni / Poly Haven | CC0 1.0 | https://polyhaven.com/a/concrete_wall_008 |
 | materials/granite_tile | Granite Tile | Charlotte Baglioni / Poly Haven | CC0 1.0 | https://polyhaven.com/a/granite_tile |
 | materials/mapsynth/{concrete,brick,snow,masks}.webp | baked by `scripts/mapsynth_bake.rs` with the material functions of Mapsynth (its code is not part of this repository) | this project; Mapsynth by xirtus | textures: this project; Mapsynth: MPL-2.0 | https://github.com/xirtus/Mapsynth |
+| sky/day.webp, day_gain.webp (made by scripts/build_phone_sky.py) | Kloofendal 48d Partly Cloudy (Pure Sky) | Greg Zaal / Poly Haven | CC0 1.0 | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky |
 | hdri/urban_street_01_1k.hdr | Urban Street 01 | Andreas Mischok / Poly Haven | CC0 1.0 | https://polyhaven.com/a/urban_street_01 |
 | hdri/highway_bridge_sunset_1k.hdr | Highway Bridge Sunset | Dario Barresi, Jenelle van Heerden / Poly Haven | CC0 1.0 | https://polyhaven.com/a/highway_bridge_sunset |
 
@@ -79,6 +80,13 @@ Downloaded 2026-12-24 as glb, unchanged; clothes are recoloured at runtime.
 | landmarks/edges | расстановка готовых пропов по краям | `scripts/landmarks/build_edge_placements.py` по точкам и дорожкам OSM; модели — `godot/assets/ready` по ссылке | данные OSM © участники OpenStreetMap, ODbL |
 
 Фото, по которым сверялись формы (Wikimedia Commons, CC BY-SA 4.0, и `assets/refs*`), в ассеты не входят: ни одного пикселя.
+
+## fleet: маршрутка
+| Файл | Что | Происхождение | Лицензия |
+|---|---|---|---|
+| fleet/marshrutka.glb.gz | бишкекская маршрутка (микроавтобус с высокой крышей, 3 уровня детализации) | своя работа: `scripts/blender/build_marshrutka.py`, модель целиком из кода, без знака марки. Таблички маршрутов рисует `src/fleet.js` | проекта |
+
+Фото улиц только для сверки пропорций и надписей на табличках: ни одного пикселя в ассетах.
 
 ## Fonts
 - fonts/Oswald-SemiBold.ttf: Oswald, SIL Open Font License 1.1, The Oswald Project Authors (github.com/googlefonts/OswaldFont)

@@ -32,6 +32,11 @@ export function patchHeightFog() {
 			* length( vFogRay ) * ( abs( _hfT ) > 1e-4 ? ( 1.0 - exp( - _hfT ) ) / _hfT : 1.0 );
 		fogFactor = 1.0 - ( 1.0 - fogFactor ) * exp( - _hfI );`,
   );
+  // a street lamp has a hood: bright under it, little to the sides, nothing up; so the road gets its pools of light.
+  // Only street lamps are point lights here
+  C.lights_pars_begin = C.lights_pars_begin.replace('light.color *= getDistanceAttenuation( lightDistance, pointLight.distance, pointLight.decay );',
+    `$&
+		float _hood = dot( light.direction, viewMatrix[ 1 ].xyz ); light.color *= 0.10 + 1.9 * smoothstep( 0.18, 0.80, _hood );`);
   // sunset: the haze is bright and yellow towards the sun. Any lit material knows the sun, so no new uniform is needed;
   // the glow is on only while the sun stands lower than 10 degrees (look.js, golden)
   C.lights_pars_begin += `\n#if NUM_DIR_LIGHTS > 0\n#define HAZE_SUN\n#endif\n`;
@@ -161,9 +166,9 @@ export async function installFx(look) {
     // n8ao 1.10's MRT shim returns the textures array from .texture; three r187 expects one texture there
     const dt = ao.depthDownsampleTarget;
     if (dt && Array.isArray(dt.texture)) Object.defineProperty(dt, 'texture', { get() { return this.textures[0]; }, configurable: true });
-    ao.configuration.aoRadius = 1.6;
+    ao.configuration.aoRadius = 2.6;
     ao.configuration.distanceFalloff = 1.0;
-    ao.configuration.intensity = 2.4;
+    ao.configuration.intensity = 3.0;
     ao.configuration.aoSamples = 12;
     ao.configuration.denoiseSamples = 6;
     ao.configuration.denoiseRadius = 10;

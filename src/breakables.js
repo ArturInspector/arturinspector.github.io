@@ -2,11 +2,13 @@ import * as THREE from 'three';
 
 // What in the city can be smashed. The list is read off the finished scene, so the builders know nothing about it.
 //   cells: into how many pieces, v: the speed (m/s) that breaks it, keep: the share of speed left, hard: throws the rider off
-//   in: what pours out of it
+//   in: what pours out of it, reach: how far from its middle its own colliders stand, tail: goes together with the thing it stands in
 const SOIL = [0x4a3728, 0x3b2b1f], CAN = [0xc8281c, 0x2f6fc4, 0xe8e4da, 0x3f8f4a, 0xd9a441];
 const KINDS = [
   [/^Railings$|^UpRails/, { name: 'Забор', cells: [6, 2, 1], v: 4.5, keep: 0.72, snd: 'metal', pts: 30 }],
   [/^CivicPlanters$/, { name: 'Клумба', cells: [3, 2, 2], v: 5, keep: 0.3, snd: 'stone', pts: 60, hard: 7, in: 'soil' }],
+  [/terrace/, { name: 'Летнее кафе', cells: [3, 3, 3], v: 3, keep: 0.72, snd: 'wood', pts: 90, owner: 1 }],
+  [/adlight/, { name: 'Рекламный щит', cells: [3, 4, 1], v: 5, keep: 0.5, snd: 'glass', pts: 80 }],
   [/bench/i, { name: 'Лавка', cells: [4, 2, 2], v: 3.5, keep: 0.7, snd: 'wood', pts: 40 }],
   [/^Urns$|^ErkBins/, { name: 'Урна', cells: null, v: 2.5, keep: 0.9, snd: 'metal', pts: 20, in: 'trash' }],
   [/fruit|UpKiosk1/, { name: 'Фруктовый прилавок', cells: [4, 3, 2], v: 4, keep: 0.45, snd: 'wood', pts: 120, in: 'fruit', owner: 1 }],
@@ -15,6 +17,20 @@ const KINDS = [
   [/terminal|atm/, { name: 'Терминал', cells: [2, 3, 1], v: 4.5, keep: 0.5, snd: 'glass', pts: 200, in: 'money' }],
   [/[Kk]iosk|booth/, { name: 'Ларёк', cells: [4, 3, 3], v: 7, keep: 0.25, snd: 'glass', pts: 250, in: 'kiosk', owner: 1, hard: 7 }],
   [/[Cc]offee/, { name: 'Кофейня на колёсах', cells: [3, 3, 2], v: 4, keep: 0.45, snd: 'glass', pts: 140, in: 'coffee', owner: 1 }],
+  [/seeds/, { name: 'Семечки и курут', cells: [3, 2, 2], v: 3, keep: 0.7, snd: 'wood', pts: 90, in: 'maksym', owner: 1 }],
+  [/books/, { name: 'Книжный развал', cells: [4, 3, 2], v: 3, keep: 0.65, snd: 'wood', pts: 90, in: 'trash', owner: 1 }],
+  [/clothes/, { name: 'Вешалка с одеждой', cells: [4, 2, 1], v: 3, keep: 0.75, snd: 'metal', pts: 80, owner: 1 }],
+  [/SL_ice|SL_corn/, { name: 'Тележка со сладостями', cells: [3, 3, 2], v: 4, keep: 0.5, snd: 'glass', pts: 120, in: 'kiosk', owner: 1 }],
+  [/balloon/, { name: 'Шары', cells: [2, 3, 2], v: 2.5, keep: 0.9, snd: 'wood', pts: 60, owner: 1 }],
+  [/bouquet/, { name: 'Цветы', cells: [4, 2, 2], v: 3, keep: 0.65, snd: 'wood', pts: 90, in: 'soil', owner: 1 }],
+  [/LT_stall/, { name: 'Прилавок на базаре', cells: [5, 4, 3], v: 5, keep: 0.45, snd: 'wood', pts: 160, in: 'fruit', owner: 1 }],
+  [/LT_chess/, { name: 'Шахматный столик', cells: [3, 2, 4], v: 3.5, keep: 0.6, snd: 'wood', pts: 120, owner: 1, reach: 1.15 }],
+  [/LT_swans/, { name: 'Лебеди из шин', cells: [5, 2, 2], v: 3.5, keep: 0.65, snd: 'wood', pts: 90, in: 'soil' }],
+  [/LT_bloom/, { name: 'Цветы в шинах', tail: 1 }],
+  [/LT_sweep/, { name: 'Тележка дворника', cells: [3, 2, 2], v: 3, keep: 0.75, snd: 'metal', pts: 70, in: 'trash', owner: 1, reach: 1.1 }],
+  [/LT_rug(?!\dw)/, { name: 'Чужой пикник', cells: null, v: 3, keep: 0.9, snd: 'wood', pts: 60, in: 'fruit', owner: 1 }],
+  [/SL_bikes/, { name: 'Велопарковка', cells: [4, 2, 1], v: 4, keep: 0.6, snd: 'metal', pts: 80 }],
+  [/SL_cabinet/, { name: 'Электрощит', cells: [2, 3, 1], v: 6, keep: 0.3, snd: 'metal', pts: 110, hard: 7 }],
   [/chalkboard/, { name: 'Меню', cells: null, v: 2, keep: 0.95, snd: 'wood', pts: 10 }],
   [/trash_can/, { name: 'Урна', cells: [2, 1, 1], v: 2.5, keep: 0.9, snd: 'metal', pts: 20, in: 'trash' }],
   [/chair/, { name: 'Стул', cells: null, v: 2, keep: 0.95, snd: 'wood', pts: 10 }],
@@ -102,7 +118,7 @@ export class Breakables {
       const a = this.grid.get(key(x + ix * CELL, z + iz * CELL));
       if (a) for (const r of a) {
         const dx = x - r.x, dz = z - r.z;
-        if (dx * dx + dz * dz > 25) continue;
+        if (r.kind.tail || dx * dx + dz * dz > 25) continue;
         const { bb } = this._shape(r);
         m.fromArray(r.m).decompose(p, q, s); f.set(0, 0, 1).applyQuaternion(q);
         const l = Math.hypot(f.x, f.z) || 1, sn = f.x / l, cs = f.z / l, lx = (dx * cs - dz * sn) / s.x, lz = (dx * sn + dz * cs) / s.z;
@@ -117,9 +133,10 @@ export class Breakables {
   take(r) {
     const k = key(r.x, r.z), a = this.grid.get(k); a.splice(a.indexOf(r), 1);
     for (const h of r.hides) h();
+    for (const o of a) if (o.kind.tail && Math.hypot(o.x - r.x, o.z - r.z) < 0.1) for (const h of o.hides) h();
     // its collider is found by the place it stands on
-    const P = this.physics, off = (c, cx, cz, n) => { if (Math.hypot(c[cx] - r.x, c[cz] - r.z) < n) c[cx] = 1e7; };
-    for (const i of P._queryGrid(P._boxGrid, r.x - 0.5, r.z - 0.5, r.x + 0.5, r.z + 0.5)) off(P.boxes[i], 'cx', 'cz', 0.45);
+    const P = this.physics, R = (r.kind.reach || 0.45) + 0.05, off = (c, cx, cz, n) => { if (Math.hypot(c[cx] - r.x, c[cz] - r.z) < n) c[cx] = 1e7; };
+    for (const i of P._queryGrid(P._boxGrid, r.x - R, r.z - R, r.x + R, r.z + R)) off(P.boxes[i], 'cx', 'cz', r.kind.reach || 0.45);
     for (const i of P._queryGrid(P._cirGrid, r.x - 0.3, r.z - 0.3, r.x + 0.3, r.z + 0.3)) off(P.circles[i], 'x', 'z', 0.2);
     return this._shape(r);
   }

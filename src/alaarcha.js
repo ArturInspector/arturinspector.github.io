@@ -337,7 +337,7 @@ gl_FragColor.rgb = rangeAir(gl_FragColor.rgb, length(vViewPosition), vWP.y + 400
 }
 
 // layered boughs with a ragged hanging skirt, unit height; normals point out of the crown, so it shades as one soft body
-function spruce(layers, seg) {
+export function spruce(layers, seg) {
   const pos = [], col = [], nor = [], n = seg * 2, full = layers > 4;
   const add = (q, k, up) => { pos.push(...q); const l = Math.hypot(q[0], q[2]) || 1; nor.push((q[0] / l) * 0.8, up, (q[2] / l) * 0.8); col.push(0.052 * k, 0.088 * k, 0.046 * k); };
   for (let l = 0; l < layers; l++) {

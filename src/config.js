@@ -112,6 +112,8 @@ export const LOOK_CFG = {
     bloomStrength: 0.04,
     bloomThreshold: 2.2,
     bloomRadius: 0.22,
+    // no clouds, no smog (look.js): fill = tint of the diffuse sky light, hemi = factor of the hemisphere light
+    clear: { sunEnergy: 5.2, exposure: 0.82, hemi: 0.45, fill: [0.53, 0.51, 0.485] },
   },
   // clear frosty afternoon (reference photo of the 12th microdistrict): yards lie in blue shade, the upper floors glow
   winter: {
@@ -141,18 +143,35 @@ export const LOOK_CFG = {
     bloomThreshold: 1.6,
     bloomRadius: 0.60,
   },
+  // the same hour without smog: warm light along the streets, blue shade, a painted sky (src/sunsetSky.js)
+  sunset: {
+    exposure: 0.94,
+    sunAzDeg: 240.0,
+    sunElDeg: 8.5,
+    sunColor: [1.0, 0.53, 0.21],
+    sunEnergy: 6.8,
+    envIntensity: 0.95,
+    fill: [0.80, 0.80, 0.86],
+    fogColor: [0.41, 0.31, 0.34],
+    fogDensity: 0.00036,
+    bloomStrength: 0.085,
+    bloomThreshold: 2.6,
+    bloomRadius: 0.50,
+  },
+  // half an hour after sunset: the sky still glows, the streets live on lamps, windows and headlights
   evening: {
-    exposure: 1.28,
+    exposure: 1.42,
     sunAzDeg: 250.0,
-    sunElDeg: 14.0,
-    sunColor: [0.56, 0.64, 0.88],
-    sunEnergy: 0.24,
-    envIntensity: 0.34,
-    fogColor: [0.14, 0.16, 0.22],
-    fogDensity: 0.00028,
-    bloomStrength: 0.15,
-    bloomThreshold: 1.45,
-    bloomRadius: 0.34,
+    sunElDeg: 42.0,                       // no sun any more: a breath of blue from above, so that things keep their shape
+    sunColor: [0.50, 0.62, 1.0],
+    sunEnergy: 0.16,
+    envIntensity: 1.55,
+    fogColor: [0.078, 0.088, 0.142],
+    fogDensity: 0.00034,
+    bloomStrength: 0.22,
+    bloomThreshold: 1.25,
+    bloomRadius: 0.50,
+    glowAzDeg: 243.0,                     // where the sun went down
   },
 };
 
@@ -165,6 +184,7 @@ export const FX_CFG = {
   fx: _flag('fx', true),         // N8AO instead of GTAO (fixes the dark shards on foliage cards, half the draws), height fog, grain
   trees: _flag('trees', true),   // crowns of small leaf sprays on grown branches (scripts/blender/vision/trees.py); ?trees=0 = the old clusters
   yard: _flag('yard', true),     // reference yard: blade grass, aryk, leaf-shaped shadows, precise ground noise (src/realYard.js)
+  lens: _flag('lens', true),     // eye adaptation, sun shafts and flare, blur at speed (src/lens.js)
   kit: _flag('kit', true),           // panel houses close by from cells made in Blender (src/panelKit.js)
   towers: _flag('towers', true),     // high new houses from facade cells made in Blender (src/towers.js); 0: before
   details: _flag('details', true),   // lived-in details of houses and yards by rules (src/details.js)

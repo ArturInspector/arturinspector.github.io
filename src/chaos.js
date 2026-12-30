@@ -163,7 +163,7 @@ export class Chaos {
     B.tilt.rotation.z = F.from.r * (1 - F.k);
     P.fallAt = { x: F.to.x, y: B.position.y + 0.5, z: F.to.z };
     if (!done) return;
-    F.rag.restore(); B.crash = null; B.speed = 0; B._lean = 0; P.fallen = null; P.fallAt = null; this.cool = 1.2;
+    F.rag.restore(); B.crash = null; B.speed = 0; B._lean = 0; B.ride.reset(); P.fallen = null; P.fallAt = null; this.cool = 1.2;
   }
 
   // the moped comes to the rider, who sits up on it
@@ -189,7 +189,7 @@ export class Chaos {
     const S = p.near; if (!S) return false;
     const bones = (S.rag ??= ragBones(S.holder, 'rb') || 'no');
     if (bones === 'no') return false;
-    if (p.bench) { p.bench.used--; p.bench = null; }
+    if (p.bench) { p.bench.used = 0; p.bench = null; } p.fixed = false;
     if (S.acts.walk && p.mode !== 'walk') { S.acts.sit?.setEffectiveWeight(0); S.acts.idle?.setEffectiveWeight(1); }
     if (!S.holder.visible) { S.acts.idle?.setEffectiveWeight(1); }
     S.mixer.update(0);
