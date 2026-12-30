@@ -400,13 +400,13 @@ export class StreetLife {
       const spinPivots = [];
       const wheelSpecs = [];
       let wheelR = isBus ? 0.46 : 0.34;
-      if (isExotic) {
+      if (entry.fleet) {
+        wheelR = entry.r;
+      } else if (isExotic) {
         const ew = attachExoticWheels(vis, entry);
         steerPivots.push(...ew.steerPivots);
         spinPivots.push(...ew.spinPivots);
         wheelR = ew.wheelR;
-      } else if (entry.fleet) {
-        wheelR = entry.r;
       } else {
         const wi = wheelsDb[entry.name];
         const wRef = entry.width || 1.85;
@@ -435,7 +435,7 @@ export class StreetLife {
       const len = entry.length || 4.5;
       const hz = Math.max(1.2, len * 0.5 - 0.22);
       const hx = Math.max(0.36, w * 0.5 - 0.44);
-      const hy = isBus ? 0.9 : (isExotic ? 0.62 : 0.72);
+      const hy = isBus ? 0.9 : (entry.lamp || (isExotic ? 0.62 : 0.72));
       const lg = getLampGeos(hx, hy, hz);
       const headMesh = new THREE.Mesh(lg.head, headMat);
       const tailMesh = new THREE.Mesh(lg.tail, tailMatIdle);

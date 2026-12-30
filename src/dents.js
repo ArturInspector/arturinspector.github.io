@@ -3,7 +3,7 @@ import { clamp } from './config.js';
 
 // Sheet metal that gives way: a blow pushes the panels in round the place it came from, and they stay so till the car is set
 // down anew. Only the player's own car, only the parts within reach of the blow, only at the moment of the blow.
-const DEEP = 0.2, W = 0.94, END = 2.42;       // the deepest dent; half the width and half the length of the body
+const DEEP = 0.2;       // the deepest dent
 const v = new THREE.Vector3(), inv = new THREE.Matrix4(), q = new THREE.Matrix3();
 
 export class Dents {
@@ -32,7 +32,7 @@ export class Dents {
     if (speed < 2.6 || (this.t > 0 && speed < this.last * 1.3)) return null;
     if (!this.parts && !this._take()) return null;
     this.t = 0.18; this.last = speed;
-    const c = Math.cos(this.car.yaw), s = Math.sin(this.car.yaw), dx = c * nx - s * nz, dz = s * nx + c * nz;
+    const { W, END } = this.car.size, c = Math.cos(this.car.yaw), s = Math.sin(this.car.yaw), dx = c * nx - s * nz, dz = s * nx + c * nz;
     // where that way in crosses the outline of the body
     const k = Math.min(Math.abs(dx) > 0.05 ? W / Math.abs(dx) : 9, Math.abs(dz) > 0.05 ? Math.max(0.1, END - Math.sign(-dz) * at) / Math.abs(dz) : 9);
     const x = clamp(-dx * k, -W, W), z = clamp(at - dz * k, -END, END), y = 0.42 + Math.random() * 0.25;

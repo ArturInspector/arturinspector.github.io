@@ -98,6 +98,7 @@ export class AudioSystem {
       this.engIdle = this._startLoop('eng_idle', -20);
       this.engDrive = this._startLoop('eng_drive', -60);
       this.engScooter = this._startLoop('eng_scooter', -60);
+      this.engLow = this._startLoop('eng_sport_low', -60); this.engHigh = this._startLoop('eng_sport_high', -60);
       this.beeper = this._startLoop3D('crosswalk', -18, 12, 42);
       this.flagLoop = this._startLoop3D('flag_flap', -18, 18, 85);
       if (this.flagLoop?.panner) {
@@ -357,13 +358,19 @@ export class AudioSystem {
     // Player engine (5 gears crossfade)
     if (this.engIdle && this.engDrive) {
       // the revs and the load come from the engine itself (drive.js)
-      const D = car.drive, thr = clamp(D.pedal, 0, 1), g = D.gear, rpm = clamp((D.rpm - 700) / 5900, 0, 1);
-      const mix = player.driving ? clamp(rpm * 3 + thr * 0.5, 0, 1) : 0;
-      this.engIdle.src.playbackRate.value = lerp(0.9, 1.5, rpm);
-      this.engDrive.src.playbackRate.value = lerp(0.62, 1.95, rpm);
+      const D = car.drive, S = car.spec, thr = clamp(D.pedal, 0, 1), g = D.gear, rpm = clamp((D.rpm - 700) / (D.top - 1000), 0, 1), v = S.voice;
+      const mix = player.driving ? clamp(rpm * 3 + thr * 0.5, 0, 1) : 0, race = player.driving && S.lsd && this.engLow && this.engHigh ? clamp((D.rpm - 1000) / 900, 0, 1) : 0;
+      this.engIdle.src.playbackRate.value = lerp(0.9, 1.5, rpm) * v;
+      this.engDrive.src.playbackRate.value = lerp(0.62, 1.95, rpm) * v;
+      // sports cars: two recordings of a big engine, each at the pitch its revs call for, one gives way to the other at 4500
+      if (this.engLow && this.engHigh) {
+        const up = clamp((D.rpm - 3600) / 1900, 0, 1), vol = lerp(-25, -14, thr) + lerp(-3, 3, rpm) + 20 * Math.log10(Math.max(0.001, race));
+        this.engLow.src.playbackRate.value = clamp((D.rpm / 2680) * v, 0.4, 2.6); this.engHigh.src.playbackRate.value = clamp((D.rpm / 5040) * v, 0.4, 2.6);
+        this._glide(this.engLow, vol + 20 * Math.log10(Math.max(0.01, Math.cos(up * 1.571)))); this._glide(this.engHigh, vol + 2 + 20 * Math.log10(Math.max(0.01, Math.sin(up * 1.571))));
+      }
       const base = player.driving ? -4 : -22;
       this._glide(this.engIdle, base + 20 * Math.log10(Math.max(0.01, 1 - mix * 0.85)));
-      this._glide(this.engDrive, base + 20 * Math.log10(Math.max(0.01, mix)) + lerp(-11, 0, thr) + lerp(-3, 1, rpm));
+      this._glide(this.engDrive, base + 20 * Math.log10(Math.max(0.01, mix)) + lerp(-11, 0, thr) + lerp(-3, 1, rpm) - race * 9);
       if (player.driving && g > this._lastGear && g > 1 && thr > 0.5) this.play('car_shift', -18, 0.95 + Math.random() * 0.12);
       this._tyres(player.driving ? D.skid : 0, car);
       this._lastGear = g;

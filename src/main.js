@@ -60,6 +60,7 @@ import { patchCrisp } from './cladding.js';
 import { installGrade, ResolutionGovernor } from './post.js';
 import { installTouch, MOBILE } from './touch.js';
 import { Settings } from './settings.js';
+import { GARAGE, SPECS } from './carSpecs.js';
 import { MomCalls } from './mom.js';
 import { FreeRide } from './free.js';
 import { t as tr, LANG, setLang, localizePage } from './i18n.js';
@@ -389,6 +390,12 @@ async function boot() {
   const seasons = [['summer', 'Лето'], ['autumn', 'Осень'], ['winter', 'Зима']];
   const weathers = () => [['clear', 'Ясно'], ['rain', season === 'winter' ? 'Снегопад' : 'Дождь'], ['smog', 'Смог']];
   let free = null;
+  // the garage: the model comes from the net only when it is picked
+  const pickCar = (id) => {
+    if (race?.on) { hud.showToast('В гонке у всех одна машина', 2); return; }
+    if (id === car.want) return;
+    car.take(id).then(() => { if (car.model === id) hud.showToast(SPECS[id].name, 1.8); }).catch(() => { hud.showToast('Машина не загрузилась', 2.4); settings.save('car'); syncEnvUi(); });
+  };
   const settings = new Settings([
     { id: 'lang', group: 'Город', label: 'Язык', own: true, options: () => [['en', 'English'], ['ru', 'Русский']], get: () => LANG, set: (v) => { if (v !== LANG) setLang(v); } },
     { id: 'season', group: 'Город', label: 'Сезон', options: () => seasons, get: () => season, set: applySeason },
@@ -400,6 +407,7 @@ async function boot() {
     ...(LITE ? [] : [{ id: 'quality', group: 'Управление и картинка', label: 'Графика', options: () => [['sharp', 'Чётко'], ['high', 'Красиво'], ['low', 'Быстро']], get: () => (!look.highQuality ? 'low' : governor.pinned ? 'sharp' : 'high'), set: (v) => { if (look.highQuality !== (v !== 'low')) look.setQuality(v !== 'low'); builder.details?.setScale(v === 'low' ? 0.6 : 1); governor.pin(v === 'sharp'); } }]),
     { id: 'fps', group: 'Управление и картинка', label: 'Кадры в секунду', options: () => [['on', 'Видно'], ['off', 'Скрыты']], get: () => (fpsEl.hidden ? 'off' : 'on'), set: (v) => { fpsEl.hidden = v !== 'on'; } },
     { id: 'sens', group: 'Управление и картинка', label: MOBILE ? 'Камера' : 'Мышь', range: true, get: () => player.lookSens * 50, set: (v) => { player.lookSens = Math.max(5, v) / 50; } },
+    { id: 'car', group: 'Герой', label: 'Машина', wrap: true, options: () => GARAGE.map((id) => [id, SPECS[id].name]), get: () => car.want, set: pickCar },
     { id: 'skin', group: 'Герой', label: 'Облик', own: true, wrap: true, options: () => [['rb_male_17', 'Курьер'], ['rb_male_10', 'Спорт'], ['rb_delivery', 'Фланель'], ['rb_male_04', 'Худи'], ['rb_female_11', 'Девушка'], ['nurik', 'Нурик']], get: () => player.skinId, set: (v) => { player.setSkin(v).then(() => syncEnvUi()); } },
   ], {
     canOpen: () => welcomeEl.classList.contains('hidden') && !hud.phoneOpen && !hud.helpOpen,
@@ -662,6 +670,8 @@ async function boot() {
     } else if (e.code === 'KeyH') {
       if (player.driving) audio.play3d('horn_short', car.position.x, car.position.z, 0, 1.0);
       else if (player.biking) audio.playBikeBell();
+    } else if (e.code === 'KeyC') {
+      if (story.carUnlocked()) settings.cycle('car', e.shiftKey ? -1 : 1); else dialogue.bark('say_car_locked');
     } else if (e.code === 'KeyL') {
       const on = car.toggleLights();
       hud.showToast(on ? 'Фары включены' : 'Фары выключены', 1.8);
