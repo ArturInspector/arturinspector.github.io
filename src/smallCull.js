@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { eye, send } from './field.js';
 
 // Props placed once for the whole map (steps, doors, manholes, drainpipes, lamps, chairs...) used to be drawn everywhere, however
 // far: millions of triangles smaller than a pixel. An instance is skipped when its diameter on screen is under MIN_PX (at 720 lines).
-const MIN_PX = 4;
+// Sets that are heavy to draw also leave out what is behind the camera (near things stay: their shadow may be in view).
+const MIN_PX = 4, HEAVY = 4000, SHADOW = 80;
 const K = (720 / 2 / Math.tan(THREE.MathUtils.degToRad(30))) * 2 / MIN_PX;   // max distance = radius * K
 
 export class SmallCull {
@@ -29,20 +31,26 @@ export class SmallCull {
         at.set([c.x, c.y, c.z, (s.radius * m.getMaxScaleOnAxis() * K) ** 2], i * 4);
       }
       o.computeBoundingSphere();   // over all of them: stays valid for any subset
-      this.sets.push({ o, src, at, n, col: o.instanceColor ? o.instanceColor.array.slice() : null, last: '' });
+      const tris = (o.geometry.index?.count || o.geometry.attributes.position.count) / 3 * n;
+      this.sets.push({ o, src, at, n, heavy: tris > HEAVY, r: s.radius * 1.5 + 6, near: o.castShadow ? SHADOW : 0, col: o.instanceColor ? o.instanceColor.array.slice() : null, last: '' });
     });
   }
 
   update(x, z, _step, y = 2) {
-    if (Math.hypot(x - this._x, y - this._y, z - this._z) < 6) return;
-    this._x = x; this._y = y; this._z = z;
-    for (const e of this.single) e.o.visible = Math.hypot(e.p.x - x, e.p.y - y, e.p.z - z) < e.d;
+    const moved = Math.hypot(x - this._x, y - this._y, z - this._z) >= 6, wide = eye.cos < 0, a = eye.yaw - this._yaw;
+    if (!moved && wide === this._wide && (wide || Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.15)) return;
+    if (moved) { this._x = x; this._y = y; this._z = z; }
+    this._yaw = eye.yaw; this._wide = wide;
+    if (moved) for (const e of this.single) e.o.visible = Math.hypot(e.p.x - x, e.p.y - y, e.p.z - z) < e.d;
     for (const s of this.sets) {
+      if (!moved && !s.heavy) continue;
+      const view = s.heavy && !wide, near = Math.max(s.near, s.r + 6) ** 2;
       const { at, src, o, col } = s, out = o.instanceMatrix.array, co = col && o.instanceColor.array;
       let n = 0, sig = 0;
       for (let i = 0; i < s.n; i++) {
         const a = i * 4, dx = at[a] - x, dy = at[a + 1] - y, dz = at[a + 2] - z;
         if (dx * dx + dy * dy + dz * dz > at[a + 3]) continue;
+        if (view) { const d = dx * dx + dz * dz; if (d > near && dx * eye.dx + dz * eye.dz < eye.cos * Math.sqrt(d) - s.r) continue; }
         const f = i * 16, t = n * 16;
         for (let k = 0; k < 16; k++) out[t + k] = src[f + k];
         if (co) { co[n * 3] = col[i * 3]; co[n * 3 + 1] = col[i * 3 + 1]; co[n * 3 + 2] = col[i * 3 + 2]; }
@@ -53,8 +61,9 @@ export class SmallCull {
       s.count = n; s.sig = sig;
       o.count = n;
       o.visible = n > 0;
-      o.instanceMatrix.needsUpdate = true;
-      if (co) o.instanceColor.needsUpdate = true;
+      if (!n) continue;
+      send(o.instanceMatrix, n * 16);
+      if (co) send(o.instanceColor, n * 3);
     }
   }
 }

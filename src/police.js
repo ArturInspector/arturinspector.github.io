@@ -1,5 +1,5 @@
-import * as THREE from 'three';
 import { t } from './i18n.js';
+import { dressPolice } from './policeCar.js';
 
 // Trouble brings stars, stars bring the sergeant. Caught: a fine or a plate of plov. Lost him: it was a lamp post.
 const FINE = 1000, LOSE_D = 85, LOSE_T = 7;
@@ -20,26 +20,10 @@ export class Police {
   _car() {
     const me = this.player.getFocusPosition(), n = this.roads.spot(me.x, me.z, this.player.getFocusYaw() + Math.PI, 62);
     if (!n) return;
-    const c = this.roads.add(['silver_sedan', 'camry70', 'black_sedan'], 0xf4f6f8, n.x, n.z, Math.atan2(me.x - n.x, me.z - n.z));
-    // stripes, light bar, letters
-    const blue = this._blue ??= new THREE.MeshStandardMaterial({ color: 0x123f9c, roughness: 0.4 }), w = c.wid / 2 + 0.012, h = c.hgt;
-    const box = (sx, sy, sz, x, y, z, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(x, y, z); c.g.add(b); return b; };
-    for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(c.len * 0.62, 0.34), this._sign()); p.position.set(s * w, h * 0.5, -0.1); p.rotation.y = s * Math.PI / 2; c.g.add(p); }
-    box(1.05, 0.05, 0.22, 0, h + 0.02, -0.15, blue);
-    c.red = box(0.46, 0.13, 0.2, 0.28, h + 0.11, -0.15, new THREE.MeshBasicMaterial({ color: 0x400000 }));
-    c.blu = box(0.46, 0.13, 0.2, -0.28, h + 0.11, -0.15, new THREE.MeshBasicMaterial({ color: 0x000840 }));
+    const c = dressPolice(this.roads.add(['camry70'], 0xf4f6f8, n.x, n.z, Math.atan2(me.x - n.x, me.z - n.z)));
     c.t = Math.random(); c.plan = 0; c.siren = this.cops.length ? null : this.sfx.siren();
     this.cops.push(c);
     if (this.cops.length === 1) { this.stats.chases++; this.dialogue.bark('cop_start', true); this.talk = 9; }
-  }
-
-  _sign() {
-    if (this._signMat) return this._signMat;
-    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 128; const g = cv.getContext('2d');
-    g.fillStyle = '#123f9c'; g.fillRect(0, 0, 1024, 128); g.fillStyle = '#fff'; g.fillRect(0, 10, 1024, 5); g.fillRect(0, 113, 1024, 5);
-    g.font = 'bold 92px "Arial Narrow", "DejaVu Sans Condensed", Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('МИЛИЦИЯ · 102', 512, 68);
-    const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8;
-    return (this._signMat = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.45 }));
   }
 
   clear() {
@@ -72,8 +56,7 @@ export class Police {
     let near = 1e9;
     for (const c of this.cops) {
       const d = Math.hypot(me.x - c.x, me.z - c.z); near = Math.min(near, d);
-      c.t += dt; const f = Math.floor(c.t * 5) % 2;
-      c.red.material.color.setHex(f ? 0xff1a1a : 0x400000); c.blu.material.color.setHex(f ? 0x000840 : 0x2a5cff);
+      c.t += dt; c.flash(Math.floor(c.t * 5) % 2); c.lights(this.dark?.() ? 0.9 : 0.25, c.v < 1 ? 1 : 0.2); c.roll(dt);
       c.siren?.at(c.x, c.z);
       if (this.asking) { this.roads.drive(c, dt, 0, [me.x, me.z]); continue; }
       if (d > 115) { const s = this.roads.spot(me.x, me.z, this.player.getFocusYaw() + Math.PI, 70); if (s) { c.x = s.x; c.z = s.z; c.v = 8; c.y = undefined; c.plan = 0; } }

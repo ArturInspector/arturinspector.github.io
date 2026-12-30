@@ -36,22 +36,23 @@ const MODELS = [
   // V-10/V-14: Microsoft Rocketbox Avatar Library (MIT) — studio-rigged Bip01 A-pose humans (6.8k tris,
   // packed 1024x512/1024 albedo+normal WebP atlases, native Idle/Walk/Run/Sit mocap, ZERO weight bleed!)
   // act: these also run, ride and talk (poses.js)
-  { id: 'Male_Adult_17', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true },
-  { id: 'Male_Adult_10', sex: 'm', dir: 'rocketbox', tex: true, rb: true },
-  { id: 'Male_Adult_04', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true },
+  { id: 'Male_Adult_17', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true, w: 0.7 },
+  { id: 'Male_Adult_10', sex: 'm', dir: 'rocketbox', tex: true, rb: true, w: 3 },
+  { id: 'Male_Adult_04', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true, w: 0.35 },
   { id: 'Male_Adult_02', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true },
-  { id: 'Male_Adult_03', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true },
+  { id: 'Male_Adult_03', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true, suit: 0.3, w: 1.2 },
   { id: 'Male_Adult_05', sex: 'm', dir: 'rocketbox', tex: true, rb: true },
-  { id: 'Business_Male_01', sex: 'm', dir: 'rocketbox', tex: true, rb: true },
-  { id: 'Delivery_Male_01', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true },
-  { id: 'Female_Adult_07', sex: 'f', dir: 'rocketbox', tex: true, rb: true, act: true },
+  { id: 'Business_Male_01', sex: 'm', dir: 'rocketbox', tex: true, rb: true, suit: 0.8, w: 0.7 },
+  { id: 'Delivery_Male_01', sex: 'm', dir: 'rocketbox', tex: true, rb: true, act: true, w: 0.5 },
+  { id: 'Female_Adult_07', sex: 'f', dir: 'rocketbox', tex: true, rb: true, act: true, boots: true },
   { id: 'Female_Adult_09', sex: 'f', dir: 'rocketbox', tex: true, rb: true },
-  { id: 'Female_Adult_11', sex: 'f', dir: 'rocketbox', tex: true, rb: true, act: true },
+  { id: 'Female_Adult_11', sex: 'f', dir: 'rocketbox', tex: true, rb: true, act: true, boots: true, dress: true, w: 3 },
   { id: 'Female_Adult_02', sex: 'f', dir: 'rocketbox', tex: true, rb: true },
-  { id: 'Business_Female_01', sex: 'f', dir: 'rocketbox', tex: true, rb: true },
+  { id: 'Business_Female_01', sex: 'f', dir: 'rocketbox', tex: true, rb: true, suit: 0.7, w: 0.4 },
 ];
 
 const CAP_FITS = /^(?:Business_Male_01|Male_Adult_(?:02|05|10))$/;   // the others wear a cap or big hair already
+const THRIFT = new URLSearchParams(location.search).get('lite') === '1' && new URLSearchParams(location.search).get('thrift') !== '0';   // phones: whoever is beyond 40 m moves every other frame, for two
 const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 640;   // ?peds=N (phones: 120)
 const REAL_SHARE = Number(new URLSearchParams(location.search).get('real') ?? 1);
 const NEAR_MAX = TOTAL > 400 ? 44 : 32;
@@ -261,6 +262,20 @@ diffuseColor.rgb = mix(mix(tx, tan, mix(0.8, 0.35, step(0.05, vRecol)) * skin), 
 
 // two seats on a bench
 export const benchPosts = (x, z, yaw) => [-0.45, 0.45].map((o) => ({ x: x + Math.cos(yaw) * o - Math.sin(yaw) * 0.12, z: z - Math.sin(yaw) * o - Math.cos(yaw) * 0.12, yaw, kind: 'sit' }));
+// Rocketbox people come in one set of clothes each, all of it for October. Here every one of them gets colours of their own over the folds and
+// seams of the texture, and in summer the sleeves end above the elbow (August in Bishkek: +35). Read from the colour attribute, set in _wardrobe():
+// x = 1 / mean brightness of that piece of clothing, y = way along the arm (1 elbow, 2 wrist); hat.w = where the sleeve ends; top.r < 0 = as painted
+const RB_VERT = (top, bot, hat, m) => `vColor.rgb = part < 1.5 ? ${top} : ${bot};\nvRecol = step(0.5, part) * ${m.def.sex === 'm' ? '2.0' : '1.0'};\nvRb = vec4(color.rgb, ${hat}.w);`;
+const RB_FRAG_HEAD = 'varying float vRecol;\nvarying vec4 vRb;\nuniform vec3 uSkin;';
+const RB_FRAG = /* glsl */`
+vec3 tx = diffuseColor.rgb;
+float lum = dot(tx, vec3(0.299, 0.587, 0.114));
+float skin = smoothstep(1.38, 1.62, tx.r / max(tx.g, 0.004)) * smoothstep(0.10, 0.16, tx.r) * step(tx.b * 1.1, tx.g);
+float fold = clamp(lum * vRb.x, 0.38, 1.7);
+if (vColor.r >= 0.0) diffuseColor.rgb = mix(tx, vColor.rgb * fold, min(vRecol, 1.0) * (1.0 - skin * step(vRecol, 1.5)));   // 2 = nothing but cloth there
+float bare = step(vRb.w, vRb.y);
+diffuseColor.rgb = mix(diffuseColor.rgb, uSkin * (0.82 + 0.18 * fold) * (1.0 - 0.45 * smoothstep(0.09, 0.0, vRb.y - vRb.w)), bare);
+`;
 
 export class Crowd {
   constructor(scene, camera, shared, physics = null) {
@@ -489,6 +504,7 @@ export class Crowd {
         colA.setXYZ(i, 1, 1, 1);
       }
     }
+    const skinTone = def.rb ? this._wardrobe(merged, s0.skeleton, def) : null;
     if (!clothed && !def.tex) {
       const skin = new THREE.Color(0xc39a78), hair = new THREE.Color(0x17120e), shoe = new THREE.Color(0x1e1e20), cloth = new THREE.Color(0x8a8a8a);
       let cx = 0;
@@ -510,7 +526,10 @@ export class Crowd {
 
     this._weld(merged, P, Nn, rows, frames);
     const mkTex = (arr) => {
-      const t = new THREE.DataTexture(arr, VAT_W, rows * frames, THREE.RGBAFormat, THREE.FloatType);
+      // half floats: 1 mm on a person's height, and half the memory; the copy in RAM goes after the upload (4 bytes x 17 million)
+      const half = typeof Float16Array === 'function' ? new Uint16Array(Float16Array.from(arr).buffer) : null;
+      const t = new THREE.DataTexture(half || arr, VAT_W, rows * frames, THREE.RGBAFormat, half ? THREE.HalfFloatType : THREE.FloatType);
+      t.onUpdate = () => { t.onUpdate = null; t.image.data = null; };
       t.minFilter = THREE.NearestFilter; t.magFilter = THREE.NearestFilter; t.generateMipmaps = false;
       t.needsUpdate = true;
       return t;
@@ -520,10 +539,34 @@ export class Crowd {
       vatPos: mkTex(P), vatNrm: mkTex(Nn),
       nearFree: [], nearAll: [],
       map: def.tex ? this._texMap || null : null,
-      normalMap: def.rb ? this._texNrm || null : null,
+      normalMap: def.rb ? this._texNrm || null : null, skin: { value: skinTone },
     };
     this._makeInstanced(m, merged);
     return m;
+  }
+
+  // which vertex is which piece of clothing, by the bone that moves it
+  _wardrobe(g, sk, def) {
+    const n = g.attributes.position.count, part = g.attributes.part, col = g.attributes.color, uv = g.attributes.uv, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    const tex = this._texSampler(this._texMap), inv = sk.boneInverses.map((m) => m.clone().invert()), names = sk.bones.map((b) => b.name.replace(/_/g, ' '));
+    const at = (re) => { const i = names.findIndex((x) => re.test(x)); return new THREE.Vector3().setFromMatrixPosition(inv[i]); };
+    const arm = {}; for (const c of ['L', 'R']) arm[c] = [at(new RegExp(`${c} ?UpperArm$`)), at(new RegExp(`${c} ?Forearm$`)), at(new RegExp(`${c} ?Hand$`))];
+    const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), zone = new Uint8Array(n), way = new Float32Array(n), L = new Float32Array(n), sum = [0, 0, 0, 0], cnt = [0, 0, 0, 0], skin = [0, 0, 0, 0], p = new THREE.Vector3(), d = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      let b = 0, w = -1; for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > w) { w = sw.getComponent(i, k); b = si.getComponent(i, k); }
+      const name = names[b], [R, G, B] = tex ? tex(uv.getX(i), uv.getY(i)).map(lin) : [0.5, 0.5, 0.5], isSkin = R / Math.max(G, 0.004) > 1.5 && R > 0.13; L[i] = 0.299 * R + 0.587 * G + 0.114 * B;
+      let z = 0;                                                    // 1 top, 2 trousers or skirt, 3 below the knee
+      if (/Spine|Clavicle|UpperArm|Forearm/.test(name)) z = 1; else if (/Pelvis|Thigh/.test(name)) z = def.dress ? 1 : 2; else if (/Calf/.test(name)) z = def.boots ? 3 : 2;
+      const a = /(L|R) ?(UpperArm|Forearm)/.exec(name);
+      if (a) { const [A, E, H] = arm[a[1]], up = a[2] === 'UpperArm', s0 = up ? A : E, s1 = up ? E : H; p.fromBufferAttribute(g.attributes.position, i); d.copy(s1).sub(s0); way[i] = Math.max(0.01, Math.min(1, p.sub(s0).dot(d) / d.lengthSq())) + (up ? 0 : 1); }
+      if (/Hand/.test(name) && isSkin) { skin[0] += R; skin[1] += G; skin[2] += B; skin[3]++; }
+      zone[i] = z; if (!isSkin) { sum[z] += L[i]; cnt[z]++; }
+    }
+    for (let i = 0; i < n; i++) {
+      const z = zone[i]; part.setX(i, z === 1 ? P_TOP : z ? P_BOT : P_KEEP);
+      col.setXYZ(i, z && cnt[z] ? cnt[z] / Math.max(sum[z], 1e-4) : 1, z === 3 && def.dress ? 1.2 : way[i], 0);   // boots under a dress: bare legs in summer
+    }
+    return new THREE.Color(...(skin[3] ? skin.slice(0, 3).map((v) => v / skin[3]) : [0.52, 0.29, 0.18]));
   }
 
   _texSampler(tex) {
@@ -658,13 +701,14 @@ vec3 objectTangent = vec3(1.0, 0.0, 0.0);
 #endif`)
         .replace('#include <begin_vertex>', `vec3 transformed = mix(vatAt(uVatPos, iAnim.x, gl_VertexID), vatAt(uVatPos, iAnim.y, gl_VertexID), fract(iAnim.z));${m.def.rb ? '' : '\ntransformed += weldAt(fract(iAnim.z) < 0.5 ? iAnim.x : iAnim.y, gl_VertexID) * pedPuff(weld.w, iAnim.w, iHat.w) / 1.7;'}`)
         .replace('#include <color_vertex>', `#include <color_vertex>
-vColor.rgb = pedTint(color.rgb, part, iTop, iBot, iHat, iAnim.w);${m.map ? '\nvRecol = pedRecol(part, iAnim.w, iHat.w);' : ''}`);
+${m.def.rb ? RB_VERT('iTop', 'iBot', 'iHat', m) : `vColor.rgb = pedTint(color.rgb, part, iTop, iBot, iHat, iAnim.w);${m.map ? '\nvRecol = pedRecol(part, iAnim.w, iHat.w);' : ''}`}`);
       if (m.map) {
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + TEX_VERT);
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + TEX_FRAG_HEAD).replace('#include <color_fragment>', TEX_FRAG);
+        sh.uniforms.uSkin = m.skin;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + (m.def.rb ? 'varying float vRecol;\nvarying vec4 vRb;' : TEX_VERT));
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (m.def.rb ? RB_FRAG_HEAD : TEX_FRAG_HEAD)).replace('#include <color_fragment>', m.def.rb ? RB_FRAG : TEX_FRAG);
       }
     };
-    mat.customProgramCacheKey = () => (m.map ? 'chuy-ped-vat-tex' : 'chuy-ped-vat');
+    mat.customProgramCacheKey = () => (m.def.rb ? `chuy-ped-vat-rb-${m.def.sex}` : m.map ? 'chuy-ped-vat-tex' : 'chuy-ped-vat');
     const im = new THREE.InstancedMesh(g, mat, cap);
     im.name = `Peds_${m.def.id}`;
     im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -702,13 +746,14 @@ ${TINT_VERT}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
 transformed += weld.xyz * pedPuff(weld.w, uPuff, uHat.w) * uPuffScale;`)
         .replace('#include <color_vertex>', `#include <color_vertex>
-vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRecol = pedRecol(part, uPuff, uHat.w);' : ''}`);
+${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRecol = pedRecol(part, uPuff, uHat.w);' : ''}`}`);
       if (m.map) {
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + TEX_VERT);
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + TEX_FRAG_HEAD).replace('#include <color_fragment>', TEX_FRAG);
+        sh.uniforms.uSkin = m.skin;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + (m.def.rb ? 'varying float vRecol;\nvarying vec4 vRb;' : TEX_VERT));
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (m.def.rb ? RB_FRAG_HEAD : TEX_FRAG_HEAD)).replace('#include <color_fragment>', m.def.rb ? RB_FRAG : TEX_FRAG);
       }
     };
-    mat.customProgramCacheKey = () => (m.map ? 'chuy-ped-near-tex' : 'chuy-ped-near');
+    mat.customProgramCacheKey = () => (m.def.rb ? `chuy-ped-near-rb-${m.def.sex}` : m.map ? 'chuy-ped-near-tex' : 'chuy-ped-near');
     body.material = mat;
     body.frustumCulled = false;
     body.castShadow = true;
@@ -983,11 +1028,19 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     const hatOn = (!p.m?.def?.rb && this.rng.next() < pal.hatP) ? 1 : 0;
     const hc = new THREE.Color(pick(pal.hat));
     p.hat.set(hc.r, hc.g, hc.b, hatOn);
-    p.puff = pal.puff * (0.6 + this.rng.next() * 0.8);
-    p.dye = this.rng.next() < 0.3 ? 0 : 0.45 + this.rng.next() * 0.4;   // textured people: how far the clothes are repainted, 0 = as modelled
     p.kalpak = this.rng.next() < 0.13;
-    if (p.m?.def?.rb) p.puff = -p.dye;   // minus = dye, no padding
+    p.puff = p.m?.def?.rb ? 0 : pal.puff * (0.6 + this.rng.next() * 0.8);
+    this._sleeves(p);
     this._height(p);
+  }
+
+  // Rocketbox: where the sleeves end (9 = long); people in a suit keep it
+  _sleeves(p) {
+    const d = p.m?.def; if (!d?.rb) return;
+    p.puff = 0; const hot = this.season === 'summer', suit = this.rng.next() < (d.suit || 0);
+    p.hat.w = hot && !suit && this.rng.next() < 0.92 ? (d.sex === 'f' && this.rng.next() < 0.35 ? 0.22 : 0.5 + this.rng.next() * 0.25) : 9;
+    if (suit) p.top.setRGB(-1, 0, 0), p.bot.setRGB(-1, 0, 0);
+    else if (p.top.r < 0) { const pal = PALETTE[this.season] || PALETTE.summer; p.top.setHex(pal.top[this.rng.int(0, pal.top.length - 1)]); p.bot.setHex(pal.bot[this.rng.int(0, pal.bot.length - 1)]); }
   }
 
   _height(p) {
@@ -1000,7 +1053,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     if (p.rag) this.chaos.release(p);
     if (p.near) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
     p.m = m;
-    if (m.def.rb) { p.hat.w = 0; p.puff = -p.dye; }
+    if (m.def.rb) this._sleeves(p); else if (p.top.r < 0) this._dress(p); else if (p.hat.w > 0) p.hat.w = 0;
     this._height(p);
   }
 
@@ -1097,7 +1150,9 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     }
     const free = this.realModels.filter((m) => !used.has(m));
     const pool = free.length ? free : this.realModels;
-    return pool[this.rng.int(0, pool.length - 1)];
+    let t = 0; for (const m of pool) t += m.def.w || 1;
+    t *= this.rng.next(); for (const m of pool) if ((t -= m.def.w || 1) <= 0) return m;
+    return pool[0];
   }
 
   setSeason(season) {
@@ -1226,8 +1281,14 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       this._pairUp();
     }
 
+    const step = dt; let odd = this._odd = (this._odd || 0) ^ 1;
     for (const p of this.peds) {
       if (p.rag && p.pose) { if (p.gear) this.riders.fell(p); p.pose = null; }
+      if (THRIFT) {
+        odd ^= 1; dt = step;
+        if (odd && !p.owed && p.d > 40 && !p.rag && !p.hop && jump < 1) { p.owed = step; continue; }
+        dt += p.owed || 0; p.owed = 0;
+      }
       if (p.mode === 'walk') this._walk(p, dt);
       else if (p.mode === 'road') this.riders.drive(p, dt);
       else if (p.mode === 'act') p.bench.step(p, dt, this);
@@ -1257,6 +1318,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       }
     }
 
+    dt = step;
     this._separateNear(dt);
     this._fillRing(cx, cz, cam);
 

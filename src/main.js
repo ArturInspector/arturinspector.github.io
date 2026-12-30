@@ -1,6 +1,10 @@
 import { installEarlyPictures, uploadPictures } from './pictures.js';
 import { startCover } from './cover.js';
 import { prepareShops } from './shops.js';
+import { prepareRazzakova } from './razzakova.js';
+import { SIDEWALK_Y } from './config.js';
+import { thinZebras } from './streetPaint.js';
+import { Overhead } from './overhead.js';
 import * as THREE from 'three';
 import { createShaderUniforms } from './shaders.js';
 import { LookSystem } from './look.js';
@@ -20,6 +24,7 @@ import { Smoke } from './smoke.js';
 import { Flocks } from './flocks.js';
 import { SkyLife } from './skyLife.js';
 import { StreetAir } from './streetAir.js';
+import { Podezd } from './podezd.js';
 import { Ask } from './ask.js';
 import { Police } from './police.js';
 import { RoadCars } from './roadCars.js';
@@ -40,6 +45,7 @@ import { HudSystem } from './hud.js';
 import { SegmentLayouts } from './layouts.js';
 import { SmallCull } from './smallCull.js';
 import { FX_CFG } from './config.js';
+import { CityLight, cityTrees, cityUniforms, patchCityLight } from './cityLight.js';
 import { patchHeightFog, installHdri, installFx } from './fx.js';
 import { patchSunlight } from './sunlight.js';
 import { patchStreet } from './streetRefl.js';
@@ -60,7 +66,14 @@ import { t as tr, LANG, setLang, localizePage } from './i18n.js';
 localizePage();
 import { patchTerrain } from './terrain.js';
 import { Uptown, PLACES } from './uptown.js';
+import { buildShopFronts } from './shopFronts.js';
 import { installTexBudget } from './texBudget.js';
+import { holdStill } from './still.js';
+import { ShadowCache, GRID } from './shadowCache.js';
+import { primeAll } from './prime.js';
+import { splitWide } from './split.js';
+import { skipFarLamps } from './cheapPixel.js';
+import { installCompressor } from './gpuCompress.js';
 import { BACK, LIGHT, TITLE, remember, toTitle } from './comeback.js';
 import { loaded, playing } from './stats.js';
 
@@ -108,6 +121,9 @@ async function boot() {
   patchHeightFog();   // ?fx=1: before any material compiles
   patchSunlight(!LITE);   // sun / shade balance, shadows of the whole district; same rule
   if (!LITE) patchStreet();   // houses and trees in the reflections; same rule
+  if (params.get('cheap') !== '0') skipFarLamps();
+  const FRONTS = params.get('fronts') !== '0';   // ?fronts=0 = shops as they were
+  const CITY = !LITE && params.get('citylight') !== '0'; if (CITY) patchCityLight();   // ?citylight=0: before; light that knows the houses and crowns around (src/cityLight.js)
   if (!LITE && params.get('uptown') !== '0') patchTerrain();   // hills (src/terrain.js)
   if (!LITE && params.get('crisp') !== '0') patchCrisp();   // no sparkle on bent normals (src/cladding.js)
   const canvas = document.getElementById('gl');
@@ -116,6 +132,8 @@ async function boot() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LIGHT ? 1 : 2.0));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
 
+  const packer = params.get('pack') !== '0' ? installCompressor(renderer) : { step: () => false, stats: {} };
+  let packWait = 0;
   const scene = new THREE.Scene();
   // Near=0.5, Far=12000 gives 17x better depth-buffer precision (kills Z-fighting flicker!)
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 60000);   // the range behind the city is 1-41 km away; depth precision depends on near, not on far
@@ -155,10 +173,13 @@ async function boot() {
 
   const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy() || 8);
   const builder = new CityBuilder(scene, physics, shared, carLib, maxAniso, renderer);
+  builder.eye = camera;
   const uptown = await uptownReady;
   if (uptown && FX_CFG.yard) await prepareShops(uptown.d, uptown.brands);
   data.uptown = Boolean(uptown);
   uptown?.mergeBuildings(data);
+  thinZebras(data);
+  if (!LITE) prepareRazzakova(data);
   if (uptown && params.get('at')) uptown.spawnAt(data, params.get('at'));
   const at0 = (CAM && (params.get('cpos') || params.get('campos'))?.split(',').map(Number)) || BACK?.pos || [data.spawn.x, 0, data.spawn.z];
   data.start = { x: at0[0], z: at0[2] };   // what is near it is loaded first, the rest on approach
@@ -167,18 +188,21 @@ async function boot() {
   if (uptown) {
     progress(0.8, 'Строим город выше Чуя: Политех, вокзал, микрорайоны…');
     await uptown.build(builder, data);
+    if (!FRONTS || !await buildShopFronts(builder, uptown, uptown.brands)) uptown._signs(uptown.signTex);   // after the houses are planned, before release()
   }
   await fxReady;
   installGrade(look);   // after fx: it replaces the output / LUT / CAS / grain chain
   if (!LITE) installWet(look);   // reflections on wet roads (src/wet.js)
   const governor = new ResolutionGovernor(look);
+  const fpsEl = document.createElement('div'); fpsEl.id = 'fps'; fpsEl.hidden = true; document.body.appendChild(fpsEl);
   if (params.get('layouts') !== '0') await new SegmentLayouts(scene, physics, builder).setup(data); // T-034 street layouts (?layouts=0 = before)
   if (params.get('edges') !== '0') await new EdgeDressing(scene, physics).setup(); // S5 edge props from ready assets (?edges=0 = before)
 
   progress(0.88, 'Запускаем светофоры, велосипед, Camry и трафик…');
   uptown?.mergeGraph(data);
   const signals = new SignalsSystem(scene, physics);
-  signals.setup(data);
+  signals.setup(data, uptown?.d.parked);
+  if (!LITE) builder.lodSets.push(new Overhead(scene, [...data.lamps.filter((l) => l[3] !== 2), ...(uptown?.d.lamps || [])], SIDEWALK_Y));
   builder.lodSets.push({ update: (x, z) => signals.view(x, z) });
   builder.lodSets.push(new SmallCull(['StreetFurniture', 'RoadHardware', 'FacadeDetails', 'EdgeDressing', 'SegmentLayouts', 'Fences', 'Barriers', 'Buildings'].map((n) => scene.getObjectByName(n)),
     (o) => /_L\d$/.test(o.name)));   // *_L0.. belong to the distance LOD sets
@@ -223,6 +247,8 @@ async function boot() {
   await delivery.setup(data, player, FRESH_SAVE);
   const street = params.get('street') === '0' ? null : await new Dressing({ scene, physics, data, builder, shared, loader: builder.gltfLoader, lamps: uptown?.d?.lamps, hedges: [...(builder.hedgeRuns || []), ...(uptown?.d?.hedges || [])], yards: LITE ? null : uptown?.d?.yards }).build();
   if (street?.posts?.length && !OLD_PEDS) crowd.addPosts(street.posts);   // sellers, customers, people at the tables and on the benches
+  if (params.get('split') !== '0') { const s = splitWide(builder.root, new Set(builder.inner)); console.log(`Split: ${s.meshes.length} wide meshes, +${s.made} cells: ${s.meshes.join(', ')}`); }
+  const crowns = CITY ? cityTrees(data, uptown) : null;   // before release(): it lets go of the tree lists
   uptown?.release(data);
   car.setLife(life);
   bike.setLife(life);
@@ -236,7 +262,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null;   // after the whole city stands, see below
+  let ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -267,6 +293,7 @@ async function boot() {
     });
     progress(0.97, 'Загружаем текстуры…');
     await uploadPictures(renderer, seen, (k) => progress(0.97 + 0.02 * k));
+    for (let k = 0; packer.step(4); k++) if (k % 4 === 3) await pause();
     const turn = player.camYaw;
     for (let k = 0; k < 4; k++) {
       player.camYaw = turn + k * Math.PI / 2;
@@ -360,7 +387,8 @@ async function boot() {
     { id: 'radio', group: 'Звук', label: 'Радио', range: true, get: () => Math.round(radio.baseVol * 100), set: (v) => radio.setVolume(v / 100) },
     { id: 'nav', group: 'Звук', label: 'Навигатор', own: true, options: () => [['on', 'Говорит'], ['off', 'Молчит']], get: () => (free?.on === false ? 'off' : 'on'), set: (v) => { if (free && free.on !== (v === 'on')) free.set(v === 'on'); } },
     { id: 'mat', group: 'Звук', label: 'Мат', own: true, options: () => [['on', 'Как есть'], ['off', 'Запикать']], get: () => (dialogue.mat ? 'on' : 'off'), set: (v) => { if (dialogue.mat !== (v === 'on')) dialogue.toggleMat(); } },
-    ...(LITE ? [] : [{ id: 'quality', group: 'Управление и картинка', label: 'Графика', options: () => [['sharp', 'Чётко'], ['high', 'Красиво'], ['low', 'Быстро']], get: () => (!look.highQuality ? 'low' : governor.pinned ? 'sharp' : 'high'), set: (v) => { if (look.highQuality !== (v !== 'low')) look.setQuality(v !== 'low'); governor.pin(v === 'sharp'); } }]),
+    ...(LITE ? [] : [{ id: 'quality', group: 'Управление и картинка', label: 'Графика', options: () => [['sharp', 'Чётко'], ['high', 'Красиво'], ['low', 'Быстро']], get: () => (!look.highQuality ? 'low' : governor.pinned ? 'sharp' : 'high'), set: (v) => { if (look.highQuality !== (v !== 'low')) look.setQuality(v !== 'low'); builder.details?.setScale(v === 'low' ? 0.6 : 1); governor.pin(v === 'sharp'); } }]),
+    { id: 'fps', group: 'Управление и картинка', label: 'Кадры в секунду', options: () => [['on', 'Видно'], ['off', 'Скрыты']], get: () => (fpsEl.hidden ? 'off' : 'on'), set: (v) => { fpsEl.hidden = v !== 'on'; } },
     { id: 'sens', group: 'Управление и картинка', label: MOBILE ? 'Камера' : 'Мышь', range: true, get: () => player.lookSens * 50, set: (v) => { player.lookSens = Math.max(5, v) / 50; } },
     { id: 'skin', group: 'Герой', label: 'Облик', own: true, wrap: true, options: () => [['rb_male_17', 'Курьер'], ['rb_male_10', 'Спорт'], ['rb_delivery', 'Фланель'], ['rb_male_04', 'Худи'], ['rb_female_11', 'Девушка'], ['nurik', 'Нурик']], get: () => player.skinId, set: (v) => { player.setSkin(v).then(() => syncEnvUi()); } },
   ], {
@@ -862,7 +890,7 @@ async function boot() {
     start: (drv = false) => startGame(drv),
     togglePhone: () => hud.togglePhone(),
     togglePerf: () => hud.togglePerf(),
-    dbg: { radio, pause, audio, free, goTo, SIGHTS, mom, delivery, story, player, bike, car, dialogue, look, life, crowd, builder, guide, physics, hud },
+    dbg: { packer, radio, pause, audio, free, goTo, SIGHTS, mom, delivery, story, player, bike, car, dialogue, look, life, crowd, builder, guide, physics, hud },
   };
 
   if (FX_CFG.wet) {
@@ -885,6 +913,7 @@ async function boot() {
     for (let i = 0; i < Math.min(5, v); i++) fx.puff('dust', d.x, d.y, d.z, car.vx * 0.3, 0.5, car.vz * 0.3, 1, 0.6);
   };
   chaos = new Chaos({ scene, physics, player, bike, car, crowd, life, builder, audio, dialogue, delivery });
+  if (FX_CFG.kit) podezd = new Podezd({ builder, physics, player, camera, sfx: chaos.sfx });
   roads = new RoadCars({ scene, physics, nav, life, carLib });
   ask = new Ask(); const menus = () => hud.phoneOpen || hud.helpOpen || settings.open;
   police = new Police({ roads, chaos, player, nav, delivery, dialogue, ask, hud, sfx: chaos.sfx, busy: () => menus() || Boolean(ask.on) });
@@ -899,11 +928,15 @@ async function boot() {
     builder.lampSpots.push(...street.lots.lights);
     sheep = new Flocks({ scene, physics, life, places: street.lots.sheep });
   }
-  Object.assign(window.__CHUY__.dbg, { street, balls, smoke, sheep, skyLife, air, dogs, chaos, police, wild, roads, race });
+  Object.assign(window.__CHUY__.dbg, { street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race });
+  const city = CITY ? new CityLight(renderer, physics.polys, crowns) : null;
+  if (city) { cityUniforms.uCity.value.z = 1; window.__CITYU__ = cityUniforms; Object.assign(window.__CHUY__.dbg, { city, cityU: cityUniforms.uCity.value }); }
   if (!CAM && params.get('warm') !== '0') {
     // without this the shaders were built while driving: stalls of 0.2-0.5 s at the first tree, parked car or wire (?warm=0 = before)
     progress(0.96, 'Готовим шейдеры…');
+    primeAll();
     await compileAll();
+    if (city) while (city.update(camera.position.x, camera.position.z, look._sunVec, 24)) await new Promise((r) => { setTimeout(r, 0); });
     if (params.get('warm') !== '1') await warmUp();
   }
   progress(1.0, 'Готово!');
@@ -982,6 +1015,12 @@ async function boot() {
     welcomeEl.classList.remove('hidden');
   }
 
+  if (params.get('still') !== '0') {
+    scene.updateMatrixWorld(true); scene.matrixAutoUpdate = false;      // else the scene tells all its children, every frame, that it has moved
+    for (const n of ['ChuyBlock', 'SegmentLayouts', 'EdgeDressing']) holdStill(scene.getObjectByName(n));
+    if (LITE && params.get('thrift') !== '0') { window.__CHUY__.dbg.shadows = new ShadowCache(renderer, scene, look.sun); look.shadowGrid = GRID; look.shadowEveryFrame = true; }   // ?thrift=0 = all shadows anew every other frame, far cars and people think every frame
+  }
+
   let last = performance.now();
   let physAccum = 0;
   let nightTick = 0, pausedMs = 0, pausedDraw = 0;
@@ -996,6 +1035,7 @@ async function boot() {
     // behind the title pictures nobody sees the city: a few seconds to warm it up, then two frames a second
     if (!welcomeEl.classList.contains('hidden') && now - titleSince > 3000 && now - last < 500) return;
     governor.frame(now - last);
+    if (governor.count(now - last) && !fpsEl.hidden) fpsEl.textContent = `${governor.fps} FPS · ${Math.round(look.pixelScale * 100)}%`;
     const dtReal = Math.min(0.1, Math.max(0.001, (now - last) / 1000)), dt = chaos.clock(dtReal);
     last = now;
     shared.uTime.value = (now - pausedMs) * 0.001;
@@ -1012,6 +1052,8 @@ async function boot() {
       physAccum -= FIXED_DT;
       steps++;
     }
+    if (toDoor && podezd && welcomeEl.classList.contains('hidden')) { podezd.arrive(PLACES.podezd); toDoor = false; }
+    podezd?.update(dt);
     if (steps === 0) player._updateCamera(dt);
 
     car.rideLights(player.biking ? bike.tilt : null, !player.biking && !player.driving);
@@ -1045,6 +1087,7 @@ async function boot() {
     const focus = welcomeEl.classList.contains('hidden') ? player.getFocusPosition() : tour(dt);
     { const v = player.driving ? Math.abs(car.speed) / 34 : player.biking ? Math.abs(bike.speed) / 20 : 0; look.rush ||= 0; look.rush += (Math.min(1.2, Math.max(0, (v - 0.35) / 0.65)) - look.rush) * (1 - Math.exp(-3 * dt)); }
     look.update(dt, focus);
+    city?.update(camera.position.x, camera.position.z, look._sunVec, 1, season === 'winter' ? 0.2 : 1);
     builder.updateLod(camera.position);   // no-op until the camera moved 3 m
     nightTick -= dt;
     if (nightTick <= 0) {
@@ -1052,6 +1095,7 @@ async function boot() {
       builder.updateNightLights(focus);
     }
     look.render();
+    if (!LITE && packer.queue?.size && ++packWait > 20) { packWait = 0; packer.step(1); }   // pictures that came during the ride; not in phone mode, there each one is a stutter
     race?.after(renderer.domElement);
   }
   requestAnimationFrame(frame);

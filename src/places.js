@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SIDEWALK_Y } from './config.js';
 import { paint, box, rod, rnd } from './dressing.js';
 import { cyl, ball, join, pick, stool } from './busy.js';
-import { shyrdak } from './yardKit.js';
+import { shyrdak } from './courtNear.js';
 
 // More of what people do with the ground by the street (placed by lots.js like the rest): a corner with bars where men train, a gang
 // mending a ditch, a small lorry selling potatoes, chess in the shade, swans cut out of tyres, a rug being washed, a street sweeper.

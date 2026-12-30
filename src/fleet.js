@@ -2,6 +2,7 @@ import { lighter, shade } from './lod.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createCarpaintMaterial } from './shaders.js';
+import { drawPlate, plateParts } from './plates.js';
 
 // Real street cars made by scripts/blender/build_fleet.py. No textures: colour, roughness and metal live in the vertices,
 // so every model shares the same materials and is drawn in instances. Per car: dirt, window tint, plate, lit lamps.
@@ -54,19 +55,9 @@ function patch(mat, name, lit, edit) {
 }
 
 function plateTexture() {
-  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 1024;
-  const g = cv.getContext('2d'), L = 'ABCEHKMOPTX';
-  g.textBaseline = 'middle'; g.textAlign = 'center';
-  for (let i = 0; i < PLATES; i++) {
-    const x = (i % 4) * 256, y = Math.floor(i / 4) * 64, q = (n) => L[(i * 7 + n * 5 + (i >> 2) * 3) % L.length];
-    g.fillStyle = '#f2f2ec'; g.fillRect(x, y, 256, 64);
-    g.strokeStyle = '#17191c'; g.lineWidth = 3; g.strokeRect(x + 3, y + 5, 250, 54);
-    g.fillStyle = '#17191c'; g.font = 'bold 34px "DejaVu Sans Condensed", "Arial Narrow", Arial';
-    g.fillText(`0${1 + (i * 5) % 8}`, x + 30, y + 34);
-    g.fillStyle = '#d0142c'; g.fillRect(x + 54, y + 13, 32, 19); g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(x + 70, y + 22.5, 5.5, 0, 7); g.fill();
-    g.fillStyle = '#17191c'; g.font = 'bold 15px "DejaVu Sans", Arial'; g.fillText('KG', x + 70, y + 45);
-    g.font = 'bold 40px "DejaVu Sans Condensed", "Arial Narrow", Arial'; g.fillText(`${100 + ((i * 317 + 131) % 899)}${q(1)}${q(2)}${q(3)}`, x + 170, y + 35, 156);
-  }
+  const N = new URLSearchParams(globalThis.location?.search || '').get('lite') === '1' ? 1024 : 2048, W = N / 4, H = N / 16;   // phones: a quarter of the memory
+  const cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
+  for (let i = 0; i < PLATES; i++) drawPlate(g, (i % 4) * W, Math.floor(i / 4) * H, W, H, i + 5);   // + 5: the player's Camry (7) is of Bishkek
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
@@ -104,19 +95,59 @@ function signTexture() {
   return t;
 }
 
+const paintEdit = (sh) => {
+  // solid white and black carry little metal flake; the rest is metallic
+  sh.vertexShader = sh.vertexShader.replace('vPaint = vec4(instanceColor, 0.72);', 'vPaint = vec4(instanceColor, mix(0.72, 0.12, smoothstep(0.45, 0.65, min(instanceColor.r, min(instanceColor.g, instanceColor.b)))));');
+  sh.fragmentShader = sh.fragmentShader.replaceAll('* uDust', '* uDust * (0.35 + 1.9 * vCar.x * vCar.x)')
+    .replace('diffuseColor.rgb = _pcol;', 'diffuseColor.rgb = _pcol * smoothstep(-0.12, 0.42, vAO);');
+};
+
+// the police livery: a blue band along the doors that rises to the tail, letters on the doors, the bonnet and the boot
+function liveryTexture() {
+  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 1024; const g = cv.getContext('2d'), B = '#1440b4', F = '"DejaVu Sans Condensed", "Arial Narrow", Arial';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const [y0, back] of [[0, 0], [512, 1]]) {      // 0: the left side, the nose on the left. 1: the right side, the nose on the right
+    g.save(); g.beginPath(); g.rect(0, y0, 2048, 512); g.clip(); g.translate(back ? 2048 : 0, y0); if (back) g.scale(-1, 1);
+    const band = (a, b, c, d) => { g.beginPath(); g.moveTo(0, a); g.lineTo(1300, a); g.bezierCurveTo(1560, a, 1700, b, 2048, b); g.lineTo(2048, d); g.bezierCurveTo(1700, d, 1560, c, 1300, c); g.lineTo(0, c); g.fill(); };
+    g.fillStyle = B; band(196, 120, 322, 300); g.fillStyle = '#e8b21c'; band(332, 312, 344, 326); g.restore();
+    g.fillStyle = '#fff'; g.font = `bold 112px ${F}`; g.fillText('МИЛИЦИЯ', back ? 2048 - 1010 : 1010, y0 + 262, 640); g.font = `bold 74px ${F}`; g.fillText('102', back ? 2048 - 1690 : 1690, y0 + 216);
+  }
+  return Object.assign(new THREE.CanvasTexture(cv), { colorSpace: THREE.SRGBColorSpace, anisotropy: 16 });
+}
+function wordTexture() {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const g = cv.getContext('2d'); g.fillStyle = '#1440b4'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 190px "DejaVu Sans Condensed", "Arial Narrow", Arial'; g.fillText('МИЛИЦИЯ', 512, 138, 980);
+  return Object.assign(new THREE.CanvasTexture(cv), { colorSpace: THREE.SRGBColorSpace, anisotropy: 16 });
+}
+let _police = null, _shared = null;
+export function policePaint() {
+  if (_police) return _police;
+  const m = createCarpaintMaterial(null, null, true, _shared), side = { value: liveryTexture() }, word = { value: wordTexture() }; m.vertexColors = true; m.side = THREE.FrontSide;
+  return (_police = patch(m, 'police', true, (sh) => {
+    paintEdit(sh); sh.uniforms.uSide = side; sh.uniforms.uWord = word;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSide;\nuniform sampler2D uWord;').replace('float _fl =', `{
+  float _s = step(0.0, vLc.x), _v = (vLc.y - 0.36) / 0.72, _u = (2.44 - vLc.z) / 4.885;
+  vec2 _uv = _s > 0.5 ? vec2(_u, 0.5 + _v * 0.5) : vec2(1.0 - _u, _v * 0.5);
+  vec4 _l = texture2D(uSide, _uv) * step(0.02, _v) * step(_v, 0.98);
+  float _a = _l.a * smoothstep(0.35, 0.6, abs(vNl.x));
+  _pbase = mix(_pbase, _l.rgb / max(_l.a, 0.01), _a);
+  vec2 _h = vec2(vLc.x / 1.0 + 0.5, (1.93 - vLc.z) / 0.27);
+  vec2 _b = vec2(0.5 - vLc.x / 0.62, (vLc.y - 0.925) / 0.13);
+  vec4 _w = vNl.y > 0.6 && vLc.z > 1.0 ? texture2D(uWord, _h) * step(0.0, min(min(_h.x, 1.0 - _h.x), min(_h.y, 1.0 - _h.y))) : vNl.z < -0.5 && vLc.z < -2.0 ? texture2D(uWord, _b) * step(0.0, min(min(_b.x, 1.0 - _b.x), min(_b.y, 1.0 - _b.y))) : vec4(0.0);
+  _pbase = mix(_pbase, _w.rgb / max(_w.a, 0.01), _w.a);
+}
+float _fl =`);
+  }));
+}
+
 const _mats = new Map();
 let _plateTex = null, _signTex = null;
 function materials(shared, lit) {
   if (_mats.has(lit)) return _mats.get(lit);
+  _shared = shared;
   const snow = shared?.uSnow || { value: 0 };
   const paint = createCarpaintMaterial(null, null, true, shared);
   paint.vertexColors = true; paint.side = THREE.FrontSide;
-  patch(paint, 'paint', lit, (sh) => {
-    // solid white and black carry little metal flake; the rest is metallic
-    sh.vertexShader = sh.vertexShader.replace('vPaint = vec4(instanceColor, 0.72);', 'vPaint = vec4(instanceColor, mix(0.72, 0.12, smoothstep(0.45, 0.65, min(instanceColor.r, min(instanceColor.g, instanceColor.b)))));');
-    sh.fragmentShader = sh.fragmentShader.replaceAll('* uDust', '* uDust * (0.35 + 1.9 * vCar.x * vCar.x)')
-      .replace('diffuseColor.rgb = _pcol;', 'diffuseColor.rgb = _pcol * smoothstep(-0.12, 0.42, vAO);');
-  });
+  patch(paint, 'paint', lit, paintEdit);
   const trim = patch(new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: 1.15 }), 'trim', lit, (sh) => {
     sh.uniforms.uSnow = snow;
     // passengers carry the number of their seat in the alpha (0.05, 0.10 ...): every car leaves some seats empty
@@ -205,10 +236,7 @@ function driver([x, y, z]) {
     S(0.2, 1.08, 1.35, 0.6, 0, -0.42, -0.04, [0.03, 0.035, 0.05]), arm(1), arm(-1)]);
 }
 
-function plates([fz, fy, rz, ry]) {
-  const q = (z, y, back) => { const g = new THREE.PlaneGeometry(0.52, 0.112); if (back) g.rotateY(Math.PI); return g.translate(0, y, z); };
-  return mergeGeometries([q(fz + 0.012, fy, false), q(rz - 0.012, ry, true)]);
-}
+const plates = ([fz, fy, rz, ry], ...body) => plateParts(body, [[1, fy, fz], [-1, ry, -rz]]);
 
 // the route: low behind the windscreen on the passenger's side, and on the body by the sliding door
 function signs() {
@@ -221,7 +249,7 @@ export async function loadFleet(loader, shared) {
   return new Map(await Promise.all(Object.entries(db).map(async ([name, info]) => {
     const g = await loader.loadAsync(`${URL}${name}.glb`), G = {};
     g.scene.traverse((o) => { if (o.isMesh) G[o.name] = floats(o.geometry); });
-    const plate = plates(info.plate), sign = info.sign && signs(), man = info.seat && driver(info.seat), lit = materials(shared, true), still = materials(shared, false);
+    const plate = plates(info.plate, G.L0_paint, G.L0_trim), sign = info.sign && signs(), man = info.seat && driver(info.seat), lit = materials(shared, true), still = materials(shared, false);
     const wheels = (L) => info.hubs.map(([x, y, z]) => { const w = G[`${L}_wheel`].clone(); if (x < 0) w.rotateY(Math.PI); return w.translate(x, y, z); });
     // moving: wheels apart. standing: wheels are part of the trim
     const move = ['L0', 'L1', 'L2'].map((L, i) => [
@@ -309,11 +337,21 @@ export class FleetDraw {
 }
 
 // the one the player drives: the same materials on the nearly undecimated mesh, wheels as separate nodes
-export async function heroCar(loader, shared, name, paint, look) {
-  const db = await (await fetch(`${URL}fleet.json`)).json(), info = db[name], g = await loader.loadAsync(`${URL}${name}_h.glb`), G = {}, mats = materials(shared, true);
+async function heroGeo(loader, name) {
+  const g = await loader.loadAsync(`${URL}${name}_h.glb`), G = {};
   g.scene.traverse((o) => { if (o.isMesh) G[o.name] = floats(o.geometry); });
   // what cannot be seen on them from a few metres: 2-5 mm
   G.H_trim = lighter(G.H_trim, 0.35, 0.0005, 0.1, true); G.H_glass = lighter(G.H_glass, 0.35, 0.0005, 0.1, true); G.H_wheel = lighter(G.H_wheel, 0.35, 0.001, 0.1, true);
+  return G;
+}
+// the same mesh as parts, with somebody at the wheel (films)
+export async function heroParts(loader, name) {
+  const info = (await (await fetch(`${URL}fleet.json`)).json())[name], G = await heroGeo(loader, name), m = _mats.get(true);
+  return [['paint', G.H_paint], ['trim', mergeGeometries([G.H_trim, driver(info.seat)])], ['glass', G.H_glass], ['plate', plates(info.plate, G.H_paint, G.H_trim)]].map(([key, geometry]) => ({ key, geometry, material: m[key] })).concat({ wheel: true, geometry: G.H_wheel, material: m.trim });
+}
+
+export async function heroCar(loader, shared, name, paint, look) {
+  const db = await (await fetch(`${URL}fleet.json`)).json(), info = db[name], G = await heroGeo(loader, name), mats = materials(shared, true);
   const body = new THREE.Group(), lits = [], one = (geometry, k) => {
     const im = new THREE.InstancedMesh(geometry, mats[k], 1), l = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
     im.setMatrixAt(0, _w.identity()); if (k === 'paint') im.setColorAt(0, paint);
@@ -321,7 +359,7 @@ export async function heroCar(loader, shared, name, paint, look) {
     im.frustumCulled = false; im.receiveShadow = true;
     return im;
   };
-  body.add(one(G.H_paint, 'paint'), one(G.H_trim, 'trim'), one(G.H_glass, 'glass'), one(plates(info.plate), 'plate'));
+  body.add(one(G.H_paint, 'paint'), one(G.H_trim, 'trim'), one(G.H_glass, 'glass'), one(plates(info.plate, G.H_paint, G.H_trim), 'plate'));
   const wheels = info.hubs.map(([x, y, z]) => { const n = new THREE.Group(), w = one(G.H_wheel.clone(), 'trim'); if (x < 0) w.rotation.y = Math.PI; n.add(w); n.position.set(x, y, z); return n; });
   return { body, wheels, info, light: (head, tail, left, right) => { for (const l of lits) { const a = l.array; if (a[0] === head && a[1] === tail && a[2] === left && a[3] === right) continue; a[0] = head; a[1] = tail; a[2] = left; a[3] = right; l.needsUpdate = true; } } };
 }

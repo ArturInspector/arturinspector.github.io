@@ -45,6 +45,9 @@ float cloudShade( vec2 p, float k ) { float a = fract( k ); if ( a < 0.02 ) retu
 		#else
 		float _sh = ${near(0)};
 		#endif
+		#ifdef CITY_LIGHT   // cityLight.js: beyond the last shadow map the sun of its map takes over
+		{ vec4 _cs = vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS - 1 ]; vec3 _ce = abs( _cs.xyz / _cs.w - 0.5 ); _sh *= mix( 1.0, cityL.w, smoothstep( 0.455, 0.495, max( _ce.x, max( _ce.y, _ce.z ) ) ) ); }
+		#endif
 		#ifdef LEAF_LIGHT
 		_sh = 0.30 + 0.70 * _sh;   // a crown is not a solid body: some light always gets through the leaves
 		#endif
@@ -64,6 +67,10 @@ ${bounce ? `#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_IndirectDiffuse )
 		float _g = max( _l.y, 0.0 ) * ( 0.5 - 0.5 * _n.y ) * 0.20 * mix( 0.45, 1.0, exp( - _h / 9.0 ) );
 		float _w = max( 0.0, - dot( _n.xz, _l.xz ) ) * 0.055 * exp( - _h / 16.0 );
 		bouncedSun = directionalLights[ 0 ].color * ( vec3( 1.0, 0.92, 0.80 ) * _g + vec3( 1.0, 0.94, 0.86 ) * _w );
+		#ifdef CITY_LIGHT   // near by the city map knows better what comes back off the ground and the walls
+		vec2 _cd = abs( ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xz + cameraPosition.xz - uCity.xy );
+		bouncedSun *= max( 1.0 - uCity.z, smoothstep( 378.0, 448.0, max( _cd.x, _cd.y ) ) );
+		#endif
 	}
 #endif
 ` : ''}${src.slice(b)}`;

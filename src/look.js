@@ -1,5 +1,7 @@
 import { setCamera, camHeight } from './terrain.js';
 import * as THREE from 'three';
+import { cityOn } from './cityLight.js';
+import { smallBloom } from './cheapPixel.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -294,6 +296,7 @@ export class LookSystem {
       LOOK_CFG.day.bloomRadius,
       LOOK_CFG.day.bloomThreshold,
     );
+    if (new URLSearchParams(window.location.search).get('cheap') !== '0') smallBloom(this.bloomPass);
     // one NaN / Inf pixel in the HDR buffer would be blurred over most of the screen (black flashes): drop it before the bloom
     const hp = this.bloomPass.materialHighPassFilter;
     hp.fragmentShader = hp.fragmentShader.replace(/vec4 texel = texture2D\( tDiffuse, vUv \);/,
@@ -618,7 +621,9 @@ export class LookSystem {
     // a clear day: the sun is about five times the open shade. Clouds and smog bring the even light back
     const clear = evening || golden || frost || overcast ? 0 : 1 - Math.min(1, this.smog), C = LOOK_CFG.day.clear;
     this.renderer.toneMappingExposure *= lerp(1, C.exposure / LOOK_CFG.day.exposure, clear);
-    this.sunExtra.fill([0, 1, 2].map((i) => lerp((cfg.fill || [1, 1, 1])[i], C.fill[i], clear)));
+    // with the city map on (cityLight.js) the shade under trees and in yards is worked out for its place: the even darkening of all shade steps back
+    const known = cityOn.yes ? 0.7 : 0;
+    this.sunExtra.fill([0, 1, 2].map((i) => { const f = lerp((cfg.fill || [1, 1, 1])[i], C.fill[i], clear); return f + (1 - f) * known; }));
     this.sun.color.setRGB(sr, sg, sb);
     this.sun.intensity = lerp(cfg.sunEnergy, C.sunEnergy, clear) * rainDim * smogDim * sunDim;
     this.hemi.color.setHex(evening ? 0x324166 : (this.snow > 0.35 ? 0xd0dae6 : (rainDim < 1 ? 0x94a8c0 : 0x8ab0e2)));
@@ -730,7 +735,7 @@ export class LookSystem {
     this.sunExtra.follow(focusPos.x, focusPos.z, this._sunVec); this.sunExtra.drift(this.dull ? 0 : this.season === 'winter' ? 0.3 : 0.42);
     // Snap shadow target to exact shadow-map texel step so edges NEVER swim or shimmer!
     const frustumW = this.sun.shadow.camera.right - this.sun.shadow.camera.left;
-    const texelStep = Math.max(0.05, frustumW / this.sun.shadow.mapSize.x) * 8;
+    const texelStep = this.shadowGrid || Math.max(0.05, frustumW / this.sun.shadow.mapSize.x) * 8;
     const sx = Math.round(focusPos.x / texelStep) * texelStep;
     const sz = Math.round(focusPos.z / texelStep) * texelStep;
     if (sx !== this._lastSunX || sz !== this._lastSunZ) {

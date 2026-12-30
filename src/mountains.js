@@ -60,8 +60,12 @@ function rangeMaterial(sat, relief, shared) {
         vUv = uv;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorld = wp.xyz;
-        // from the centre the crest stands about 6 degrees over the roofs (photos of the square); it rises on the way up to the gorge
-        wp.y = max(wp.y, 0.0) * mix(${SKYLINE ? 'mix(0.02, 0.50, smoothstep(9500.0, 14500.0, wp.z))' : '0.50'}, 1.0, smoothstep(1500.0, 7000.0, cameraPosition.z)) + min(wp.y, 0.0);
+        // the range is stored 1.32 times too tall and closer than it is: give every point the angle it has in life from here.
+        // In the gorge the stored size comes back, the slopes along the road are built to it.
+        vec2 to = wp.xz - cameraPosition.xz;
+        float zReal = ${Z0.toFixed(1)} + ${(Z1 - Z0).toFixed(1)} * uv.y, life = length(to) / (1.32 * max(length(vec2(to.x, zReal - cameraPosition.z)), 1.0));
+        ${SKYLINE ? 'life *= mix(mix(0.04, 1.0, smoothstep(9500.0, 14500.0, wp.z)), 1.0, smoothstep(1500.0, 4500.0, cameraPosition.z));   // near hills: skyline.js has its own for the centre' : ''}
+        wp.y = max(wp.y, 0.0) * mix(life, 1.0, smoothstep(7400.0, 9800.0, cameraPosition.z)) + min(wp.y, 0.0);
         wp.y -= terrainH(cameraPosition.xz);   // seen from higher up the range sinks
         gl_Position = projectionMatrix * viewMatrix * wp;
       }

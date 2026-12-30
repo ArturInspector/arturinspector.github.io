@@ -4,6 +4,7 @@ import { ERK_GLSL, ERK_PAVE_GLSL, ERK_ON } from './erkindik.js';
 import { SQUARE_GLSL, PAVE_GLSL } from './square.js';
 import { LIFT_FN, lifted } from './terrain.js';
 import * as THREE from 'three';
+import { cityOn } from './cityLight.js';
 import { FX_CFG } from './config.js';
 import { ICE_GLSL } from './drive.js';
 import { msUniforms, MS_PARS } from './weather.js';
@@ -156,6 +157,14 @@ vec3 horizNormalToView(vec3 nrgb) {
 }
 `;
 
+// Ground and asphalt read so many pictures that a wet or thawed one, which needs the full gloss, came to seventeen: the table of the
+// mirror light (three.js, dfgLUT) is worked out by formula there (Karis, 2014)
+function formulaDfg(frag) {
+  const C = THREE.ShaderChunk, fit = (t) => t.replace(/texture2D\( dfgLUT, vec2\( ([\w.]+), (\w+) \) \)\.rg/g, 'dfgFit( $1, $2 )');
+  return frag.replace('#include <lights_physical_pars_fragment>', () => `vec2 dfgFit( float r, float v ) { vec4 q = r * vec4( -1.0, -0.0275, -0.572, 0.022 ) + vec4( 1.0, 0.0425, 1.04, -0.04 ); float a = min( q.x * q.x, exp2( -9.28 * v ) ) * q.x + q.y; return vec2( -1.04, 1.04 ) * a + q.zw; }\n${fit(C.lights_physical_pars_fragment)}`)
+    .replace('#include <lights_fragment_begin>', () => fit(C.lights_fragment_begin));
+}
+
 // The same surface without the full gloss and mirror light (9 % of the Chuy frame for ground and asphalt). What shows of
 // them on dry ground is the pale sky at a grazing angle: `sheen` stands in for it. builder.matteGround() puts the full material back for rain
 export function matte(m, sheen) {
@@ -206,7 +215,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
     shader.uniforms.plaza_normal = { value: tex.plazaNormal || tex.paveNormal };
     shader.uniforms.asph_albedo = { value: tex.asphOldAlbedo };
     shader.uniforms.dirt_albedo = { value: tex.dirtAlbedo };
-    shader.uniforms.gravel_albedo = { value: tex.gravelAlbedo };
+    shader.uniforms.grav_tint = { value: tex.gravelTint };   // the gravel itself lies in the alpha of the leaves (builder.js)
     shader.uniforms.leaves_albedo = { value: tex.leavesAlbedo };
     shader.uniforms.block_rect = { value: new THREE.Vector4(...blockRect) };
     shader.uniforms.pave_scale = { value: 2.4 };
@@ -225,7 +234,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
         '#include <begin_vertex>\nvec4 _gwp = modelMatrix * vec4(transformed, 1.0);\nvWPos = _gwp.xyz;',
       );
 
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = formulaDfg(shader.fragmentShader)
       .replace(
         '#include <common>',
         `#include <common>
@@ -252,7 +261,7 @@ uniform sampler2D plaza_albedo;
 uniform sampler2D plaza_normal;
 uniform sampler2D asph_albedo;
 uniform sampler2D dirt_albedo;
-uniform sampler2D gravel_albedo;
+uniform vec3 grav_tint;
 uniform sampler2D leaves_albedo;
 uniform vec4 block_rect;
 uniform float pave_scale;
@@ -318,6 +327,7 @@ vec4 _sp4 = _inside ? texture2D(ring_tex, _buv) : vec4(0.0, 0.45, 0.15, 0.0);` :
 vec4 _sp4 = vec4(0.0, 0.45, 0.15, 0.0);` : `bool _inside = _buv.x > 0.0 && _buv.y > 0.0 && _buv.x < 1.0 && _buv.y < 1.0;
 vec4 _sp4 = _inside ? texture2D(splat_tex, _buv) : vec4(0.0, 0.45, 0.15, 0.0);`}
 vec3 _sp = _sp4.rgb;
+${real ? '_sp.b = max(_sp.b, lotAt(_p) * 0.95);' : ''}
 float _w_gran = ${real ? '0.0' : 'smoothstep(0.4, 0.6, _sp4.a)'};   // uptown keeps the lane distance there (scripts/lane_mask.py)
 vec4 _ax = ${contextMode ? '' : '_inside ? texture2D(aux_tex, _buv) : '}vec4(1.0, 1.0, 0.3, 1.0);
 float _d_road = _ax.r * 8.0;
@@ -399,7 +409,7 @@ if (_sq > 0.5) {
 
 vec2 _auv = vec2(_p.x, -_p.y) / 4.5;
 vec3 _asph = mix(texture2D(asph_albedo, _auv).rgb, vec3(0.30), 0.35) * vec3(0.62, 0.62, 0.65);
-vec3 _grav = texture2D(gravel_albedo, _p / 2.0).rgb * 0.75;
+float _grv = texture2D(leaves_albedo, _p / 2.0).a; vec3 _grav = grav_tint * _grv * _grv * 0.75;
 float _asph_hole = 0.0;
 if (_w_asph > 0.0) {
   _asph = mix(_asph, _grav, smoothstep(0.45, 0.7, fbm(_p * 0.14 + 8.0)));
@@ -407,6 +417,7 @@ if (_w_asph > 0.0) {
   _asph = mix(_asph, _asph * 0.45, _cracks);
   _asph = mix(_asph, _asph * vec3(1.15, 1.1, 1.0), smoothstep(0.55, 0.8, fbm(_p * 0.18)));
   _asph_hole = smoothstep(0.66, 0.74, fbm(_p * 0.22 + 21.0)) * (1.0 - 0.75 * _town);
+${real ? '  _asph = mix(vec3(dot(_asph, vec3(0.3, 0.59, 0.11))), _asph, 0.2) * vec3(1.42, 1.44, 1.50);      // bleached grey: as brown as the pictures are, it looked like the loess round it\n' : ''}
   if (_slab > 0.0) {
     // slabs of half a metre by a metre in a running bond, some sunk, some cracked, dust and weeds in the joints
     vec2 _bq = _p / vec2(1.0, 0.5); _bq.x += 0.5 * mod(floor(_bq.y), 2.0);
@@ -420,7 +431,26 @@ if (_w_asph > 0.0) {
 }
 
 float _r_dirt;
-vec3 _dirt = dirt_color(_p, _r_dirt);
+vec3 _dirt = dirt_color(_p, _r_dirt)${real ? '' : ' * vec3(0.78, 0.79, 0.80)'};
+${real ? `// loess of the yards (lawn.js): cracks where it is trodden, small stones, dents (slope for the light)
+float _eye = distance(_p, cameraPosition.xz), _soil_w = 1.0 - max(_w_pave, max(_w_grass * 0.8, _w_asph));
+vec2 _slope = vec2(0.0);
+if (_soil_w > 0.05) {
+  float _bare = bareAt(_p, _sp.g, _ls.y), _near = smoothstep(26.0, 9.0, _eye);
+  _dirt = loess(_p, _bare) * clamp(dot(_dirt, vec3(3.6)) / 1.0, 0.72, 1.35);
+  if (_near > 0.0) {
+    vec2 _q = _p * 2.1;
+    float _h0 = vnoise(_q) + 0.45 * vnoise(_q * 3.7), _l0 = texture2D(dirt_albedo, _p / 3.0).g;
+    _slope = vec2(_h0 - vnoise(_q + vec2(0.19, 0.0)) - 0.45 * vnoise((_q + vec2(0.19, 0.0)) * 3.7), _h0 - vnoise(_q + vec2(0.0, 0.19)) - 0.45 * vnoise((_q + vec2(0.0, 0.19)) * 3.7)) * 0.42;
+    _slope += vec2(_l0 - texture2D(dirt_albedo, (_p + vec2(0.012, 0.0)) / 3.0).g, _l0 - texture2D(dirt_albedo, (_p + vec2(0.0, 0.012)) / 3.0).g) * 1.5;
+    float _dry = smoothstep(0.46, 0.60, fbm3(_p * 0.24 + 51.0)) * _bare;
+    if (_dry > 0.02) _dirt *= 1.0 - 0.42 * smoothstep(0.040, 0.010, voronoi(_p * 4.6 + (vnoise(_p * 5.0) - 0.5) * 0.7).y) * _dry * _near;
+    vec2 _st = voronoiFast(_p * 6.5 + 7.0); float _sr = 0.07 + 0.09 * fract(_st.y * 17.0), _sx = _st.x + (vnoise(_p * 47.0) - 0.5) * 0.09;
+    float _stone = smoothstep(_sr, _sr * 0.70, _sx) * step(0.84, _st.y) * _near;
+    _dirt = mix(_dirt, mix(vec3(0.17, 0.158, 0.14), vec3(0.29, 0.268, 0.232), fract(_st.y * 29.0)) * (0.75 + 0.5 * vnoise(_p * 60.0)), _stone * 0.85);
+    _slope *= _near * _soil_w;
+  }
+}` : ''}
 ${real ? `// soil and thatch between the blades near the camera, the lawn's own mean colour where blades are not drawn
 float _far = smoothstep(9.0, 23.0, distance(_p, cameraPosition.xz));
 vec3 _gt = texture2D(leaves_albedo, _p / 1.3).rgb;
@@ -429,7 +459,7 @@ _grass = mix(_grass, _gt * vec3(0.55, 0.50, 0.42), 0.22 * _ls.z * (1.0 - _far));
 ${FX_CFG.yard && !contextMode ? '_grass *= mix(mix(0.50, 0.85, vnoise(_p * 9.0)), 1.0, smoothstep(6.0, 20.0, distance(_p, cameraPosition.xz)));   // the blades of realYard.js stand here' : ''}`}
 vec3 _col = _dirt;
 float _rough = _r_dirt;
-vec3 _nrm = vec3(0.5, 0.5, 1.0);
+vec3 _nrm = vec3(${real ? '0.5 + _slope.x, 0.5 - _slope.y' : '0.5, 0.5'}, 1.0);
 
 _col = mix(_col, _asph, _w_asph * (1.0 - _asph_hole));
 _rough = mix(_rough, 0.82, _w_asph * (1.0 - _asph_hole));
@@ -546,7 +576,7 @@ export function createAsphaltMaterial(tex, blockRect, shared) {
         '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
       );
 
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = formulaDfg(shader.fragmentShader)
       .replace(
         '#include <common>',
         `#include <common>
@@ -617,8 +647,8 @@ vec3 _n3 = mix(texture2D(asph3_normal, _cq).rgb, texture2D(asph3_normal, _cq2).r
 float _r3 = mix(texture2D(asph3_orm, _cq).g, texture2D(asph3_orm, _cq2).g, _cm);
 float _wz = smoothstep(0.36, 0.64, fbm3(_p * 0.035 + 71.0)) * (1.0 - _relaid * 0.8);
 vec3 _cd = clamp(_c3 / asph3_mean, 0.0, 2.5);
-_base *= mix(vec3(1.0), vec3(dot(_cd, vec3(0.33))) * 0.6 + _cd * 0.4, 0.40 + 0.55 * _wz);
-_nrm = mix(_nrm, _n3, 0.30 + 0.55 * _wz);
+_base *= mix(vec3(1.0), vec3(dot(_cd, vec3(0.33))) * 0.6 + _cd * 0.4, 0.14 + 0.36 * _wz);
+_nrm = mix(_nrm, _n3, 0.12 + 0.35 * _wz);
 _rgh = mix(_rgh, _r3, 0.45 * _wz);
 #endif
 _base = mix(_base, _base * vec3(0.80, 0.82, 0.88), smoothstep(0.4, 0.7, fbm3(_p * 0.11 + 4.0)));
@@ -740,6 +770,10 @@ _yc = mix(_yc, vec3(0.045), smoothstep(0.75, 0.85, fbm3(_p * 1.4 + 31.0)) * 0.7 
 if (_dust > 0.0) { vec2 _lt = voronoiFast(_p * 9.0);
 _yc = mix(_yc, mix(vec3(0.20, 0.13, 0.05), vec3(0.24, 0.21, 0.08), fract(_lt.y * 9.1)), smoothstep(0.32, 0.2, _lt.x) * step(1.0 - _dust * 0.28, _lt.y)); } }
 _rough = max(_rough, 0.8 * _dust);` : 'vec3 _yc = _col * 0.66;'}
+// dry asphalt is matt and a little warm: with a gloss it took on the blue of the sky (street photos, August 2025)
+float _dryA = (1.0 - smoothstep(0.2, 0.5, uWetness)) * (1.0 - uSnow);
+_rough = max(_rough, 0.90 * _dryA * (1.0 - _water));
+_yc = mix(_yc, vec3(dot(_yc, vec3(0.333))) * vec3(${cityOn.yes ? '1.0, 0.985, 0.955' : '0.93, 0.975, 1.03'}), 0.85 * _dryA);
 ${'if (inApron(vWPos.xz)) _col = mix(_col, vec3(dot(_col, vec3(0.333))) * vec3(1.10, 1.02, 0.95), 0.6);'}
 float _nrA = 1.0 - smoothstep(3.0, 22.0, length(vWPos - cameraPosition));
 if (_nrA > 0.0 && uSnow < 0.5) {   // stones of the mix, a few paces round the camera: light chips and dark binder between them
@@ -1487,6 +1521,8 @@ export function createMarkingMaterial(shared, paintColor = [0.82, 0.82, 0.78]) {
     color: 0xffffff,
     roughness: 0.62,
     metalness: 0.0,
+    transparent: true,   // worn paint lets the asphalt through
+    depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
@@ -1505,16 +1541,15 @@ export function createMarkingMaterial(shared, paintColor = [0.82, 0.82, 0.78]) {
         '#include <map_fragment>',
         `#include <map_fragment>
 vec2 _p = vWPos.xz;
-// the stones of the asphalt come through first: speckled wear, denser in patches, not big flakes; the speckle goes with distance
-float _far = smoothstep(0.008, 0.045, length(fwidth(_p)));
-vec2 _pq = mod(_p, 61.0);   // kilometres from the middle of the map the hash has no digits left for grains
-float _g = mix(vnoise(_pq * 63.0) * 0.55 + vnoise(_pq * 27.0) * 0.45, 0.5, _far);
-float _wear = fbm(_p * 0.9 + 3.0) * 0.52 + vnoise(_p * 5.7) * 0.16 + _g * 0.42;
-float _thr = 0.40 + 0.13 * fbm3(_p * 0.11);
-if (_wear < _thr) discard;
-vec3 _c = uPaint * (0.66 + 0.18 * vnoise(_p * 3.1) + 0.10 * _g);
-_c = mix(_c, vec3(0.24, 0.235, 0.225), smoothstep(0.20, 0.0, _wear - _thr) * 0.62);      // thin and dirty round the bare spots
-_c *= 1.0 - 0.22 * smoothstep(0.45, 0.75, fbm(_p * vec2(0.35, 0.35) + 9.0));               // rubber and dust
+// how much paint is left: whole crossings fresher or older, patches driven off by wheels, grains of the stones showing through
+float _age = fbm3(_p * 0.013 + 3.0), _px = 1.0 - smoothstep(14.0, 50.0, length(vWPos - cameraPosition));
+vec2 _q = mat2(0.819, 0.574, -0.574, 0.819) * _p; _q += 0.22 * vec2(vnoise(_q * 2.3), vnoise(_q.yx * 2.3 + 5.0));   // turned and bent: no squares of the noise
+float _left = vnoise(_q * 0.55 + 9.0) * 0.34 + fbm(_q * 1.9) * 0.34 + fbm(mat2(0.6, 0.8, -0.8, 0.6) * _q * 6.3) * 0.32;
+vec2 _g = mat2(0.53, 0.848, -0.848, 0.53) * _p, _g2 = mat2(0.88, -0.475, 0.475, 0.88) * _p; float _gr = vnoise(_g2 * 43.0) + vnoise(_g * 71.0) + vnoise(_g * 27.0 + 5.0);   // three lattices at odd angles
+_left += (smoothstep(0.75, 2.25, _gr) - 0.5) * 0.55 * _px + (_age - 0.5) * 0.55;
+float _cov = mix(0.14, 0.80, smoothstep(0.24, 0.62, _left));
+vec3 _c = uPaint * (0.70 + 0.22 * vnoise(_p * 4.0));
+diffuseColor.a = _cov;
 diffuseColor.rgb = _c;
 `,
       )
@@ -1582,9 +1617,9 @@ export function createFoliageMaterial(leafTex, shared) {
     alphaToCoverage: false, // crisp solid alpha cut prevents missing/dithered holes in canopies!
     side: THREE.DoubleSide,
   });
-  const real = FX_CFG.yard;
+  const real = FX_CFG.yard, fresh = real && FX_CFG.trees;
   mat.defines = { LEAF_LIGHT: '' };   // sunlight.js
-  mat.customProgramCacheKey = () => (real ? 'chuy-foliage-real' : 'chuy-foliage-v3');
+  mat.customProgramCacheKey = () => (fresh ? 'chuy-foliage-spray' : real ? 'chuy-foliage-real' : 'chuy-foliage-v3');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
     shader.uniforms.uAutumn = shared.uAutumn;
@@ -1639,7 +1674,12 @@ vWPos = (modelMatrix * _lwp).xyz;
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-vec4 _t = texture2D(leaf_tex, vLUv);
+vec4 _t = texture2D(leaf_tex, vLUv${fresh ? ', -0.7' : ''});
+${fresh ? `// small leaves melt away in the far mips: lift alpha with the mip level, so that a crown keeps its density
+vec2 _dx = dFdx(vLUv) * 2048.0, _dy = dFdy(vLUv) * 2048.0;
+_t.a *= 1.0 + 0.16 * max(0.0, 0.25 * log2(max(dot(_dx, _dx) * dot(_dy, _dy), 1e-6)));
+// a card seen edge-on is a feather, not a twig: it thins out
+_t.a *= smoothstep(0.10, 0.42, abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vViewPosition))));` : ''}
 if (_t.a < alpha_cut) discard;
 float _cd = length(vViewPosition);
 if (_cd < 60.0) {   // a card seen from its edge is a smear of stretched leaves
@@ -1648,18 +1688,18 @@ if (_cd < 60.0) {   // a card seen from its edge is a smear of stretched leaves
 }
 vec3 _c = _t.rgb;
 _c *= mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.04, 0.98), vTint) * (0.86 + vCrand * 0.26);
-float _lum = dot(_c, vec3(0.3, 0.55, 0.15));
+float _lum = dot(_c, vec3(0.3, 0.55, 0.15));${fresh ? '\n_c = mix(vec3(_lum), _c, 0.86) * vec3(0.90, 0.97, 1.0);' : ''}
 float _a = clamp(uAutumn * 1.4 - 0.5 + (vTint - 0.5) * 0.7 + (vCrand - 0.5) * 0.5 + (vAo - 0.6) * 0.4, 0.0, 1.0);
 vec3 _yellow = vec3(0.62, 0.50, 0.14) * (0.6 + _lum * 2.0);
 vec3 _orange = vec3(0.56, 0.28, 0.07) * (0.6 + _lum * 2.0);
 _c = mix(_c, mix(_yellow, _orange, step(0.7, vTint)), _a);
 float _dz = dust * (0.5 + 0.5 * h21(floor(vLUv * 37.0) + vTint)) * (1.0 - clamp(vHgt / 16.0, 0.0, 1.0) * 0.6);
 _c = mix(_c, vec3(0.34, 0.33, 0.27) * (0.6 + _lum * 1.6), _dz * 0.5);
-float _occ = mix(${real ? '0.56' : '0.56'}, 1.0, vAo);
-_c *= _occ;
+float _occ = mix(${fresh ? '0.50' : real ? '0.74' : '0.56'}, 1.0, vAo);
+_c *= _occ${fresh ? ' * 0.88' : ''};
 vec2 _lc = floor(vLUv * 46.0);   // about one leaf of the atlas
 float _lh = h21(_lc + vTint * 7.0), _lnear = 1.0 - smoothstep(0.35, 1.3, fwidth(vLUv.x * 46.0) + fwidth(vLUv.y * 46.0));
-_c *= mix(vec3(1.0), mix(vec3(0.74, 0.80, 0.78), vec3(1.34, 1.24, 0.92), _lh), _lnear * 0.8);
+${fresh ? '' : '_c *= mix(vec3(1.0), mix(vec3(0.74, 0.80, 0.78), vec3(1.34, 1.24, 0.92), _lh), _lnear * 0.8);'}
 if (uSnow > 0.01) {
   float _fsn = smoothstep(3.0, 10.5, vHgt) * uSnow * (0.45 + 0.45 * h21(floor(vLUv * 14.0) + vTint));
   _c = mix(_c, vec3(0.80, 0.84, 0.90), clamp(_fsn * 0.78, 0.0, 0.86));
@@ -1718,7 +1758,8 @@ export function createBarkMaterial(barkTex, shared) {
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
-  mat.customProgramCacheKey = () => (FX_CFG.yard ? 'chuy-bark-lime-real' : 'chuy-bark-lime-v2');
+  const fresh = FX_CFG.yard && FX_CFG.trees;
+  mat.customProgramCacheKey = () => (fresh ? 'chuy-bark-furrow' : FX_CFG.yard ? 'chuy-bark-lime-real' : 'chuy-bark-lime-v2');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnow = shared.uSnow;
     shader.uniforms.uSmog = shared.uSmog;
@@ -1748,10 +1789,13 @@ vBUv = uv;`,
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-vec3 _b = mix(vec3(dot(diffuseColor.rgb, vec3(0.35, 0.5, 0.15))), diffuseColor.rgb, 0.42) * vec3(1.75, 1.64, 1.48);   // karagach bark is grey, warm only in the furrows
-_b *= 0.72 + 0.5 * vnoise(vec2(vBUv.x * 22.0, vWy * 1.7 + vTid * 9.0));
+${fresh ? `// dark grey bark in long furrows (oak, karagach), paler and smoother on thin branches
+vec2 _fu = vec2(vBUv.x * 23.0 + vnoise(vec2(vBUv.x * 6.0, vBUv.y * 3.4)) * 1.9, vBUv.y * 3.6);
+float _fr = vnoise(_fu) * 0.65 + vnoise(_fu * vec2(2.1, 3.7) + 7.0) * 0.35, _fd = 1.0 - smoothstep(12.0, 40.0, length(vWPos - cameraPosition));
+vec3 _b = mix(vec3(0.052, 0.045, 0.039), vec3(0.168, 0.150, 0.130), mix(0.5, smoothstep(0.28, 0.68, _fr), 0.35 + 0.65 * _fd)) * (0.85 + 0.35 * vTid);` : `vec3 _b = mix(vec3(dot(diffuseColor.rgb, vec3(0.35, 0.5, 0.15))), diffuseColor.rgb, 0.42) * vec3(1.75, 1.64, 1.48);   // karagach bark is grey, warm only in the furrows
+_b *= 0.72 + 0.5 * vnoise(vec2(vBUv.x * 22.0, vWy * 1.7 + vTid * 9.0));`}
 float _edge = 1.1 + vTid * 0.28 + (vnoise(vec2(vBUv.x * 9.0, vTid * 10.0)) - 0.5) * 0.14;
-float _lime = (1.0 - smoothstep(_edge - 0.04, _edge + 0.04, vWy)) * step(0.15, vTid) * (0.62 + 0.38 * vTid) * vLime;
+float _lime = (1.0 - smoothstep(_edge - 0.04, _edge + 0.04, vWy)) * step(${fresh ? '0.78' : '0.15'}, vTid) * (0.62 + 0.38 * vTid) * vLime;
 float _worn = vnoise(vBUv * vec2(14.0, 26.0) + vTid * 5.0);
 vec3 _white = mix(vec3(0.66, 0.66, 0.62), vec3(0.46, 0.44, 0.40), _worn * 0.6 + smoothstep(0.35, 0.0, vWy) * 0.45);
 _white *= mix(vec3(1.0), vec3(0.60, 0.54, 0.46), smoothstep(0.34, 0.0, vWy + 0.10 * vnoise(vBUv * vec2(18.0, 3.0))) * 0.75) * (0.86 + 0.20 * vnoise(vec2(vBUv.x * 40.0, vWy * 2.0)));

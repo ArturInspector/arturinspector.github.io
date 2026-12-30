@@ -172,7 +172,7 @@ export async function installFx(look) {
     ao.configuration.aoSamples = 12;
     ao.configuration.denoiseSamples = 6;
     ao.configuration.denoiseRadius = 10;
-    if (look.useMsaa) ao.beautyRenderTarget.samples = Math.min(4, renderer.capabilities.maxSamples || 4);
+    if (look.useMsaa) ao.beautyRenderTarget.samples = new URLSearchParams(window.location.search).get('cheap') === '0' ? 4 : 2;      // the last pass (post.js) smooths edges too: four samples cost 7-11 % of the frame for nothing visible
     const origRender = ao.render.bind(ao);
     ao.render = (...args) => {
       renderer.info.reset();

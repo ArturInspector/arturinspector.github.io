@@ -1,10 +1,15 @@
+import { newTower } from './publicHouses.js';
 import { FARWALL_GLSL } from './farWall.js';
 import { eliteLook, genLook, mansard, FAR_LOOK } from './eliteLooks.js';
 import * as THREE from 'three';
+import { primeLater } from './prime.js';
 import { NOISE_GLSL } from './shaders.js';
+import { frontWall } from './shopFronts.js';
 import { msUniforms, MS_PARS, MIRROR_PARS, mirrorGlass } from './weather.js';
-import { SIDEWALK_Y } from './config.js';
+import { SIDEWALK_Y, FX_CFG } from './config.js';
+import { CityDetails } from './details.js';
 import { footprintObb } from './typicalHouses.js';
+import { KIT, KIT_W, KIT_BOX, KIT_ATTR, loadPanelKit, makeKitMaterial } from './panelKit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Procedural typical houses on plain OSM footprints (replaces the image-to-3D meshes of typicalHouses.js):
@@ -99,13 +104,14 @@ const SPEC = {
 // 9 stalinka tall wood window, 10 roof-exit door
 
 const PAL = {
-  khr: [[0.66, 0.65, 0.62], [0.70, 0.65, 0.57], [0.71, 0.62, 0.58], [0.70, 0.67, 0.58], [0.62, 0.62, 0.60], [0.72, 0.69, 0.63]],
+  khr: [[0.71, 0.65, 0.56], [0.67, 0.63, 0.57], [0.74, 0.68, 0.58], [0.68, 0.59, 0.51], [0.65, 0.63, 0.59], [0.77, 0.72, 0.63]],
   p105: [[0.80, 0.80, 0.78], [0.76, 0.77, 0.76], [0.82, 0.79, 0.72], [0.74, 0.76, 0.78]],
   stal: [[0.88, 0.64, 0.36], [0.90, 0.70, 0.50], [0.84, 0.58, 0.50], [0.70, 0.74, 0.56], [0.86, 0.76, 0.52], [0.80, 0.68, 0.58]],
   elit: [[0.80, 0.68, 0.52], [0.64, 0.36, 0.25], [0.88, 0.86, 0.82], [0.36, 0.36, 0.38], [0.72, 0.56, 0.42]],
 };
-const RAIL = [[0.52, 0.60, 0.55], [0.50, 0.56, 0.64], [0.80, 0.80, 0.78], [0.44, 0.33, 0.25], [0.58, 0.58, 0.56], [0.62, 0.46, 0.36], [0.74, 0.73, 0.66], [0.40, 0.42, 0.40]];
+const RAIL = [[0.64, 0.66, 0.61], [0.58, 0.61, 0.64], [0.80, 0.80, 0.78], [0.50, 0.41, 0.33], [0.70, 0.66, 0.58], [0.66, 0.56, 0.46], [0.76, 0.73, 0.65], [0.52, 0.53, 0.50]];
 const FRAME_WOOD = [[0.86, 0.85, 0.80], [0.80, 0.78, 0.70], [0.42, 0.26, 0.14], [0.70, 0.72, 0.68]];
+const UP_DOORS = [[0.46, 0.28, 0.16], [0.24, 0.42, 0.32], [0.48, 0.49, 0.50], [0.52, 0.20, 0.16], [0.24, 0.38, 0.54], [0.56, 0.42, 0.26]];
 const DOORS = [[0.30, 0.18, 0.11], [0.20, 0.28, 0.22], [0.36, 0.36, 0.38], [0.40, 0.14, 0.12], [0.18, 0.18, 0.20]];
 
 // ---------------------------------------------------------------- module accumulators
@@ -353,7 +359,6 @@ function genModules(h, tier) {
             const sc = lin(pick(rngOf(h.id + i * 7), [[0.80, 0.12, 0.10], [0.10, 0.30, 0.65], [0.12, 0.50, 0.25], [0.92, 0.75, 0.10], [0.92, 0.92, 0.90], [0.15, 0.15, 0.16], [0.85, 0.40, 0.10]]));
             box(fw, x + 0.2, Math.min(fw.len, x + 2 * w) - 0.2, 3.62, 4.3, 0, 0.12, 15, sc, hashN(h.id, i, 15), 0);
           }
-          if (i === 0 && h.kind === 'p105') box(fw, 0.1, fw.len - 0.1, 3.5, 3.56, 0, 1.1, 8, lin(pick(r, [[0.18, 0.40, 0.30], [0.55, 0.15, 0.12], [0.30, 0.32, 0.40]])), 0.3, 1);
           continue;
         }
         // ---------------- elitka
@@ -438,8 +443,8 @@ function genModules(h, tier) {
           ring(fw, x + hb0, y + 0.1, ww + dB, sill + wh - 0.1, -S.rev, fr.col);
           const bw = w - 0.35, bd = 0.95, bx0 = x + 0.175, bx1 = x + w - 0.175;
           box(fw, bx0, bx1, y - 0.18, y, 0, bd, 7, lin([0.58, 0.57, 0.54]), 0.2, 3);
-          const glazedB = hashN(h.id, key, 6) < 0.5;
-          const rc = lin(pick(r, RAIL)), rust = r() * r() * (glazedB ? 0.6 : 1.0);
+          const glazedB = hashN(h.id, key, 6) < 0.8;
+          const rc = hashN(h.id, key, 46) < 0.5 ? h.tint : lin(pick(r, RAIL)), rust = r() * r() * (glazedB ? 0.6 : 1.0);
           const pat = Math.floor(r() * 4);
           const steel = lin(pick(r, [[0.22, 0.22, 0.22], [0.30, 0.38, 0.32], [0.78, 0.78, 0.74], [0.35, 0.25, 0.20]]));
           // corner posts and the top rail, always steel
@@ -477,6 +482,7 @@ function genModules(h, tier) {
             box(fw, bx0 - 0.05, bx1 + 0.05, y + fh - 0.3, y + fh - 0.25, -0.02, bd + 0.1, 8, rc, 0.7, 1);   // home-made roof
           }
           if (hashN(h.id, key, 42) < 0.1) dish(fw, bx1 - 0.35, y + 1.05, bd - 0.1, 0.85);
+          if (hashN(h.id, key, 44) < 0.3) box(fw, bx1 - 0.95, bx1 - 0.15, y + 0.2, y + 0.75, bd + 0.03, bd + 0.3, 11, lin([0.86, 0.86, 0.84]), 0.15);
           continue;
         }
         // ---------------- regular window cell
@@ -855,22 +861,24 @@ function styleUp(h, q) {
   h.floorH = () => S.fh;
   h.levels = Math.round(Number(rec.levels));
   h.wallTop = S.P + h.levels * S.fh;
-  h.slate = series === 'brick' && k === 0 && !h.mates.length && h.o.D <= 16;
+  h.slate = (series === 'brick' || (series === 'p464' && H(14) < 0.45)) && k === 0 && !h.mates.length && h.o.D <= 16;   // flat roofs leaked: tin on rafters came on top
   h.top = h.wallTop + (h.slate ? 2.6 : S.parapet);
   h.seed = H(1);
-  const base = rec.tints ? rec.tints[0] : series === 'brick' ? BRICKS[Math.floor(H(2) * 4)] : q.walls[Math.floor(H(2) * q.walls.length)];
+  // the photos of 2025 show one colour all over the city: pebble-dash the colour of sand, more or less grey
+  const own = q.walls[Math.floor(H(2) * q.walls.length)], sand = PAL.khr[Math.floor(H(15) * 6)];
+  const base = rec.tints ? rec.tints[0] : series === 'brick' ? BRICKS[Math.floor(H(2) * 4)] : own.map((v, i) => v * 0.35 + sand[i] * 0.65);
   const j = 0.96 + H(3) * 0.08;
   h.tint = lin(base.map((v) => Math.min(1, v * j)));
   h.accent = lin(rec.tints ? rec.tints[1] : q.accent[Math.floor(H(4) ** 1.3 * q.accent.length)]);
-  h.soft = h.tint.map((v, i) => v * 0.5 + h.accent[i] * 0.5);
-  h.scheme = series === 'brick' ? 0 : q.scheme[Math.floor(H(5) * 4)];
+  h.soft = h.tint.map((v, i) => v * 0.8 + h.accent[i] * 0.2);      // screens of the loggias: a shade off the wall, no more
+  h.scheme = 0;                                                    // a block of flats in Bishkek is one colour from end to end
   h.mask0 = series === 's104' || series === 's105' || series === 's106' ? 8 : H(6) < 0.35 ? 8 : 0;
   h.mask1 = series === 's105' ? (H(7) < 0.5 ? 11 : 13) : series === 'brick' ? (H(7) < 0.5 ? 6 : 9) : series === 'p464' ? (H(7) < 0.6 ? 9 : 5) : 9;
   h.endWin = series === 's106' || (series === 's105' && H(8) < 0.4) || (series === 'brick' && H(8) < 0.3);
-  h.wrap = series !== 'brick' && !h.endWin && H(9) < 0.22;       // ends insulated and painted in blocks
+  h.wrap = false;
   h.roofTint = lin([[0.50, 0.51, 0.50], [0.44, 0.46, 0.45], [0.42, 0.27, 0.22], [0.26, 0.38, 0.32]][Math.floor(H(10) * 4)]);
   h.canopy = Math.floor(H(11) * 4);
-  h.door = lin(DOORS[Math.floor(H(12) * 5)]);
+  h.door = lin(UP_DOORS[Math.floor(H(12) * 6)]);
   h.dirt = 0.45 + H(13) * 0.55;
   return h;
 }
@@ -920,6 +928,11 @@ function genUp(h, tier) {
     acc.push(scl(at(W, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.max(0.005, x1 - x0), Math.max(0.005, y1 - y0), Math.max(0.005, z1 - z0)), [tint[0], tint[1], tint[2], rust], [kind + 64, pat, sd(x0 + z0, y0 + z1), g0]);
   };
   const box = (...a) => boxTo(boxes, ...a);
+  // the cells made in Blender (panelKit.js) take the place of the boxes
+  const K = near && ser === 'p464' && KIT.ready ? {} : null;
+  const cell = (name, W, x, y, w, tint, acc = UC.iron, frm = UC.pvc) => {
+    (K[name] ??= new Acc(4)).push(scl(at(W, x, y, 0), w / KIT_W, 1, 1), [tint[0], tint[1], tint[2], h.dirt], [name === 'door' ? 1 : 0, 0, sd(x + y, x - y + W.elements[12]), g0], [acc[0], acc[1], acc[2], 0], [frm[0], frm[1], frm[2], 0]);
+  };
   const small = (...a) => { if (near) boxTo(fine, ...a); };
   const tilt = (W, cx, cy, cz, sx, sy, sz, rot, kind, tint, rust, pat, axis = 0) => {
     _w.multiplyMatrices(W, _t.makeTranslation(cx, cy, cz)).multiply(axis ? _r.makeRotationZ(rot) : _r.makeRotationX(rot)).multiply(_s.makeScale(sx, sy, sz));
@@ -942,13 +955,13 @@ function genUp(h, tier) {
     small(W, x0, x0 + ww, y0, y0 + t, zb, zb + d, 16, col); small(W, x0, x0 + ww, y0 + wh - t, y0 + wh, zb, zb + d, 16, col);
     small(W, x0, x0 + t, y0 + t, y0 + wh - t, zb, zb + d, 16, col); small(W, x0 + ww - t, x0 + ww, y0 + t, y0 + wh - t, zb, zb + d, 16, col);
   };
-  const dish = (W, x, y, z, s) => { if (near) { _w.multiplyMatrices(W, _t.makeTranslation(x, y, z)).multiply(_r.makeRotationY((sd(x, y) - 0.5) * 0.8)).multiply(_s.makeScale(s, s, s)); dishes.push(_w); } };
+  const dish = (W, x, y, z, s) => { if (near && !h.det) { _w.multiplyMatrices(W, _t.makeTranslation(x, y, z)).multiply(_r.makeRotationY((sd(x, y) - 0.5) * 0.8)).multiply(_s.makeScale(s, s, s)); dishes.push(_w); } };
   const frameOf = (key) => {
     const q = H(key);
     return q < 0.3 ? { style: 0, col: LWOOD[Math.floor(sd(key, 3) * 4)] } : q < 0.88 ? { style: 1, col: UC.pvc } : { style: 2, col: UC.brown };
   };
   const wash = (W, x0, x1, y, z, key) => {
-    if (!near) return;
+    if (!near || h.det) return;
     small(W, x0, x1, y, y + 0.01, z, z + 0.008, 12, UC.iron);
     for (let k = 0; k < 4; k++) if (sd(key, k) > 0.3) { const x = x0 + 0.15 + (k * (x1 - x0 - 0.3)) / 4, hh = 0.35 + sd(key, k + 9) * 0.45; small(W, x, x + 0.22 + sd(key, k + 5) * 0.2, y - hh, y, z - 0.004, z + 0.01, 8, LWASH[Math.floor(sd(key, k + 20) * 5)]); }
   };
@@ -960,20 +973,20 @@ function genUp(h, tier) {
     if (screen) {
       box(W, x0, x1, y, y + 1.0, z - 0.07, z, 7, screen, 0, 2);
       if (zb !== null) side((x) => box(W, x - 0.03, x + 0.03, y, y + 1.0, zb, z - 0.07, 7, screen));
-    } else if (q < 0.42) {
+    } else if (q < (closing(key) ? 0.12 : 0.5)) {
       const c = LSTEEL[Math.floor(sd(key, 1) * 4)];
       grid(W, x0, y + 0.02, z - 0.02, bw, 1.0, c, 5);
       if (zb !== null) side((x) => grid(W, x, y + 0.02, zb, d, 1.0, c, 5, 1));
       small(W, x0, x1, y + 1.0, y + 1.04, z - 0.045, z, 8, c, 0.5);
     } else {
-      const c = LRAIL[Math.floor(sd(key, 2) * 8)], pat = Math.floor(sd(key, 3) * 4), ru = sd(key, 4) ** 3 * 0.5;
+      const own = sd(key, 5), c = own < 0.45 ? h.tint : own < 0.68 ? LSIDING[Math.floor(sd(key, 6) * 6)] : LRAIL[Math.floor(sd(key, 2) * 8)], pat = own < 0.45 ? 0 : own < 0.68 ? 2 : Math.floor(sd(key, 3) * 4), ru = own < 0.68 ? 0 : sd(key, 4) ** 3 * 0.5;
       box(W, x0, x1, y, y + 1.0, z - 0.035, z, 8, c, ru, pat);
       if (zb !== null) side((x) => box(W, x - 0.018, x + 0.018, y, y + 1.0, zb, z - 0.035, 8, c, ru, pat));
       small(W, x0 - 0.02, x1 + 0.02, y + 1.0, y + 1.04, z - 0.06, z + 0.01, 8, c, 0.4);
     }
   };
   // what the owner closed it with above the rail: 0 open, 1 old wooden sashes, 2 white PVC, 3 sheathed with a small window
-  const closing = (key) => { const q = H(key, 6); return q < 0.36 ? 0 : q < 0.60 ? 1 : q < 0.86 ? 2 : 3; };
+  const closing = (key) => { const q = H(key, 6); return q < 0.15 ? 0 : q < 0.40 ? 1 : q < 0.86 ? 2 : 3; };
   const glaze = (W, x0, x1, y, hh, z, zb, how, key) => {
     const lit = H(key, 9), d = z - zb;
     if (how === 3) {
@@ -991,7 +1004,7 @@ function genUp(h, tier) {
   };
 
   const wall = ser === 'brick' ? 4 : ser === 'p464' ? 0 : 1, seams = ser === 'brick' ? 0 : 6;
-  const ents = [];
+  const ents = [], an = { list: [], ents, fac }, own = Boolean(h.det);      // own: details.js hangs the small things on these places
   for (const fw of fac) {
     const W = fw.W, side = fw.side, long = side < 2;
     const { n, w, ns, off } = upCells(fw.len, S);
@@ -1011,22 +1024,29 @@ function genUp(h, tier) {
       const shop = !stair && !jt[i] && ((side === 1 && h.rec.shops) || h.shopCells.has(side * 1000 + i));
       const bal = long && !jt[i] && c >= 0 && ((mask >> c) & 1) === 1;
       // blind area, plinth
-      if (!stair) box(W, x, x + w, -0.4, 0.05, 0, 0.85, 7, UC.apron);
-      if (!stair && !shop) {
+      const kk = w / KIT_W;
+      if (!stair && !(K && !shop)) box(W, x, x + w, -0.4, 0.05, 0, 0.85, 7, UC.apron);
+      if (K && !stair && !shop) cell(long && i % 2 === 0 && !jt[i] ? 'plinth_v' : 'plinth', W, x, 0, w, UC.plinth);
+      else if (!stair && !shop) {
         const vent = long && near && (i % 2 === 0) && !jt[i];
         panel(W, x, -0.6, w, S.P + 0.6, 0.3, 6, vent ? [w / 2 - 0.2, S.P * 0.5 + 0.45, w / 2 + 0.2, S.P * 0.5 + 0.65] : null, h.scheme === 3 ? h.accent.map((v) => v * 0.45 + 0.045) : UC.plinth, 2);
       }
       // ---------------- entrance
       if (stair) {
         const dw = 1.15, dh = 2.1, dy = 0.45, cx = x + w / 2, ph = S.P + 0.6 + S.fh;
-        const pt = h.scheme === 1 || h.canopy === 1 ? h.soft : h.tint;
-        panel(W, x, -0.6, w, ph, 0.25, wall === 4 ? 4 : 2, [w / 2 - dw / 2, dy + 0.6, w / 2 + dw / 2, dy + 0.6 + dh], pt, 0);
-        quad(W, cx - dw / 2, dy, -0.23, dw, dh, 5, H(i, 12) < 0.7 ? h.door : lin(DOORS[Math.floor(H(i, 13) * 5)]), 2, 0, 0.7, 2.5, 0);
+        const pt = h.tint;
+        const door = H(i, 12) < 0.7 ? h.door : lin(UP_DOORS[Math.floor(H(i, 13) * 6)]);
+        if (K) { cell('entr', W, x, 0, w, pt); cell('door', W, x, 0, w, pt, UC.iron, door); }
+        else {
+          panel(W, x, -0.6, w, ph, 0.25, wall === 4 ? 4 : 2, [w / 2 - dw / 2, dy + 0.6, w / 2 + dw / 2, dy + 0.6 + dh], pt, 0);
+          quad(W, cx - dw / 2, dy, -0.23, dw, dh, 5, door, 2, 0, 0.7, 2.5, 0);
+        }
         const pw = 2.7, pd = 1.7, cy = dy + dh + 0.22;
-        box(W, cx - pw / 2, cx + pw / 2, -0.3, dy, 0, pd, 7, UC.step);
-        for (let k = 1; k < 4; k++) box(W, cx - 0.9, cx + 0.9, -0.3, dy - k * 0.15 + 0.03, pd + (k - 1) * 0.3, pd + k * 0.3, 7, UC.step);
+        if (!K) box(W, cx - pw / 2, cx + pw / 2, -0.3, dy, 0, pd, 7, UC.step);
+        if (!K) for (let k = 1; k < 4; k++) box(W, cx - 0.9, cx + 0.9, -0.3, dy - k * 0.15 + 0.03, pd + (k - 1) * 0.3, pd + k * 0.3, 7, UC.step);
         const ac = h.accent;
-        if (h.canopy === 0) {                                   // concrete slab with a painted edge
+        if (K && h.canopy < 2) cell('canopy', W, x, 0, w, pt);
+        else if (h.canopy === 0) {                                   // concrete slab with a painted edge
           box(W, cx - 1.55, cx + 1.55, cy, cy + 0.16, 0, pd + 0.1, 7, UC.conc, 0, 1);
           box(W, cx - 1.58, cx + 1.58, cy - 0.04, cy + 0.2, pd + 0.1, pd + 0.14, 8, ac, 0.3);
           for (const s of [-1, 1]) box(W, cx + s * 1.565 - 0.02, cx + s * 1.565 + 0.02, cy - 0.04, cy + 0.2, 0, pd + 0.1, 8, ac, 0.3);
@@ -1042,7 +1062,7 @@ function genUp(h, tier) {
         small(W, cx - 0.1, cx + 0.1, cy - 0.3, cy - 0.08, 0.1, 0.28, 17, UC.lamp);
         small(W, cx + dw / 2 + 0.12, cx + dw / 2 + 0.42, dy + 1.0, dy + 1.5, 0, 0.03, 8, UC.pale, 0.1);         // notice board
         if (near) for (const s of [-1, 1]) {                      // handrail, bench, urn
-          grid(W, cx + s * (pw / 2 - 0.05), dy, 0.1, pd - 0.2, 0.9, UC.iron, 6, 1);
+          if (!K) grid(W, cx + s * (pw / 2 - 0.05), dy, 0.1, pd - 0.2, 0.9, UC.iron, 6, 1);
           if (H(i, s + 2, 14) < 0.25) continue;
           const b0 = s > 0 ? cx + 1.7 : cx - 3.2, bc = H(14) < 0.6 ? ac : UC.wood;
           for (const lx of [b0 + 0.15, b0 + 1.3]) small(W, lx, lx + 0.06, 0, 0.42, 1.0, 1.38, 8, UC.iron, 0.4);
@@ -1060,21 +1080,28 @@ function genUp(h, tier) {
       }
 
       const behind = side === 1 && h.exts.some((e) => (i + 0.5) * w > e.x0 && (i + 0.5) * w < e.x1);     // an extension stands here
-      if (behind) panel(W, x, S.P, w, S.fh, 0, wall, null, h.tint, seams);
+      if (behind && K) cell('blank', W, x, S.P, w, h.tint);
+      else if (behind) panel(W, x, S.P, w, S.fh, 0, wall, null, h.tint, seams);
       for (let f = stair || shop || behind ? 1 : 0; f < h.levels; f++) {
         const y = S.P + f * S.fh, key = side * 100000 + f * 1000 + i, apt = side * 100000 + f * 1000 + Math.floor((i + 1) / 2);
         let tint = h.tint, kd = wall, sm = seams;
         if (h.scheme === 1 && side === 0 && c === 1) tint = h.soft;
         else if (h.scheme === 2 && bal) tint = h.soft;
         else if (h.scheme === 3 && f === h.levels - 1) tint = h.soft;
-        if (long && f > 0 && H(apt, 21) < 0.08) { tint = LINS[Math.floor(sd(apt, 22) * 6)]; kd = 2; sm = 0; }
+        if (long && f > 0 && H(apt, 21) < 0.08) { const v = 0.90 + sd(apt, 22) * 0.14; tint = h.tint.map((t) => t * v); kd = 2; sm = 0; }      // a flat insulated by its owner: smooth plaster, nearly the same paint
         const col1 = !long && h.endWin && !jt[i] && (n < 3 ? i === 0 : i === (n >> 1));
         if (ends || jt[i] || (!long && !col1)) {
           if (!long && h.wrap) panel(W, x, y, w, S.fh, 0, 2, null, wrapTint(f), 4);
+          else if (K) cell('blank', W, x, y, w, h.scheme === 3 && f === h.levels - 1 ? h.soft : h.tint);
           else panel(W, x, y, w, S.fh, 0, wall, null, h.scheme === 3 && f === h.levels - 1 ? h.soft : h.tint, seams);
           continue;
         }
         if (stair) {
+          if (K) {
+            cell('stair', W, x, y, w, tint, UC.iron, LWOOD[1]);
+            quad(W, x + w / 2 - 0.55 * kk, y + 1.35, -0.125, 1.1 * kk, 1.15, 11, LWOOD[1], w, 0.97, 0.95, 2.5, 1.35);
+            continue;
+          }
           const tall = ser === 's105' || ser === 's106', sw = tall ? 1.4 : 1.1, sh = tall ? 1.5 : 1.15, sy = tall ? 0.9 : 1.35;
           panel(W, x, y, w, S.fh, S.rev, kd, [w / 2 - sw / 2, sy, w / 2 + sw / 2, sy + sh], tint, sm | 1);
           quad(W, x + w / 2 - sw / 2, y + sy, -S.rev + 0.02, sw, sh, 4, LWOOD[1], w, 0.97, 0.95, 2.5, sy);
@@ -1094,11 +1121,33 @@ function genUp(h, tier) {
           box(W, x + 0.15, x + w - 0.15, y, y + 1.05, -0.12, -0.02, 7, scr, 0, 2);
           if (how) glaze(W, x + 0.15, x + w - 0.15, y + 1.05, S.fh - 0.25 - 1.05, -0.05, null, how, key);
           else if (H(key, 62) < 0.4) wash(W, x + 0.2, x + w - 0.2, y + 2.05, -0.6, key);
+          an.list.push({ t: 'bal', log: 1, side, f, key, x0: x + 0.15, x1: x + w - 0.15, y, z: -0.02, how });
           if (H(key, 41) < 0.12) dish(W, x + w - 0.5, y + 1.25, -0.02, 0.9);
           continue;
         }
         if (canBal) {
           const dB = Math.min(0.74, hx - 0.1), hb = hx - dB, how = closing(key);
+          if (K) {
+            const q = H(key, 61), name = how === 1 ? 'bal_wood' : how === 2 ? 'bal_pvc' : how === 3 ? ['bal_box1', 'bal_box2', 'bal_box3'][Math.floor(sd(key, 8) * 3)] : q < 0.42 ? 'bal_bars' : 'bal_sheet';
+            const acc = how >= 2 ? LSIDING[Math.floor(sd(key, 7) * 6)] : name === 'bal_bars' ? LSTEEL[Math.floor(sd(key, 1) * 4)] : LRAIL[Math.floor(sd(key, 2) * 8)];
+            const frm = how === 1 ? LWOOD[Math.floor(sd(key, 7) * 4)] : UC.pvc, b = KIT_BOX[name], zf = b ? b[5] : how === 2 ? 0.98 : 0.95, X = (v) => x + v * kk;
+            cell(name, W, x, y, w, tint, acc, frm);
+            if (how) cell('blank', W, x, y, w, tint);
+            else {
+              cell(fr.style === 0 ? 'bdoor_w' : 'bdoor_p', W, x, y, w, tint, acc, fr.col);
+              quad(W, X(0.11), y + 0.1, -0.125, 2.24 * kk, 2.15, 11, fr.col, w, cur, lit, 3.6, 0.1);
+              if (H(key, 62) < 0.35) wash(W, X(0.3), X(2.9), y + 1.9, 0.57, key);
+            }
+            if (b) quad(W, X(b[0]), y + b[2], b[4], (b[1] - b[0]) * kk, b[3] - b[2], 12, frm, w, H(key, 7), lit, b[4], 1.0);
+            else if (how) {
+              const e = how === 1 ? 0.20 : 0.18, z = how === 1 ? 0.905 : 0.935, y0 = y + 1.04, hh = 1.55;
+              quad(W, X(e), y0, z, (KIT_W - 2 * e) * kk, hh, 12, frm, w, H(key, 7), lit, z, 1.0);
+              quad(W, X(e), y0, 0, z, hh, 12, frm, z, 0.9, lit, 0.6, 1.0, -1); quad(W, X(KIT_W - e), y0, z, z, hh, 12, frm, z, 0.9, lit, 0.6, 1.0, 1);
+              if (f === h.levels - 1) box(W, X(0.12), X(3.08), y + S.fh - 0.17, y + S.fh - 0.11, -0.02, zf + 0.12, 8, LRAIL[Math.floor(sd(key, 2) * 8)], 0.6, 1);
+            }
+            an.list.push({ t: 'bal', side, f, key, x0: X(b ? 0.1 : 0.18), x1: X(b ? 3.1 : 3.02), y, z: zf, how, over: f === 1 && (h.shopCells.has(side * 1000 + i) || behind) });
+            continue;
+          }
           const proj = ser === 's106' && side === 1;
           const bd = proj ? 1.25 : how >= 2 && H(key, 17) < 0.3 ? 1.25 : 0.95;
           panel(W, x, y, w, S.fh, S.rev, kd, [hb, 0.1, hx + ww, S.sill + wh], tint, sm);
@@ -1111,17 +1160,25 @@ function genUp(h, tier) {
           if (how) glaze(W, x0, x1, gy, gh, bd - 0.01, proj ? null : 0, how, key);
           else if (H(key, 62) < 0.35) wash(W, x0 + 0.1, x1 - 0.1, y + 1.9, bd * 0.6, key);
           if (f === h.levels - 1 && (how || proj || H(key, 63) < 0.4)) box(W, x0 - 0.06, x1 + 0.06, y + S.fh - 0.17, y + S.fh - 0.11, -0.02, bd + 0.12, proj ? 7 : 8, proj ? UC.conc : LRAIL[Math.floor(sd(key, 2) * 8)], 0.6, 1);
+          an.list.push({ t: 'bal', side, f, key, x0, x1, y, z: bd, how, over: f === 1 && (h.shopCells.has(side * 1000 + i) || behind) });
           if (H(key, 42) < 0.1) dish(W, x1 - 0.35, y + 1.05, bd - 0.05, 0.85);
+          if (!own && H(key, 44) < 0.3) { const ax = sd(key, 45) < 0.5 ? x0 + 0.12 : x1 - 0.9; box(W, ax, ax + 0.78, y + 0.2, y + 0.75, bd + 0.04, bd + 0.31, 11, UC.ac, 0.1); small(W, ax + 0.1, ax + 0.14, y + 0.11, y + 0.2, bd - 0.02, bd + 0.33, 12, UC.iron); small(W, ax + 0.64, ax + 0.68, y + 0.11, y + 0.2, bd - 0.02, bd + 0.33, 12, UC.iron); }
           continue;
         }
         // ---------------- plain window
-        panel(W, x, y, w, S.fh, S.rev, kd, [hx, S.sill, hx + ww, S.sill + wh], tint, sm | 1);
-        quad(W, x + hx, y + S.sill, -S.rev + 0.02, ww, wh, fr.style, fr.col, w, cur, lit, 3.8, S.sill);
-        ring(W, x + hx, y + S.sill, ww, wh, -S.rev, fr.col);
+        if (K) {
+          cell(`${ww < 1.35 ? 'kit' : 'win'}_${fr.style === 0 ? 'w' : 'p'}`, W, x, y, w, tint, UC.iron, fr.col);
+          quad(W, x + w / 2 - ww * kk / 2, y + S.sill, -0.125, ww * kk, wh, 11, fr.col, w, cur, lit, 3.8, S.sill);
+        } else {
+          panel(W, x, y, w, S.fh, S.rev, kd, [hx, S.sill, hx + ww, S.sill + wh], tint, sm | 1);
+          quad(W, x + hx, y + S.sill, -S.rev + 0.02, ww, wh, fr.style, fr.col, w, cur, lit, 3.8, S.sill);
+          ring(W, x + hx, y + S.sill, ww, wh, -S.rev, fr.col);
+        }
         if (ser === 'brick') small(W, x + hx - 0.12, x + hx + ww + 0.12, y + S.sill + wh, y + S.sill + wh + 0.2, 0, 0.02, 7, UC.conc);
         if (f === 0 && H(apt, 31) < 0.55) grid(W, x + hx - 0.06, y + S.sill - 0.06, 0.06, ww + 0.12, wh + 0.12, H(33) < 0.65 ? UC.dark : UC.pale, H(apt, 34) < 0.5 ? 6 : 7);
         if (f > 0 && H(key, 43) < 0.05) dish(W, x + hx + ww + 0.45, y + S.sill + 0.3, 0, 0.8);
-        if (H(key, 2) < (f ? 0.24 : 0.1)) {
+        if (!jt[i]) an.list.push({ t: 'win', side, f, key, x0: x + hx, x1: x + hx + ww, y0: y + S.sill, y1: y + S.sill + wh, over: f === 1 && behind });
+        if (!own && H(key, 2) < (f ? 0.5 : 0.22)) {
           const ax = sd(key, 8) < 0.5 ? x + hx + ww + 0.1 : x + hx - 0.88;
           if (ax > x - 0.1 && ax + 0.78 < x + w + 0.1) {
             box(W, ax, ax + 0.78, y + 0.25, y + 0.8, 0.05, 0.32, 11, UC.ac, 0.1);
@@ -1132,6 +1189,7 @@ function genUp(h, tier) {
       // ---------------- parapet; attic vents
       if (!h.slate) {
         const pt = h.scheme === 3 ? h.soft : !long && h.wrap ? h.accent : h.tint, ph = S.parapet;
+        if (K) { cell('parapet', W, x, wt, w, pt); continue; }
         panel(W, x, wt, w, ph, 0.25, !long && h.wrap ? 2 : wall, long && ph > 0.7 && !jt[i] ? [w / 2 - 0.35, ph - 0.62, w / 2 + 0.35, ph - 0.3] : null, pt, seams & 4 ? 4 : 0);
         box(W, x - (i === 0 && long ? 0.05 : 0), x + w + (i === n - 1 && long ? 0.05 : 0), wt + ph, wt + ph + 0.05, -0.26, 0.05, 10, UC.tin, 0.4);
         box(W, x, x + w, wt, wt + ph, -0.24, -0.02, 7, UC.conc);
@@ -1149,7 +1207,7 @@ function genUp(h, tier) {
   }
 
   // ---------------- gas pipe over the ground floor of the yard side, risers beside the stairs
-  {
+  if (!own) {
     const fw = fac[0], W = fw.W, w = fw.w, py = S.P + S.fh - 0.32;
     for (let i = 0; i < fw.n; i++) if (!fw.jt[i] && !h.shopCells.has(i)) {
       box(W, i * w, (i + 1) * w, py, py + 0.065, 0.12, 0.185, 8, UC.gas, 0.25);
@@ -1185,7 +1243,6 @@ function genUp(h, tier) {
       const sw = Math.min(wd - 0.3, 5.6);
       box(F, wd / 2 - sw / 2, wd / 2 + sw / 2, eh - 0.6, eh - 0.02, 0, 0.1, 15, UC.pale, e.q3, 0);
       box(W, x0 - 0.4, x1 + 0.4, -0.3, 0.045, d, d + 1.9, 7, UC.apron);
-      box(F, (dc + 0.5) * cw - 1.0, (dc + 0.5) * cw + 1.0, -0.3, 0.14, 0, 0.9, 7, UC.step);
       box(W, x0 + 0.5, x0 + 1.3, eh + 0.12, eh + 0.67, d - 0.6, d - 0.3, 11, UC.ac, 0.1);
     }
   }
@@ -1215,7 +1272,7 @@ function genUp(h, tier) {
       for (let k = 0; k < 3; k++) small(h.H, ax - 0.45 + k * 0.1, ax + 0.45 - k * 0.1, wt + hh - 0.25 - k * 0.32, wt + hh - 0.23 - k * 0.32, az - 0.012, az + 0.012, 12, UC.iron, 0.6);
     }
   }
-  return { panels: fullP.pack(), lite: lite.pack(), flat: flat.pack(), boxes: boxes.pack(), fine: fine.pack(), bars: bars.pack(), glass: glass.pack(), dishes: dishes.pack() };
+  return { an, panels: fullP.pack(), lite: lite.pack(), flat: flat.pack(), boxes: boxes.pack(), fine: fine.pack(), bars: bars.pack(), glass: glass.pack(), dishes: dishes.pack(), kit: K && Object.fromEntries(Object.entries(K).map(([k, a]) => [k, a.pack()])) };
 }
 
 // far quads; the shader repeats the sections, balcony columns and paint scheme from the packed numbers
@@ -1239,6 +1296,36 @@ function genFarUp(h, out) {
 }
 
 // ---------------------------------------------------------------- once the city is known: sides, shops, extensions
+
+// strips of free ground under the windows for front gardens, and where the porches are
+function gardensOf(h, free) {
+  h.gardens = []; h.porches = [];
+  const id = h.rec.id, fac = facades(h);
+  for (const side of [0, 1]) {
+    const fw = fac[side], e = fw.W.elements, { n, w, ns, off } = upCells(fw.len, h.S), P = (x, z) => [e[12] + e[0] * x + e[8] * z, e[14] + e[2] * x + e[10] * z], cut = [];
+    for (let i = 0; i < n; i++) {
+      const jt = jointOf(h, fw.W, i * w, w), m = (i + 0.5) * w;
+      if (side === 0 && upCol(i, n, ns, off, 0) === 1 && !jt) { cut.push([m - 3.5, m + 4.1]); h.porches.push(P(m, 3.4)); }
+      else if (jt || h.shopCells.has(side * 1000 + i) || (side === 1 && h.rec.shops)) cut.push([m - w / 2 - 0.4, m + w / 2 + 0.4]);
+    }
+    if (side === 1) { if (h.lane < 14) continue; for (const x of h.exts) cut.push([x.x0 - 1, x.x1 + 2.2]); }
+    cut.sort((a, b) => a[0] - b[0]); cut.push([fw.len - 0.4, 1e9]);
+    for (let a = 0.4, k = 0; k < cut.length; k++) {
+      const b = cut[k][0];
+      for (let x0 = a, m = Math.max(1, Math.round((b - a) / 7)), L = (b - a) / m, j = 0; b - a > 1.8 && j < m; j++, x0 += L) {
+        const g0 = x0 + 0.12, g1 = x0 + L - 0.12;
+        if (hashN(id, side, k, j, 98) > 0.82) continue;
+        for (const z of hashN(id, side, 99) < 0.5 ? [3.1, 2.2] : [2.4, 1.9]) {
+          let ok = true;
+          for (let x = g0; ok && x <= g1 + 0.1; x += Math.max(1.2, (g1 - g0) / 4)) ok = free(h.rec.outer, ...P(Math.min(x, g1), z + 0.2));
+          if (ok) { h.gardens.push({ side, x0: g0, x1: g1, z0: 1.0, z1: z }); break; }
+        }
+      }
+      a = Math.max(a, cut[k][1]);
+    }
+  }
+  return h.gardens.length;
+}
 
 function planUp(houses, d, physics) {
   const C = 24, hash = (pts, get) => {
@@ -1264,18 +1351,20 @@ function planUp(houses, d, physics) {
   };
   const id2 = (p) => p;
   const lanes = hash(along(d.lanes.map((l) => l.pts), 6), id2), walk = hash(along(d.ped_paths, 2.5), id2);
-  const trees = hash(d.trees, id2), cars = hash(d.parked, id2);
+  const trees = hash(d.trees, id2), cars = hash([...d.parked, ...(d.lots || []).flatMap((l) => l.bays.map(([t]) => [l.x + Math.cos(l.yaw) * t, l.z - Math.sin(l.yaw) * t]))], id2);
+  const ways = hash(along(d.ways || [], 2.5), id2);
   const fences = hash(along((d.fences || []).map((f) => [[f[0], f[1]], [f[2], f[3]]]), 2), id2);
   const signs = hash(Object.values(d.tiles || {}).flatMap((t) => t.signs || []), id2);
   const signW = new Map(Object.values(d.tiles || {}).flatMap((t) => t.signs || []).map((s) => [`${s[0]},${s[1]}`, s[4]]));
   const free = (own, x, z) => {
-    if (near(lanes, x, z, 6) < 6 || near(walk, x, z, 1.7) < 1.7 || near(trees, x, z, 1.5) < 1.5 || near(cars, x, z, 2.6) < 2.6 || near(fences, x, z, 1.2) < 1.2) return false;
+    if (near(lanes, x, z, 6) < 6 || near(walk, x, z, 1.7) < 1.7 || near(ways, x, z, 4) < 4 || near(trees, x, z, 1.5) < 1.5 || near(cars, x, z, 2.6) < 2.6 || near(fences, x, z, 1.2) < 1.2) return false;
     for (const i of physics._queryGrid(physics._polyGrid, x, z, x, z)) { const p = physics.polys[i]; if (p.ring !== own && pointIn(p.ring, x, z)) return false; }
     return true;
   };
-  let ext = 0, shopC = 0;
+  let ext = 0, shopC = 0, gard = 0;
+  const row = (h) => { if (h.kind === 'elit' || (h.kind === 'p105' && !h.series && h.seed < 0.6)) { const { len, W: { elements: m } } = facades(h)[1]; frontWall({ x: m[12], z: m[14], nx: m[8], nz: m[10], L: len, H: 4.28, P: 0.15, kind: 'new', id: Number(h.id) % 9973, fill: true }); } };
   for (const h of houses) {
-    if (!h.up) continue;
+    if (!h.up) { row(h); continue; }
     const c = h.cos, s = h.sin;
     // side 1 (balconies, shops) to the nearest street, entrances to the yard
     const D = [1, -1].map((k) => {
@@ -1288,7 +1377,7 @@ function planUp(houses, d, physics) {
     else if (h.mates.length) { const o = h.rec.ctr; flip = (o[0] - h.cx) * -s + (o[1] - h.cz) * c < 0; }
     h.H.makeTranslation(h.cx, h.y0, h.cz).multiply(_r.makeRotationY(-(h.o.ang + (flip ? Math.PI : 0))));
     h.lane = Math.min(D[0], D[1]);
-    if (!h.series) continue;
+    if (!h.series) { row(h); continue; }
     // sign boards of uptown.js hang on some of these walls: a shop window under each
     const S = h.S, fac = facades(h), taken = new Set();
     for (const { side, len, W: { elements: e } } of fac) {
@@ -1302,6 +1391,12 @@ function planUp(houses, d, physics) {
       }
     }
     shopC += h.shopCells.size;
+    if (FX_CFG.details) h.det = 1;
+    // the shops themselves: shopFronts.js, one wall for every run of shop cells
+    for (const { side, len, W: { elements: m } } of fac) {
+      const { n, w, ns, off } = upCells(len, S), shop = (i) => i < n && !(side === 0 && upCol(i, n, ns, off, 0) === 1) && !jointOf(h, fac[side].W, i * w, w) && ((side === 1 && h.rec.shops) || h.shopCells.has(side * 1000 + i));
+      for (let i = 0; i < n; i++) if (shop(i)) { let j = i; while (shop(j + 1)) j++; frontWall({ x: m[12] + m[0] * i * w, z: m[14] + m[2] * i * w, nx: m[8], nz: m[10], L: (j + 1 - i) * w, H: 4.25, P: S.P - 0.15, kind: 'old', id: h.rec.id + side + i * 7, fill: true }); i = j; }
+    }
     const W = fac[1].W, e = W.elements, { n, w } = upCells(fac[1].len, S);
     const P = (x, z) => [e[12] + e[0] * x + e[8] * z, e[14] + e[2] * x + e[10] * z];
     if (h.rec.shops) continue;
@@ -1321,13 +1416,15 @@ function planUp(houses, d, physics) {
         if (!ok) continue;
         h.exts.push({ side: 1, x0, x1, d: dd, shop: street, q: hashN(id, k, 95), q2: hashN(id, k, 96), q3: hashN(id, k, 97) });
         for (let q = i; q < i + mm; q++) taken.add(q);
+        if (street) { const a = P(x0, dd); frontWall({ x: a[0], z: a[1], nx: e[8], nz: e[10], L: x1 - x0, H: 2.98, P: 0.15, kind: 'ext', id: h.rec.id + i, fill: true }); }
         physics.addBuildingPoly([P(x0, -0.2), P(x1, -0.2), P(x1, dd), P(x0, dd)], 0, 3.1);
         ext++; done = true;
         break;
       }
     }
   }
-  return { ext, shopCells: shopC };
+  if (FX_CFG.details) for (const h of houses) if (h.series) gard += gardensOf(h, free);
+  return { ext, shopCells: shopC, gardens: gard, free };
 }
 
 // ---------------------------------------------------------------- painted ends and house numbers (one draw, every distance)
@@ -1416,10 +1513,10 @@ function buildArt(houses, holder, shared) {
         }
       }
       const a = hashN(id, s, 105);
-      if (h.wrap || h.series === 'brick' || a > (h.q.ends || 0.42)) continue;
+      if (h.wrap || h.series === 'brick' || a > (h.q.ends || 0.42) * 0.35) continue;
       const pick8 = (h.q.art + Math.floor(hashN(id, s, 106) * 5)) % 8, one = [0.60, 0.58, 0.56];
       if (big && hashN(id, s, 108) < 0.45) {                                     // ornament column up the middle of the wall
-        const bw = 2.6, n = Math.floor((h.wallTop - h.S.P - 3.4) / bw), i = 8 + (h.q.art + Math.floor(a * 10)) % 4;
+        const bw = 2.6, n = Math.floor((h.wallTop - h.S.P - 3.4) / bw), i = 8 + (h.q.art + Math.floor(a * 40)) % 4;
         for (let k = 0; k < n; k++) put(W, D / 2 - bw / 2, h.S.P + 0.6 + k * bw, bw, bw, T(i), one);
       } else {
         const m = Math.min(D - 2.6, big ? 9 : 6.8);
@@ -1622,6 +1719,7 @@ const WALL_BEGIN = /* glsl */ `
 `;
 
 const WALL_FRAG = /* glsl */ `
+float gUp = 0.0;
 ${NOISE_GLSL}
 ${MS_PARS}
 uniform sampler2D tSigns;
@@ -1670,6 +1768,7 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
   float ground = vMiscV.w;
   float gy = vWPos.y - ground;
   float dirt = vTintV.a;
+  if (up) { gUp = 1.0; dirt *= 0.55; }
   vec3 tint = vTintV.rgb;
   vec3 tn = vec3(0.0, 0.0, 1.0);
   float nStr = 0.6;
@@ -1689,13 +1788,13 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
   } else if (kind <= 1 || kind == 6 || kind == 7) {
     // concrete: panels, plinth, slabs
     alb = tint * (0.88 + 0.18 * big) * (0.95 + 0.1 * mid);
-    msConcrete(alb, tn, fuv, 0.85); aged = true;
+    msConcrete(alb, tn, fuv, up ? 0.5 : 0.85); aged = true;
     // panel to panel: +-6 % in tone, a little in hue (different batches of the same concrete)
     float pr2 = fract(vPanelRnd * 7.31);
     alb *= (0.90 + 0.19 * vPanelRnd) * vec3(1.0 + 0.04 * (pr2 - 0.5), 1.0, 1.0 - 0.04 * (pr2 - 0.5));
     if (kind == 1) alb *= 0.96 + 0.08 * vnoise(fuv * 14.0);        // pebble-dash of the 105 series
     tn = normalize(vec3(tn.xy * (kind == 1 ? 1.8 : 1.3), 1.0));
-    if (kind < 2 && part == 0) msPeel(alb, tn, fuv, dirt);
+    if (kind < 2 && part == 0) msPeel(alb, tn, fuv, up ? dirt - 1.75 : dirt);
     if (kind == 6) {
       // painted plinth with chipped spots showing raw concrete
       float chip = smoothstep(0.66, 0.7, fbm(fuv * 3.1 + seed * 3.0)) * step(0.4, vnoise(fuv * 0.7 + seed));
@@ -1725,8 +1824,8 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
     }
   } else if (kind == 2 || kind == 3) {
     alb = tint * (0.90 + 0.17 * big);
-    msConcrete(alb, tn, fuv * 1.3, 0.6); aged = true;
-    msPeel(alb, tn, fuv, dirt);
+    msConcrete(alb, tn, fuv * 1.3, up ? 0.38 : 0.6); aged = true;
+    msPeel(alb, tn, fuv, up ? dirt - 1.5 : dirt);
     // faded patches of old paint
     float patchM = smoothstep(0.55, 0.75, fbm(fuv * 0.6 + seed * 11.0));
     alb = mix(alb, alb * vec3(1.04, 1.02, 0.96) * 1.06, patchM * 0.6);
@@ -1787,13 +1886,14 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
     float rustAmt = kind == 12 ? 0.85 : vTintV.a;
     float edge = 1.0 - smoothstep(0.0, 0.18, min(vLoc.y, vSize.y - vLoc.y));
     float rn = fbm(fuv * vec2(6.0, 1.6) + seed * 7.0) * 0.8 + 0.35 * edge + 0.2 * vnoise(fuv * vec2(30.0, 2.0));
+    if (up) rn = (fbm(vec2(u, vLoc.y) * vec2(17.0, 13.0) + seed * 7.0) * 0.75 + vnoise(vec2(u, vLoc.y) * vec2(61.0, 23.0)) * 0.3) * 0.86 + 0.13 * (1.0 - smoothstep(0.0, 0.05, min(vLoc.y, vSize.y - vLoc.y)));
     float rs = smoothstep(1.02 - rustAmt * 0.45, 1.12 - rustAmt * 0.45, rn);
     vec3 paint = tint * (0.9 + 0.15 * big) * (pat == 2 ? 0.85 + 0.25 * h21(vec2(floor(vLoc.y / 0.14), seed)) : 1.0);
     vec3 rust = mix(vec3(0.16, 0.08, 0.04), vec3(0.30, 0.15, 0.07), vnoise(fuv * 20.0));
     paint *= 1.0 - 0.25 * edge * rustAmt;
     alb = mix(paint, rust, rs);
-    rough = mix(pat == 3 ? 0.45 : 0.6, 0.9, rs);
-    metal = mix(pat == 2 || pat == 3 ? 0.0 : 0.35, 0.05, rs);
+    rough = mix(pat == 3 ? 0.45 : up ? 0.42 + 0.16 * vnoise(fuv * 5.0) : 0.6, 0.9, rs);
+    metal = mix(pat == 2 || pat == 3 || up ? 0.0 : 0.35, 0.05, rs);     // paint is no metal: its shine comes from the roughness
   } else if (kind == 9) {
     alb = tint * (0.8 + 0.5 * fbm(fuv * 0.8 + seed)) ;
     float patchM = smoothstep(0.55, 0.6, vnoise(fuv * 0.35 + seed * 3.0));
@@ -1863,6 +1963,20 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
     rough = 0.4;
   }
 
+  // close by: the same concrete once more at a third of the size, pebbles and brush marks, and the shine that goes with them
+  if (up && part != 2 && (kind <= 4 || kind == 6 || kind == 7)) {
+    float nearK = 1.0 - smoothstep(7.0, 26.0, distance(cameraPosition, vWPos));
+    if (nearK > 0.0) {
+      vec3 g1 = texture(tMs, vec3(fuv * mat2(0.8, 0.6, -0.6, 0.8) / 0.62, 0.0)).rgb, g2 = texture(tMs, vec3(fuv / 0.19 + 0.37, 0.0)).rgb;
+      float gr = (g1.r - 0.5) * 1.1 + (g2.r - 0.5) * 0.8;
+      alb *= 1.0 + gr * nearK * (kind == 4 ? 0.35 : 0.75);
+      tn = normalize(tn + vec3((g1.gb * 2.0 - 1.0) * 1.1 + (g2.gb * 2.0 - 1.0) * 0.7, 0.0) * nearK * (kind == 4 ? 0.4 : 1.0));
+      rough = clamp(rough - gr * 0.25 * nearK, 0.3, 1.0);
+    }
+    // oil and enamel paint on stairs, porches and plinths shines a little, bare panels do not
+    if (kind == 2 || kind == 6) rough = clamp(0.60 + 0.22 * mid + (rough - 0.92), 0.42, 0.95);
+  }
+
   // --- panel seams (mastic), streaks under the windows and joints, ground splash, roof wash
   if (kind <= 1) {
     alb *= vec3(1.03, 1.0, 0.95);
@@ -1894,7 +2008,7 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
         float sealed = smoothstep(0.52, 0.6, vnoise(vec2(fuv.x * 0.23, fuv.y * 0.31) + seed * 11.0));
         seam *= 0.45 + 0.4 * sealed;
         smear *= sealed;
-        halo *= 0.7;
+        halo *= 0.5; seam *= 0.75;
       }
       alb = mix(alb, alb * 0.72, halo * 0.6 * dirt);
       alb = mix(alb, vec3(0.08, 0.08, 0.08), smear * (kind == 0 ? 0.7 : 0.5));
@@ -1926,7 +2040,7 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
       float ends = exp(-min(dx + 0.04, 1.04 - dx) / 0.12);
       s *= 0.25 + 0.75 * max(smoothstep(0.25, 0.7, vnoise(vec2(vLoc.x * 14.0 + seed * 50.0, vLoc.y * 0.3))), ends);
       s = max(s, exp(-below / 0.18) * 0.8 * smoothstep(-0.04, 0.1, dx) * smoothstep(1.04, 0.9, dx));
-      alb = mix(alb, alb * vec3(0.50, 0.47, 0.43), clamp(0.8 * s * dirt, 0.0, 0.8));
+      alb = mix(alb, alb * vec3(0.50, 0.47, 0.43), clamp((up ? 1.1 : 0.8) * s * dirt, 0.0, 0.8));
     }
     // reveals: darker, dusty
   }
@@ -1937,7 +2051,7 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
     if (N.y > 0.5) alb *= 0.85;
   }
 #endif
-  if (aged) msAge(alb, fuv, gy, clamp(0.35 + 0.65 * dirt, 0.0, 1.0));
+  if (aged) msAge(alb, fuv, gy, up ? 0.10 + 0.55 * dirt : clamp(0.35 + 0.65 * dirt, 0.0, 1.0));
   if (kind == 5 || kind == 13) {
     alb *= mix(vec3(0.80, 0.74, 0.66), vec3(1.0), smoothstep(0.0, 1.1, gy + 0.6 * vnoise(fuv * vec2(3.0, 0.5))));   // splash
     alb *= 0.9 + 0.1 * smoothstep(-0.2, 0.6, big);
@@ -1998,12 +2112,12 @@ float frameOf(vec2 p, vec2 s, int style, float seed, out float pane, out float o
     m = max(m, step(xm, p.x) * bar(p.x, xm + (s.x - xm) * 0.5, 0.025));
     pane = p.x < xm ? (p.y < s.y * 0.7 ? 0.0 : 1.0) : (p.x < xm + (s.x - xm) * 0.5 ? 2.0 : 3.0);
   } else if (style == 1 || style == 2) {    // PVC 2 leaves
-    fo = 0.075;
-    m = bar(p.x, s.x * 0.5, 0.045);
-    float ins = 0.055;
+    fo = 0.055;
+    m = bar(p.x, s.x * 0.5, 0.030);
+    float ins = 0.042;
     vec2 q = vec2(p.x < s.x * 0.5 ? p.x : p.x - s.x * 0.5, p.y);
     vec2 ss = vec2(s.x * 0.5, s.y);
-    float e = min(min(q.x - fo, ss.x - q.x - 0.045), min(p.y - fo, s.y - fo - p.y));
+    float e = min(min(q.x - fo, ss.x - q.x - 0.030), min(p.y - fo, s.y - fo - p.y));
     m = max(m, 1.0 - step(ins, e));
     pane = p.x < s.x * 0.5 ? 0.0 : 1.0;
   } else if (style == 3) {      // balcony door + window: door on the left
@@ -2024,7 +2138,7 @@ float frameOf(vec2 p, vec2 s, int style, float seed, out float pane, out float o
     opaque = 1.0;
     vec3 c = vG1.rgb;
     float rn = fbm(p * vec2(3.0, 2.0) + seed * 9.0) + 0.3 * (1.0 - smoothstep(0.0, 0.4, p.y));
-    float rs = smoothstep(0.72, 0.85, rn);
+    float rs = smoothstep(0.72, 0.85, rn - (s.x < 1.3 ? 0.07 : 0.0));
     c = mix(c * (0.9 + 0.15 * vnoise(p * 8.0)), vec3(0.28, 0.13, 0.06), rs);
     // two leaves for wide doors, embossed panels, a handle and the intercom
     float e = min(min(p.x, s.x - p.x), min(p.y, s.y - p.y));
@@ -2065,12 +2179,14 @@ float frameOf(vec2 p, vec2 s, int style, float seed, out float pane, out float o
     m = max(m, bar(p.y, ty, 0.025));
     pane = id + (p.y > ty ? 10.0 : 0.0);
     float board = h21(vec2(pane, seed * 7.0));
-    if (board < 0.12) { opaque = 1.0; opCol = mix(vec3(0.45, 0.36, 0.24), vec3(0.75, 0.72, 0.66), h21(vec2(pane, 3.0))); }
+    if (board < 0.035) { opaque = 1.0; opCol = mix(vec3(0.45, 0.36, 0.24), vec3(0.75, 0.72, 0.66), h21(vec2(pane, 3.0))); }
   } else if (style == 9) {      // stalinka: tall double window with a transom
     fo = 0.08;
     m = max(bar(p.x, s.x * 0.5, 0.045), bar(p.y, s.y * 0.72, 0.04));
     m = max(m, step(s.y * 0.72, p.y) * bar(p.x, s.x * 0.5, 0.045));
     pane = (p.x < s.x * 0.5 ? 0.0 : 1.0) + (p.y > s.y * 0.72 ? 2.0 : 0.0);
+  } else if (style >= 11) {     // the frame is a real one (panelKit.js): bare panes
+    pane = floor(p.x / 0.6); fo = 0.0;
   }
   float e = min(min(p.x, s.x - p.x), min(p.y, s.y - p.y));
   m = max(m, 1.0 - step(fo, e));
@@ -2101,7 +2217,7 @@ vec3 room(vec2 p, vec3 rd, vec2 s, float seed, float lit, int style, out float d
   float hw = h21(vec2(seed * 91.0, 3.0));
   vec3 wall = wallpaper(hw) * (0.92 + 0.08 * step(0.5, fract(hp.x * 4.0 + hp.z * 4.0)));
   vec3 c;
-  if (t == tz && (style == 7 || style == 8) && rD < 1.5) {
+  if (t == tz && (style == 7 || style == 8 || style == 12) && rD < 1.5) {
     // glazed balcony / loggia: the facade wall with the balcony door is the back
     c = vec3(0.34, 0.32, 0.29);
     float dx = hp.x - (x0 + 0.25);
@@ -2154,7 +2270,13 @@ void sovGlass(out vec3 alb, out float rough, out float metal, out vec3 emis, out
     alb = fc; rough = (style == 1 || style == 6 || style == 7) ? 0.35 : 0.7;
     if (style == 6 || style == 7) metal = 0.5;
     float e = min(min(p.x, s.x - p.x), min(p.y, s.y - p.y));
-    alb *= 0.75 + 0.25 * smoothstep(0.0, 0.03, e);    // contact shadow where the frame meets the reveal
+    alb *= 0.62 + 0.38 * smoothstep(0.0, 0.035, e);    // contact shadow where the frame meets the reveal
+    if (style == 1 || style == 2) {
+      float hx = s.x * 0.5, qx = p.x < hx ? p.x : p.x - hx, d1 = min(min(qx - (p.x < hx ? 0.055 : 0.03), hx - qx - (p.x < hx ? 0.03 : 0.055)), min(p.y - 0.055, s.y - 0.055 - p.y));
+      alb *= 1.0 - 0.34 * (1.0 - smoothstep(0.0, 0.007, abs(d1)));           // gap between frame and sash
+      alb = mix(alb, vec3(0.03), smoothstep(0.034, 0.039, d1));              // rubber against the pane
+      rough = 0.28;
+    }
     return;
   }
   if (opaque > 0.5) {
@@ -2171,27 +2293,40 @@ void sovGlass(out vec3 alb, out float rough, out float metal, out vec3 emis, out
   vec3 rd = normalize(vec3(dot(V, T), dot(V, B), dot(V, N)));
   float dep;
   float rseed = seed + floor(pane / 10.0) * 0.37;
-  if (style == 8) rseed = seed;
+  if (style == 8 || style >= 11) rseed = seed;
   vec3 inside = room(p, rd, s, style == 3 ? seed : vG2.x * 13.0 + seed * 0.1, lit, style, dep);
   if (style == 6) {
-    // shop: a lit hall seen through glass - soft bands of shelves, warm ceiling light, depth falls off into haze
-    vec3 ro = vec3(p, 0.0);
-    float tz = vG2.z / max(-rd.z, 1e-4);
-    vec3 hp = ro + rd * tz;
-    float bandY = smoothstep(0.1, 0.5, hp.y) * (1.0 - smoothstep(1.9, 2.3, hp.y));
-    float rack = 0.5 + 0.5 * sin(hp.y * 6.2831 / 0.45) * 0.4 + 0.3 * vnoise(vec2(hp.x * 1.3 + seed * 7.0, hp.y * 0.6));
-    vec3 hue = mix(vec3(0.75, 0.55, 0.40), vec3(0.45, 0.55, 0.70), vnoise(vec2(hp.x * 0.35 + seed * 3.0, 0.5)));
-    vec3 back = mix(vec3(0.82, 0.80, 0.74), hue * rack, bandY * 0.75);
-    vec3 ceil = vec3(1.0, 0.95, 0.85) * (0.8 + 0.2 * step(0.6, fract(hp.x / 1.2)));
-    float upper = smoothstep(2.4, 3.0, p.y + rd.y * 0.0);
-    back = mix(back, ceil, upper * 0.6);
-    float haze = smoothstep(0.0, 1.0, dep / max(vG2.z, 0.5));
-    inside = mix(back, vec3(0.80, 0.78, 0.72), haze * 0.45);
-    inside *= (0.34 / (1.0 + 0.05 * dep)) * (1.0 + uNight * 2.0);
-    // a counter and silhouettes near the glass, soft
-    float counter = (1.0 - smoothstep(0.85, 1.0, p.y)) * smoothstep(0.3, 0.5, vnoise(vec2(p.x * 0.6 + seed * 5.0, 0.2)));
-    inside = mix(inside, inside * 0.55, counter * 0.6);
-    if (vG0.x > 1.5 && p.y > 0.6 && p.y < 1.4 && h21(vec2(floor(p.x / 0.8), seed)) < 0.25) inside = mix(vec3(0.9, 0.2, 0.15), vec3(0.95, 0.9, 0.3), h21(vec2(seed, 2.0))) * 0.5;
+    // shop behind glass: by day darker than the street. Racks with goods on the back wall, tube lights on the ceiling, tiles on the floor
+    float bz = max(vG2.z, 1.6) * 0.8, tb = bz / max(-rd.z, 1e-4), tc = (rd.y > 0.0 ? 3.0 - p.y : -p.y) / (abs(rd.y) < 1e-4 ? 1e-4 : rd.y), t = min(tb, tc);
+    vec3 hp = vec3(p, 0.0) + rd * t;
+    vec3 back;
+    if (tc < tb) {
+      float tube = step(fract(hp.z / 1.5), 0.13) * step(0.15, fract(hp.x / 1.6));
+      vec2 tl = abs(fract(hp.xz / 0.6) - 0.5);
+      back = rd.y > 0.0 ? mix(vec3(0.42, 0.41, 0.39), vec3(3.2, 3.1, 2.8), tube) : vec3(0.36, 0.33, 0.29) * (1.0 - 0.3 * step(0.485, max(tl.x, tl.y)));
+    } else {
+      vec2 g = vec2(hp.x / 0.17, hp.y / 0.36), gi = floor(g), gf = g - gi;
+      float hh = h21(gi + seed * 17.0), hk = h21(vec2(floor(hp.x / 0.85), gi.y) + seed * 5.0), aisle = step(0.2, fract(hp.x / 2.7 + seed * 3.0)) * step(0.12, hp.y) * step(hp.y, 2.16);
+      vec3 pr = hk < 0.24 ? vec3(0.66, 0.14, 0.10) : hk < 0.46 ? vec3(0.15, 0.30, 0.55) : hk < 0.62 ? vec3(0.76, 0.60, 0.20) : hk < 0.74 ? vec3(0.20, 0.42, 0.20) : vec3(0.74, 0.73, 0.69);
+      float on = step(0.07, gf.x) * step(gf.x, 0.93) * step(0.10, gf.y) * step(gf.y, 0.45 + 0.42 * hh);
+      vec3 rack = mix(vec3(0.11, 0.10, 0.09), pr * (0.55 + 0.8 * hh), on);
+      rack = mix(rack, pr * 0.55, clamp((fwidth(g.x) + fwidth(g.y)) * 0.9 - 0.45, 0.0, 1.0));
+      back = mix(vec3(0.46, 0.44, 0.40), rack, aisle);
+    }
+    inside = back * (0.15 / (1.0 + 0.10 * t)) * mix(vec3(1.0), vec3(4.9, 4.4, 3.6) * (0.5 + 0.5 * smoothstep(0.0, 2.6, hp.y)), uNight);   // tubes under the ceiling: the lower shelves are darker
+    // sheets of paper stuck to the inside of the glass: a coloured head, lines of text, a price in a circle
+    float cell = floor(p.x / 1.15), hs = h21(vec2(cell, seed * 23.0));
+    if (hs < 0.36 && s.x > 0.9) {
+      vec2 sz = vec2(0.46 + 0.3 * h21(vec2(hs, 3.0)), 0.62 + 0.36 * h21(vec2(hs, 4.0))), o = vec2(cell * 1.15 + 0.12 + 0.2 * h21(vec2(hs, 5.0)), 1.0 + 0.35 * h21(vec2(hs, 6.0))), k = (p - o) / sz;
+      if (k.x > 0.0 && k.x < 1.0 && k.y > 0.0 && k.y < 1.0) {
+        float hc = h21(vec2(hs, 7.0)), ln = floor(k.y * 15.0), aw = fwidth(k.y) * 15.0;
+        vec3 ink = hc < 0.35 ? vec3(0.62, 0.05, 0.05) : hc < 0.6 ? vec3(0.03, 0.16, 0.42) : hc < 0.8 ? vec3(0.05, 0.30, 0.12) : vec3(0.75, 0.46, 0.03), pap = vec3(0.72, 0.71, 0.67);
+        float text = step(0.08, k.x) * step(k.x, 0.55 + 0.4 * h21(vec2(ln, hs))) * step(0.35, fract(k.y * 15.0)) * step(0.3, h21(vec2(floor(k.x * 34.0), ln)));
+        vec3 pc = k.y > 0.66 ? mix(ink, pap, 0.85 * step(0.74, k.y) * step(k.y, 0.92) * step(0.1, k.x) * step(k.x, 0.9) * step(0.22, fract(k.x * 7.0))) : mix(pap, pap * 0.35, text * (1.0 - clamp(aw - 0.3, 0.0, 1.0)));
+        if (length((k - vec2(0.7, 0.3)) * sz) < 0.13) pc = ink * 1.15;
+        alb = pc * 0.75; inside = pc * (0.02 + 0.5 * uNight * lit);
+      }
+    }
   }
   // curtains: tulle over most windows, heavy curtains at the sides, blinds, cardboard, nothing
   float cs = vG2.x;
@@ -2208,7 +2343,7 @@ void sovGlass(out vec3 alb, out float rough, out float metal, out vec3 emis, out
     float side = step(u, cw) + step(1.0 - cw, u);
     inside = mix(mix(inside, tulle, 0.35), cc, side);
   } else if (cs < 0.8) {
-    float sl = step(0.5, fract(p.y / 0.03));
+    float sw8 = fwidth(p.y) / 0.03, sl = mix(smoothstep(0.1, 0.9, fract(p.y / 0.03)), 0.5, clamp(sw8 * 1.6 - 0.2, 0.0, 1.0));
     inside = mix(inside, vec3(0.75, 0.74, 0.70) * ((1.0 - uNight) * 0.22 + lit * uNight * 0.7), 0.85 * (0.7 + 0.3 * sl));
   }
   emis = inside;
@@ -2234,6 +2369,7 @@ const FAR_BEGIN = /* glsl */ `
   vWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
 `;
 const FAR_FRAG = /* glsl */ `
+float gUp = 0.0;
 ${NOISE_GLSL}
 uniform float uNight;
 varying vec4 vF0;
@@ -2270,8 +2406,8 @@ void sovFarUp(int type, int flags, out vec3 alb, out float rough, out vec3 emis)
     else if ((flags & 64) != 0 && fl < 0.5) { win = inRect(cp, vec4(0.25, -0.75, cw - 0.25, 2.0)); col = soft; }
     else if (bal) {
       float rail = inRect(cp, vec4(0.16, 0.0, cw - 0.16, 1.0)), upper = inRect(cp, vec4(0.16, 1.0, cw - 0.16, fh - 0.2));
-      vec3 rc = type >= 6 ? (h2 < 0.6 ? soft : vec3(0.5, 0.49, 0.46)) : (h1 < 0.35 ? vec3(0.22, 0.29, 0.25) : h1 < 0.6 ? vec3(0.24, 0.28, 0.35) : h1 < 0.8 ? vec3(0.55, 0.55, 0.52) : vec3(0.32, 0.17, 0.10));
-      if (rail > 0.5) col = rc; else if (upper > 0.5) { if (h2 > 0.86) col = vec3(0.55, 0.50, 0.42); else win = 1.0; if (h2 < 0.36) col *= 0.6; }
+      vec3 rc = type >= 6 ? (h2 < 0.6 ? soft : vec3(0.5, 0.49, 0.46)) : (h1 < 0.5 ? tint : h1 < 0.68 ? vec3(0.62, 0.60, 0.53) : h1 < 0.84 ? vec3(0.36, 0.38, 0.33) : vec3(0.29, 0.22, 0.15));
+      if (rail > 0.5) col = rc; else if (upper > 0.5) { if (h2 > 0.86) col = vec3(0.55, 0.50, 0.42); else win = 1.0; if (h2 < 0.15) col *= 0.6; }
     } else if (!blank && (!endw || abs(ci - floor(n * 0.5)) < 0.5)) win = inRect(cp, vF1);
     if (win < 0.5 && !bal && type != 5) {
       float ed = min(min(cp.x, cw - cp.x), min(cp.y, fh - cp.y));
@@ -2299,7 +2435,7 @@ ${FAR_LOOK}
 void sovFar(out vec3 alb, out float rough, out vec3 emis) {
   int type = int(vF2.x + 0.5);
   if (type >= 9) { sovFarLook(type, int(vF2.z + 0.5), alb, rough, emis); return; }
-  if (type >= 4) { sovFarUp(type, int(vF2.z + 0.5), alb, rough, emis); return; }
+  if (type >= 4) { gUp = 1.0; sovFarUp(type, int(vF2.z + 0.5), alb, rough, emis); return; }
   int flags = int(vF2.z + 0.5);
   float seed = vF2.y;
   vec3 tint = vF3.rgb;
@@ -2345,7 +2481,7 @@ void sovFar(out vec3 alb, out float rough, out vec3 emis) {
     if (balc) {
       float rail = inRect(cp, vec4(0.18, 0.0, cw - 0.18, 1.0));
       float upper = inRect(cp, vec4(0.18, 1.0, cw - 0.18, fh - 0.18));
-      vec3 rc = mix(vec3(0.5, 0.6, 0.55), vec3(0.8, 0.8, 0.78), h1);
+      vec3 rc = h1 < 0.5 ? pow(tint, vec3(0.4545)) : mix(vec3(0.62, 0.62, 0.57), vec3(0.8, 0.8, 0.78), h1);
       if (type == 1) rc = vec3(0.60, 0.60, 0.58);
       if (rail > 0.5) { c = pow(rc, vec3(2.2)); done = true; }
       else if (upper > 0.5) win = 1.0;
@@ -2376,6 +2512,21 @@ void sovFar(out vec3 alb, out float rough, out vec3 emis) {
 }
 `;
 
+// light thrown back by the sunny ground and the houses across the yard: a wall in the shade is not sky blue
+const BOUNCE = `#include <lights_fragment_maps>
+#if defined( RE_IndirectDiffuse )
+if (gUp > 0.5) {
+#if NUM_DIR_LIGHTS > 0
+  float bs = smoothstep(-0.05, 0.35, dot(normal, directionalLights[0].direction));
+#else
+  float bs = 0.0;
+#endif
+  vec3 bw = mix(vec3(2.1, 1.68, 1.22), vec3(1.12, 1.04, 0.95), bs);
+#ifdef CITY_LIGHT
+  bw = mix(bw, mix(vec3(1.36, 1.20, 1.0), vec3(1.0), bs), uCity.z);     // cityLight.js knows how much really comes back
+#endif
+  irradiance *= bw; iblIrradiance *= bw; }
+#endif`;
 function makeWallMaterial(tex, shared, panelMode, bars = false) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
   mat.defines = panelMode ? { SOV_PANEL: '' } : bars ? { SOV_BARS: '' } : {};
@@ -2396,7 +2547,8 @@ function makeWallMaterial(tex, shared, panelMode, bars = false) {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = sRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = sMetal;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(sN, 0.0)).xyz);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += sEm;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += sEm;')
+      .replace('#include <lights_fragment_maps>', BOUNCE);
   };
   if (panelMode) {
     const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
@@ -2445,7 +2597,8 @@ function makeFarMaterial(shared) {
       .replace('#include <common>', `#include <common>\n${MIRROR_PARS}${MS_PARS}${FAR_FRAG}`)
       .replace('#include <map_fragment>', `vec3 fAlb; float fRough; vec3 fEm;\nsovFar(fAlb, fRough, fEm);\ndiffuseColor.rgb = fAlb;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fRough;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += fEm;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += fEm;')
+      .replace('#include <lights_fragment_maps>', BOUNCE);
     msUniforms(sh.uniforms);
     sh.fragmentShader = mirrorGlass(sh.fragmentShader.replace('#include <lights_physical_fragment>', 'gFace = inverseTransformDirection(normal, viewMatrix);\n#include <lights_physical_fragment>'), 'vWPos', 'gFace');
   };
@@ -2481,6 +2634,7 @@ class DynInst {
     Object.assign(this, { holder, name, geo, mat, specs, castShadow, depth, min });
     this.cap = 0;
     this.mesh = null;
+    primeLater(() => { if (this.mesh) return null; const min = this.min; this.min = 16; this._alloc(1); this.min = min; return this.mesh; });
   }
   _alloc(n) {
     if (this.mesh) { this.holder.remove(this.mesh); this.mesh.dispose(); this.mesh.geometry.dispose(); }
@@ -2555,6 +2709,14 @@ class SovietHouseSet {
     }
     if (this.planned) this._far();
   }
+  // the cells from Blender have arrived: houses near by are put together once more
+  useKit(mat) {
+    this.kit = {};
+    for (const [k, g] of Object.entries(KIT.geo)) this.kit[k] = new DynInst(this.holder, `Kit_${k}`, g, mat, KIT_ATTR, { castShadow: true, min: 64 });
+    for (const q of [...this.cache.keys()]) if (!(q & 1) && this.houses[q >> 1].series === 'p464') this.cache.delete(q);
+    this.queue = [...this.want].filter(([i, t]) => !this.cache.has(i * 2 + t));
+    this.dirty = true;
+  }
   // far quads keep fixed slots; a house shown near has its slots collapsed, so a change touches five instances, not the city
   _far() {
     let o = 0;
@@ -2586,6 +2748,8 @@ class SovietHouseSet {
       this.counts[k] = (this.counts[k] || 0) + 1;
     }
     this.stats.plan = planUp(this.houses, d, this.builder.physics);
+    if (FX_CFG.details) this.builder.details = this.details = new CityDetails(this, d, this.builder.physics, this.stats.plan.free);
+    delete this.stats.plan.free;
     addHipRoofs(this.houses.filter((h) => h.slate), this.holder, this.shared);
     this._far();
     this.stats.art = buildArt(this.houses, this.holder, this.shared);
@@ -2594,6 +2758,7 @@ class SovietHouseSet {
   }
   update(x, z, step = 3.0) {
     if (!this.planned) return;
+    this.details?.update(x, z);
     const mx = Math.abs(x - this._lx), mz = Math.abs(z - this._lz);
     if (mx >= step || mz >= step) {
       const jump = Math.max(mx, mz) > 60;
@@ -2642,6 +2807,7 @@ class SovietHouseSet {
   _apply() {
     const mods = [...this.want].map(([i, t]) => this._mods(i, t));
     for (const k of MODS) if (this[k]) this[k].set(mods.map((m) => m[k]).filter(Boolean));
+    if (this.kit) for (const k in this.kit) this.kit[k].set(mods.map((m) => m.kit?.[k]).filter(Boolean));
     for (const i of this.near.keys()) if (!this.want.has(i)) this._hideFar(i, false);
     for (const i of this.want.keys()) if (!this.near.has(i)) this._hideFar(i, true);
     this.near = new Map(this.want);
@@ -2691,6 +2857,7 @@ export async function buildSovietHouses(builder, lists, holder) {
   for (const { buildings, ctx, skip } of lists) {
     for (const b of buildings) {
       if (skip && skip(b)) continue;
+      if (newTower(b)) continue;                 // publicHouses.js
       const ups = b.up ? fitUp(b) : null;
       if (ups) {
         const rec = { id: Number(b.id) || 1, name: b.name, levels: b.levels, look: b.look, tints: b.tints, shops: Boolean(b.shops), outer: b.outer, ctr: b.outer.reduce((a, p) => [a[0] + p[0] / b.outer.length, a[1] + p[1] / b.outer.length], [0, 0]) };
@@ -2751,6 +2918,7 @@ export async function buildSovietHouses(builder, lists, holder) {
       return n;
     };
   }
+  if (FX_CFG.kit && set.hasUp) loadPanelKit().then(() => set.useKit(makeKitMaterial(shared, BOUNCE))).catch((e) => console.warn('panel kit', e));
   builder.sovietHouses = set;
   builder.stats.typical = houses.length;
   builder.stats.sovietHouses = counts;

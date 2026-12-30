@@ -7,7 +7,7 @@ import { hangBrands } from './sovietHouses.js';
 const URL_ROOT = '/web-assets/uptown/', CELL = 100;            // CELL: sign cells from here on are drawn by this file
 
 export async function loadBrands() {
-  try { const [d, uv] = await Promise.all(['brands.json', 'brands_uv.json'].map((f) => fetch(URL_ROOT + f).then((r) => { if (!r.ok) throw new Error(`${f}: HTTP ${r.status}`); return r.json(); }))); return { ...d, uv }; } catch (e) { console.warn('brands', e); return null; }
+  try { const [d, uv, gaps] = await Promise.all(['brands.json', 'brands_uv.json', 'fronts_gaps.json'].map((f) => fetch(URL_ROOT + f).then((r) => { if (!r.ok) throw new Error(`${f}: HTTP ${r.status}`); return r.json(); }))); return { ...d, uv, gaps }; } catch (e) { console.warn('brands', e); return null; }
 }
 
 // before the houses are built: a brand takes the place of the small signs under it, and its house leaves room for it

@@ -6,7 +6,7 @@ import { board } from './dressing.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SIDEWALK_Y, hash2, makeRng, FX_CFG } from './config.js';
 import { MeshBuf } from './meshBuf.js';
-import { createGroundMaterial, createAsphaltMaterial } from './shaders.js';
+import { createGroundMaterial, createAsphaltMaterial, NOISE_GLSL } from './shaders.js';
 import { footprintObb } from './typicalHouses.js';
 import { makeCarProxy } from './instanceLod.js';
 import { randomPaint, getCarShadowParts } from './cars.js';
@@ -20,10 +20,16 @@ import { buildYards } from './yards.js';
 import { green } from './greenery.js';
 import { subdivide, densify, height } from './terrain.js';
 import { AlaArcha, inGorge } from './alaarcha.js';
-import { uptownOwner } from './uptownOwner.js';
+import { buildOutskirts, loadOutskirts, plantGaps } from './outskirts.js';
+import { dropTwins, prepareTown, uptownOwner } from './uptownOwner.js';
 import { buildRivers, buildStreetThings } from './rivers.js';
 import { buildMagistral } from './magistral.js';
 import { clearParked } from './parking.js';
+import { thinZebrasFlat } from './streetPaint.js';
+import { kickScooter } from './overhead.js';
+import { applyPlan } from './yardPlan.js';
+import { buildLots } from './yardParking.js';
+import { detailMaterial } from './detailKit.js';
 import { YARD_TREES, WINTER, WINTER_GLSL, winterUniforms } from './lawn.js';
 import { bareTrees } from './bareTrees.js';
 import { buildShops } from './shops.js';
@@ -33,6 +39,7 @@ import { CHAIKHANA, buildChaikhana } from './chaikhana.js';
 import { ASIA_TOWER, buildAsiaTower } from './asiaTower.js';
 import { VEFA, prepareVefa, buildVefa } from './vefa.js';
 import { loadBrands, prepareBrands, buildBrands } from './brands.js';
+import { openFences, dropSigns } from './shopFronts.js';
 import { Underpass } from './underpass.js';
 import { ERK_ON, STATION_ID, prepareErkindik, buildErkindik } from './erkindik.js';
 import { installRealYard, treeShade } from './realYard.js';
@@ -69,10 +76,11 @@ export const PLACES = {
   mkr12: { label: '12-й микрорайон', x: 2596, z: 7087, cam: [[2560, 4, 7150], [2650, 9, 7030]] },
   alaarcha: { label: 'Ала-Арча', x: -1601, z: 7600, cam: [[-1692, 3, 9600], [-1653, 14, 9760]] },
   mkr: { label: '7-й микрорайон', x: 1080, z: 5060, cam: [[1010, 26, 4850], [1230, 6, 5140]] },
+  podezd: { label: 'Подъезд', x: 2184, z: 6647, cam: [[2184, 4, 6660], [2184, 6, 6640]] },      // ?at=podezd: on foot before a street door (podezd.js)
 };
 
-async function fetchData() {
-  const res = await fetch(`${URL_ROOT}uptown.json.gz`);
+async function fetchData(name = 'uptown.json.gz') {
+  const res = await fetch(`${URL_ROOT}${name}`);
   if (!res.ok) throw new Error(`uptown data: HTTP ${res.status}`);
   // some hosts serve .gz with Content-Encoding: gzip, then the browser has already unpacked it
   const buf = await res.arrayBuffer();
@@ -134,9 +142,15 @@ function paint(mb, q, i, y) {
 export class Uptown {
   static async load() {
     const u = new Uptown();
-    let more; [u.d, u.brands, more] = await Promise.all([fetchData(), loadBrands(), green()]);
+    const plan = FX_CFG.details ? Promise.all(['yard_plan', 'yard_roads'].map((n) => fetch(`${URL_ROOT}${n}.json`).then((r) => (r.ok ? r.json() : null), () => null))) : null;
+    let kerb, more;
+    [u.d, u.brands, kerb, more] = await Promise.all([fetchData(), loadBrands(), fetchData('kerb.json.gz').catch(() => ({ cars: [], scooters: [] })), green()]);
+    u.d.scooters = kerb.scooters;
     if (more) for (const [x, z, , h] of more.tree) u.d.trees.push([x, z, h]);   // the street trees that were missing
     clearParked(u.d);
+    if (plan) applyPlan(u.d, ...await plan);          // parkings and kinds of the yards; it counts the cars of the city data, so before the kerb rows
+    for (const p of kerb.cars) u.d.parked.push(p);     // rows of cars along the streets, see scripts/kerb_parking.py
+    thinZebrasFlat(u.d);
     u.under = new Underpass(u.d.underpass);
     for (const p of u.under.ped) u.d.ped_paths.push(Object.assign(p, { low: true }));
     u.gorge = new AlaArcha();
@@ -148,16 +162,19 @@ export class Uptown {
   inRect(x, z) { const [x0, z0, x1, z1] = this.d.rect; return x > x0 && x < x1 && z > z0 && z < z1; }
 
   mergeBuildings(data) {
-    if (ALATOO) this.d.buildings = skylineData(this.d.buildings);
+    if (ALATOO) { const all = this.d.buildings; this.d.buildings = skylineData(all); const left = new Set(this.d.buildings); dropSigns(this.d, all.filter((b) => !left.has(b))); }
     // a 14-storey block that OSM knows only as an outline (the generator guessed two floors)
     // and the teahouse across the street from the shop
     if (FX_CFG.yard) { const find = (id) => this.d.buildings.find((b) => Number(b.id) === id); this.tower = find(ASIA_TOWER); this.teahouse = find(CHAIKHANA); this.vefa = find(VEFA); if (this.vefa) prepareVefa(this.d); this.d.handmade = [this.tower, this.teahouse, this.vefa, ERK_ON && find(STATION_ID)].filter(Boolean); this.d.buildings = this.d.buildings.filter((b) => !this.d.handmade.includes(b)); data.ctx_buildings = (data.ctx_buildings || []).filter((b) => Number(b.id) !== ASIA_TOWER && Number(b.id) !== CHAIKHANA && Number(b.id) !== VEFA && !(ERK_ON && Number(b.id) === STATION_ID)); }
-    prepareBrands(this.d, this.brands);
+    prepareBrands(this.d, this.brands); openFences(this.d, this.brands?.gaps);
     prepareErkindik(data, this.d);
     for (const b of this.d.buildings) b.up = 1;
     const ids = new Set(this.d.buildings.map((b) => Number(b.id)));
     data.ctx_buildings = (data.ctx_buildings || []).filter((b) => !ids.has(Number(b.id)) && !this.inRect(b.outer[0][0], b.outer[0][1])).concat(this.d.buildings);
     data.ctx_trees = (data.ctx_trees || []).filter((t) => !this.inRect(t[0], t[1]));
+    if (new URLSearchParams(location.search).get('town') === '0') return;       // ?town=0: the old houses of the centre
+    { const twins = new Set(dropTwins(data)); if (twins.size) this.d.buildings = this.d.buildings.filter((b) => !twins.has(b)); }
+    prepareTown(data);
   }
 
   mergeGraph(data) {
@@ -212,7 +229,7 @@ export class Uptown {
   _season() {
     if (!this.bare) return;
     const w = this.b.shared.uSnow.value > 0.5;
-    this.bare.holder.visible = w; this.leafy.visible = !w;
+    this.bare.holder.visible = w; this.leafy.visible = !w; if (this.b.leafyTown) this.b.leafyTown.visible = !w;
   }
 
   async build(builder, data) {
@@ -225,6 +242,7 @@ export class Uptown {
     this.fields = [];
     this.tiles = [];
     this.rng = makeRng(52703994);
+    const outer = loadOutskirts();
     await this._ground();
     buildRivers(this);
     const own = { private: [], public: [] };
@@ -232,6 +250,7 @@ export class Uptown {
       const o = builder.typicalIds.has(Number(h.id)) || builder.replacedCtx?.has(Number(h.id)) ? null : uptownOwner(h);
       if (o) own[o].push(h);
     }
+    for (const h of builder.town) own[uptownOwner(h)].push(h);
     this._roofs(new Set(own.private));
     await buildPrivateHouses(this, own.private);
     await buildPublicHouses(this, own.public);
@@ -240,13 +259,18 @@ export class Uptown {
     await buildErkindik(this);
     if (this.teahouse) buildChaikhana(this, this.teahouse);
     if (FX_CFG.yard) await buildShops(this);
-    this._signs(await buildBrands(this, this.brands));
+    this.signTex = await buildBrands(this, this.brands);   // small shops: shopFronts.js, after build()
+    const around = { root: this.root, shared: builder.shared, physics: builder.physics, buildings: builder.data?.ctx_buildings ?? [], city: this.d, rect: this.d.rect, osm: await outer, streetPts: data.street_pts };
+    plantGaps(around);
+    builder.stats.outskirts = this.outskirts = buildOutskirts(around);
     this._trees();
     this._lamps();
+    this._scooters();
     this._cars();
     this._fences();
     this._hedges();
     buildYards(this);
+    if (this.d.lots) builder.stats.lots = buildLots(this, detailMaterial(builder.shared));
     await this._stops();
     buildStreetThings(this);
     buildMagistral(this);
@@ -267,11 +291,12 @@ export class Uptown {
     for (const t of this.tiles) t.src = null;
     data.ctx_buildings = [];
     const drop = function () { this.array = null; };
-    for (const root of [this.root, this.b.root.getObjectByName('ContextBuildings')]) {
+    for (const root of [this.root, ...['ContextBuildings', 'Buildings', 'Landmarks', 'AlaTooRange'].map((n) => this.b.root.getObjectByName(n))]) {
       root?.traverse((o) => {
         if (!o.isMesh || o.isInstancedMesh || o.geometry.isInstancedBufferGeometry) return;
         const g = o.geometry;
-        g.computeBoundingSphere();
+        if (Object.values(g.attributes).some((at) => at.usage === THREE.DynamicDrawUsage)) return;      // written every frame (the flag): it needs its arrays
+        if (!g.boundingSphere) g.computeBoundingSphere();
         for (const at of [...Object.values(g.attributes), g.index]) if (at?.isBufferAttribute && at.usage === THREE.StaticDrawUsage) at.onUpload(drop);
       });
     }
@@ -284,11 +309,12 @@ export class Uptown {
     if (low === this._low && Math.abs(x - this._tx) < 20 && Math.abs(z - this._tz) < 20) return;
     this._tx = x; this._tz = z; this._low = low;
     this.b.streamLandmarks(x, z);
+    this.outskirts?.update(x, z, low);
     // street furniture of the Chuy strip is whole-map instancing: off when the strip is out of sight
     this._strip ??= ['StreetFurniture', 'RoadHardware', 'FacadeDetails', 'EdgeDressing', 'SegmentLayouts', 'Fences'].map((n) => this.b.scene.getObjectByName(n)).filter(Boolean);
     const near = z < this.d.rect[1] + 420;
     for (const g of this._strip) g.visible = near;
-    for (const t of this.tiles) {
+    for (const t of this.townTiles ? [...this.tiles, ...this.townTiles.values()] : this.tiles) {
       const d = Math.hypot(Math.max(0, Math.abs(x - t.cx) - t.hx), Math.max(0, Math.abs(z - t.cz) - t.hz));
       const hill = t.cz + t.hz > 320;   // raised ground (terrain.js) shows over the roofs
       for (const [m, far] of t.meshes) m.visible = d < (low && !hill && far > 1e8 ? 1400 : far);
@@ -394,6 +420,14 @@ export class Uptown {
 
   _tileAt(x, z) { return this.tiles.find((t) => Math.abs(x - t.cx) <= t.hx && Math.abs(z - t.cz) <= t.hz); }
 
+  // the centre has no ground tiles here: its cottages are grouped by squares of 400 m
+  _townTile(x, z) {
+    const H = 200, i = Math.floor(x / 400), j = Math.floor(z / 400), k = `${i},${j}`, M = this.townTiles ??= new Map();
+    let t = M.get(k);
+    if (!t) M.set(k, t = { cx: (i + 0.5) * 400, cz: (j + 0.5) * 400, hx: H, hz: H, meshes: [], add: (geo, mat, name, far) => { const m = new THREE.Mesh(geo, mat); m.name = name; m.receiveShadow = true; m.matrixAutoUpdate = false; this.root.add(m); t.meshes.push([m, far]); } });
+    return t;
+  }
+
   // pitched sheet-metal roofs of the private houses, one mesh per tile
   _roofs(skip) {
     const bufs = new Map();
@@ -458,12 +492,13 @@ export class Uptown {
 
   _trees() {
     const P = this.b.treeProtos;   // [{ near, mid, far, h, r }] per kind, kept by CityBuilder._buildTrees
-    const by = P.map(() => []);
+    const by = P.map(() => []), [cx0, , cx1, cz1] = this.d.rect;
     for (const t of FX_CFG.yard ? this.d.trees.filter(([x, z]) => { const a = x - WINTER.view[0], c = z - WINTER.view[1]; return !(a > 0 && a < 95 && c > -a * 0.27 - 2 && c < (a < 62 ? a * 0.42 + 3 : a * 0.10)); }).concat(YARD_TREES, WINTER.trees) : this.d.trees) {
       const [x, z, h, needle] = t, run = hash2(Math.floor(x / 90) * 1.7, Math.floor(z / 90) * 2.3), hh = hash2(x * 0.13, z * 0.11);
       let k = Math.min(2, Math.floor(hh * 3));
       if (needle === 1 || (!needle && run < 0.22)) k = 3 + Math.floor(hh * 1.99);          // poplar rows; they stand in for conifers too
       else if (h > 13.5 && hh > 0.82) k = 5;
+      if (needle === 2 && FX_CFG.trees) k = 1;                         // old spreading ones are karagach
       if (t.length > 4) k = t[4];
       by[P[k] ? k : P.findIndex(Boolean)].push([x, z, k >= 3 && k < 5 ? h * 1.2 : h, needle === 2, t[5]]);
       this.b.physics.addCircle(x, z, 0.12 + h * 0.014, 5.0);
@@ -493,9 +528,11 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
       const p = P[k], M = new Float32Array(list.length * 16);
       list.forEach(([x, z, h, wide, slim], i) => {
         const s = h / p.h, w = s * (0.88 + 0.3 * hash2(x, z)) * (slim || (wide ? 1.35 : 1));
-        putXf(M, i, x, SIDEWALK_Y - 0.05, z, hash2(z, x) * 6.28, w, s, w);
+        putXf(M, i, x, x > cx0 && x < cx1 && z < cz1 ? SIDEWALK_Y - 0.05 : -0.2, z, hash2(z, x) * 6.28, w, s, w);
       });
-      bare.push({ M, h: p.h, poplar: k >= 3 && k < 5 });
+      const town = (this.b.townTrees || []).filter((t) => t.k === k), all = town.length ? new Float32Array(M.length + town.reduce((s, t) => s + t.M.length, 0)) : M;
+      if (town.length) { all.set(M); let o = M.length; for (const t of town) { all.set(t.M, o); o += t.M.length; } }
+      bare.push({ M: all, h: p.h, poplar: k >= 3 && k < 5 });
       near.push(new Field(leafy, `UpTree${k}`, M, [{ parts: p.near, maxDist: 45, castShadow: true }, { parts: p.mid, maxDist: TREE_NEAR }]));
       if (FX_CFG.yard) this.fields.push(treeShade(this, `UpTreeShade${k}`, M, this.b.shared, p.h, k >= 3 && k < 5 ? 1.7 : 5.2));
       // impostors: the ring 200-1100 m, the inner edge is cut exactly by the shader
@@ -522,6 +559,14 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
     this.fields.push(new Field(this.root, 'UpLamps', M, [{ parts: [this.b.lampProto], maxDist: 45, castShadow: true }, { parts: [this.b.lampProto], maxDist: 340 }], { step: 8 }));
   }
 
+  // rental kick scooters, yellow and green, on their stands by the crossings
+  _scooters() {
+    const L = this.d.scooters || []; if (!L.length) return;
+    const M = new Float32Array(L.length * 16), C = new Float32Array(L.length * 3), geometry = kickScooter(), material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.1 });
+    L.forEach(([x, z, yaw, c], i) => { putXf(M, i, x, SIDEWALK_Y, z, yaw); C.set(c ? [0.40, 0.85, 0.06] : [1.0, 0.62, 0.03], i * 3); this.b.physics.addCircle(x, z, 0.22, 1.1); });
+    this.fields.push(new Field(this.root, 'UpScooters', M, [{ parts: [{ geometry, material }], maxDist: 130, castShadow: true }], { step: 8, colors: C, tintAll: true }));
+  }
+
   _cars() {
     const pool = this.b.carLib.filter((c) => !c.isBus && !c.isExotic && !c.sign && c.farParts?.length);
     if (!pool.length) return;
@@ -538,12 +583,12 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
     pool.forEach((car, k) => {
       const M = new Float32Array(by[k].length * 16), C = new Float32Array(by[k].length * 3);
       by[k].forEach((i, j) => { M.set(all.subarray(i * 16, i * 16 + 16), j * 16); C.set(col.subarray(i * 3, i * 3 + 3), j * 3); });
-      this.fields.push(new Field(this.root, `UpCar_${car.name}`, M, car.levels || [...(car.heroParts ? [{ parts: car.heroParts, maxDist: 24, castShadow: true }] : []), { parts: car.farParts.map((p) => ({ geometry: p.geometry, material: p.material })), maxDist: 60, castShadow: FX_CFG.yard }], { colors: C, step: 4 }));
+      this.fields.push(new Field(this.root, `UpCar_${car.name}`, M, car.levels || [...(car.heroParts ? [{ parts: car.heroParts, maxDist: 24, castShadow: true }] : []), { parts: car.farParts.map((p) => ({ geometry: p.geometry, material: p.material })), maxDist: 60, castShadow: FX_CFG.yard }], { colors: C, step: 4, view: true }));
       own.push(this.fields.at(-1));
     });
     this.fields.push(new Field(this.root, 'UpCarShadow', all, [{ parts: [{ geometry: sh.geo, material: sh.mat }], maxDist: 140 }], { step: 8 }));
     // the fields above and this one must switch at the same place: same step, both start from the same first position
-    this.fields.push(new Field(this.root, 'UpCarFar', all, [{ parts: [], maxDist: 60 }, { parts: [makeCarProxy()], maxDist: 260 }], { colors: col, step: 4 }));
+    this.fields.push(new Field(this.root, 'UpCarFar', all, [{ parts: [], maxDist: 60 }, { parts: [makeCarProxy()], maxDist: 260 }], { colors: col, step: 4, view: true }));
     // the ruts and drifts of a yard come later than its cars: put those on their wheels again
     const both = this.fields.slice(-2), ph = this.b.physics, m4 = new THREE.Matrix4();
     this.reseat = () => {
@@ -675,7 +720,7 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
       zs.forEach((z, j) => {
         for (let i = 0; i <= NX; i++) {
           const x = xs[i];
-          pos.push(x, inGorge(x, z, 350) || (Math.abs(x - 600) < 230 && z > 1070 && z < 1830) ? -60 : under(x, z) ? -3 : z > 300 ? -0.45 : -0.08, z); nor.push(0, 1, 0); uv.push(x / 27000, z / 27000);
+          pos.push(x, inGorge(x, z, 350) || (Math.abs(x - 600) < 230 && z > 1070 && z < 1830) ? -60 : under(x, z) ? -3 : z > 300 ? -0.15 : -0.08, z); nor.push(0, 1, 0); uv.push(x / 27000, z / 27000);
           if (i && j) { const a = j * (NX + 1) + i, b = a - NX - 1; idx.push(b - 1, a - 1, a, b - 1, a, b); }
         }
       });

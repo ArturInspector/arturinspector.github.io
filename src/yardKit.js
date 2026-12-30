@@ -1,155 +1,119 @@
 import * as THREE from 'three';
-import { paint, box, rod, rnd } from './dressing.js';
-import { cyl, ball, join, pick } from './busy.js';
+import { Mesher, COL } from './detailKit.js';
 
-// What stands in the yards of the microdistricts, as seen from a few steps: the simple shapes of yards.js serve from afar.
-const PI = Math.PI, lin = (hex) => new THREE.Color(hex), O = new THREE.Color();
-const RED = 0xb8301f, BLUE = 0x275c9e, YEL = 0xdba520, GRN = 0x2f7a3e, STEEL = 0x8e9396, WOOD = 0x8a5c30, DARK = 0x2c2e31, WHITE = 0xe2e0d8;
-const rot = (x = 0, y = 0, z = 0) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(x, y, z));
-const swing = (g, k = 2) => { const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setX(i, u.getX(i) + k); return g; };
-// a flat field of cells, each of its own colour (null: no cell)
-function cells(w, d, nx, nz, y, f, rough = 0.95) {
-  const pos = [], nor = [], col = [], idx = [];
-  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
-    const x0 = -w / 2 + i * w / nx, z0 = -d / 2 + j * d / nz, c = f(x0 + w / nx / 2, z0 + d / nz / 2, i, j); if (c === null) continue;
-    const o = pos.length / 3; for (const [a, b] of [[0, 0], [0, 1], [1, 1], [1, 0]]) { pos.push(x0 + a * w / nx, y, z0 + b * d / nz); nor.push(0, 1, 0); col.push(c.r, c.g, c.b); } idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
-  paint(g, 0xffffff, rough); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); return g;
-}
-// a sheet hanging from y = top: nx by ny cells, cut by `keep(u, v)`, coloured by `f(u, v)`, u and v from 0 to 1 (v down)
-function sheet(w, h, nx, ny, x, top, z, f, keep = null, wind = true, fold = 0.05) {
-  const pos = [], nor = [], col = [], idx = [], P = (u, v) => [x + (u - 0.5) * w, top - v * h, z + fold * (0.25 + v) * Math.sin(u * 9 + x * 3) + fold * 0.5 * v * Math.sin(u * 21 + x)];
-  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
-    const u = (i + 0.5) / nx, v = (j + 0.5) / ny; if (keep && !keep(u, v)) continue; const c = f(u, v, i, j), o = pos.length / 3, q = [[0, 0], [0, 1], [1, 1], [1, 0]].map(([a, b]) => P((i + a) / nx, (j + b) / ny));
-    const s = fold * (0.25 + v) * 9 * Math.cos(u * 9 + x * 3) / w, l = Math.hypot(s, 1); for (const p of q) { pos.push(...p); nor.push(-s / l, 0.12, 1 / l); col.push(c.r, c.g, c.b); } idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
-  paint(g, 0xffffff, wind ? 4.95 : 0.95); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); return g;
-}
+// Close-up courtyard equipment (yards.js draws the plain version further away). Same footprints as there: collisions agree.
+const I4 = new THREE.Matrix4();
+const M0 = (n = 4096) => new Mesher(n).frame(I4);
+const RED = COL.red, BLU = COL.blue, YEL = COL.yellow, GRN = COL.green, SAND = [0.50, 0.40, 0.24], EARTH = [0.235, 0.185, 0.125];
+const plank = (M, c, x0, x1, y0, y1, z0, z1, k) => M.paint(c, 0, 0.78 + ((k * 37) % 11) / 25).box(x0, x1, y0, y1, z0, z1);
+const heap = (M, col, x, y, z, r, h, n = 16) => {      // low mound
+  M.paint(col, 0); const f = M.n; M.v(x, y + h, z, 0, 1, 0);
+  for (const k of [0.45, 1]) for (let i = 0; i <= n; i++) { const a = (i / n) * 6.2832, q = r * k * (1 + 0.13 * Math.sin(a * 3 + x) + 0.07 * Math.sin(a * 7)); M.v(x + Math.cos(a) * q, y + h * (1 - k * k) * (0.9 + 0.2 * Math.sin(a * 5)), z + Math.sin(a) * q, Math.cos(a) * 0.5 * k, 1, Math.sin(a) * 0.5 * k); }
+  for (let i = 0; i < n; i++) { const a = f + 1 + i, b = a + n + 1; M.t(f, a, a + 1); M.t(a, b, b + 1); M.t(a, b + 1, a + 1); }
+};
+const seat = (M, x, z, c, s) => {                      // bench with a back, z towards the middle of the yard
+  M.paint(COL.iron, 1); for (const k of [-0.72, 0.72]) M.tube([[x + k, 0, z], [x + k, 0.42, z], [x + k, 0.42, z + s * 0.36], [x + k, 0, z + s * 0.36]], 0.022, 6, 0.05).tube([[x + k, 0.42, z], [x + k, 0.86, z - s * 0.12]], 0.02, 6);
+  for (let k = 0; k < 3; k++) plank(M, c, x - 0.95, x + 0.95, 0.44, 0.475, z + s * (k * 0.13) - 0.055 + s * 0.05, z + s * (k * 0.13) + 0.055 + s * 0.05, k + 1);
+  for (let k = 0; k < 2; k++) plank(M, c, x - 0.95, x + 0.95, 0.58 + k * 0.16, 0.69 + k * 0.16, z - s * (0.06 + k * 0.03) - 0.015, z - s * (0.06 + k * 0.03) + 0.015, k + 5);
+};
 
-// the felt rug of the country: a border of triangles, rams' horns in the middle
-const horn = (x, y) => { const a = Math.abs(x), r1 = Math.hypot(a - 0.17, y + 0.10), r2 = Math.hypot(a - 0.17, y - 0.12); return (Math.abs(r1 - 0.105) < 0.035 && !(a < 0.17 && y > -0.10)) || (Math.abs(r2 - 0.09) < 0.03 && !(a < 0.17 && y < 0.12)) || (a < 0.035 && Math.abs(y) < 0.27) || (Math.abs(a + Math.abs(y) - 0.08) < 0.04); };
-export function shyrdak(u, v, A, B, C) {
-  const w = 1.5, x = u * w, e = Math.min(x, w - x, v, 1 - v); if (e < 0.03) return C;
-  if (e < 0.13) { const t = (Math.min(v, 1 - v) < Math.min(x, w - x) ? x : v) * 10, k = Math.abs((t - Math.floor(t)) - 0.5) * 2; return (e - 0.03) / 0.10 < k ? A : B; }
-  if (e < 0.16) return C;
-  const px = (x - 0.16) / (w - 0.32) * 2, i = Math.floor(px), X = (px - i - 0.5) * 0.9, Y = (v - 0.5) * 0.95; return horn(X, Y) ? (i % 2 ? A : B) : i % 2 ? B : A;
-}
-
-export function playground() {
-  const out = [], tile = [lin(0x7c2f24), lin(0x7c2f24), lin(0x2c6a45), lin(0x2a5a86), lin(0xb58a28)], blob = [[-4.0, -3.0, 2.6, 2], [2.4, -2.6, 2.3, 3], [4.2, 1.8, 1.9, 4], [0.6, 2.4, 1.7, 3], [-3.4, 1.6, 2.4, 4]];
-  // rubber tiles half a metre wide, some lifted, some gone
-  out.push(cells(12, 9.5, 48, 38, 0.034, (x, z, i, j) => { const I = i >> 1, J = j >> 1; if (rnd(I * 1.7, J * 2.3) < 0.012) return null; let k = 0; for (const [a, b, r, c] of blob) if (Math.hypot(x - a, z - b) < r) k = c; const n = 0.80 + 0.22 * rnd(I, J) - ((i + j) % 2) * 0.02; return O.clone().copy(tile[k]).multiplyScalar(n); }));
-  out.push(cells(12.02, 9.52, 12, 10, 0.012, () => lin(0x4a463e))); for (const s of [-1, 1]) out.push(box(12.2, 0.07, 0.09, 0, 0.022, s * 4.8, 0x8d897f, 0.95), box(0.09, 0.07, 9.7, s * 6.05, 0.022, 0, 0x8d897f, 0.95));
-  // the swings: a bar on two pairs of legs, planks on chains
-  for (const x of [-5, -2.2]) for (const z of [-3.95, -2.25]) out.push(rod([x, 0, z], [x, 2.24, -3.1], 0.042, RED, 0.5, 0.35, 9), cyl(0.075, 0.09, 0.05, x, 0.05, z, DARK, 0.8, 0, 8)); for (const x of [-5, -2.2]) out.push(rod([x, 1.1, -3.52], [x, 1.1, -2.68], 0.026, RED, 0.5, 0.35, 7));
-  out.push(rod([-5.12, 2.24, -3.1], [-2.08, 2.24, -3.1], 0.048, BLUE, 0.5, 0.35, 9));
-  for (const x of [-4.3, -2.9]) { const s = []; for (const e of [-0.22, 0.22]) { s.push(rod([x + e, 0.52, -3.1], [x + e, 2.2, -3.1], 0.0105, 0x6e7274, 0.4, 0.8, 5)); for (let k = 0; k < 12; k++) s.push(box(0.03, 0.045, 0.012, x + e, 0.62 + k * 0.135, -3.1, 0x7e8284, 0.4, 0.8, k % 2 ? rot(0, PI / 2) : null)); } for (const z of [-0.09, 0, 0.09]) s.push(box(0.52, 0.03, 0.08, x, 0.5, -3.1 + z, YEL, 0.7)); s.push(box(0.52, 0.02, 0.03, x, 0.475, -3.1, DARK, 0.6, 0.6)); out.push(swing(join(s))); }
-  // the tower: four posts with caps, a plank floor, railings, a gable of boards, a ladder, a steel chute with a lip
-  for (const x of [1.15, 2.45]) for (const z of [-3.65, -2.35]) out.push(cyl(0.05, 0.05, 2.45, x, 1.225, z, BLUE, 0.5, 0.35, 9), ball(0.07, x, 2.47, z, YEL, 0.5, 0.7));
-  for (let k = 0; k < 9; k++) out.push(box(1.34, 0.04, 0.135, 1.8, 1.34, -3.6 + k * 0.15, WOOD, 0.85));
-  for (const x of [1.15, 2.45]) { out.push(rod([x, 1.95, -3.65], [x, 1.95, -2.35], 0.028, RED, 0.5, 0.35, 7)); for (let k = 1; k < 8; k++) out.push(rod([x, 1.36, -3.65 + k * 0.1625], [x, 1.95, -3.65 + k * 0.1625], 0.013, k % 2 ? YEL : RED, 0.5, 0.35, 5)); }
-  for (const s of [-1, 1]) for (let k = 0; k < 5; k++) out.push(box(0.24, 0.03, 1.72, 1.8 + s * (0.12 + k * 0.205), 3.02 - k * 0.135, -3, s < 0 ? (k % 2 ? RED : 0xa82a1c) : (k % 2 ? YEL : 0xcb981c), 0.75, 0, rot(0, 0, -s * 0.58))); for (const z of [-3.66, -2.34]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([1.0, 2.46, z, 2.6, 2.46, z, 1.8, 2.98, z], 3)); g.computeVertexNormals(); g.setIndex([0, 1, 2]); out.push(paint(g, WHITE, 0.8)); }
-  { // chute: a trough along a curve
-    const n = 16, prof = [[-0.31, 0.20], [-0.29, 0.02], [-0.22, 0], [0.22, 0], [0.29, 0.02], [0.31, 0.20]], pos = [], idx = [], C = (t) => { const z = -2.32 + t * 3.0; return [z, 1.36 - 1.12 * (t < 0.08 ? 0 : (t - 0.08) / 0.92 < 0.8 ? ((t - 0.08) / 0.92) / 0.8 : 1) + 0.03 * Math.cos(t * PI)]; };
-    for (let i = 0; i <= n; i++) { const [z, y] = C(i / n); for (const [a, b] of prof) pos.push(1.8 + a, y + b, z); } const m = prof.length; for (let i = 0; i < n; i++) for (let k = 0; k < m - 1; k++) { const o = i * m + k; idx.push(o, o + m, o + 1, o + 1, o + m, o + m + 1); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); out.push(paint(g, 0xb4b9bb, 0.22, 0.9));
-    for (const s of [-1, 1]) { let p = null; for (let i = 0; i <= 8; i++) { const [z, y] = C(i / 8), q = [1.8 + s * 0.32, y + 0.21, z]; if (p) out.push(rod(p, q, 0.022, RED, 0.5, 0.35, 6)); p = q; } } for (const z of [-0.9, 0.35]) out.push(rod([1.55, 0, z], [1.55, C((z + 2.32) / 3)[1], z], 0.025, BLUE, 0.5, 0.35, 6), rod([2.05, 0, z], [2.05, C((z + 2.32) / 3)[1], z], 0.025, BLUE, 0.5, 0.35, 6));
-  }
-  for (const x of [1.5, 2.1]) out.push(rod([x, 0, -4.35], [x, 1.95, -3.68], 0.024, RED, 0.5, 0.35, 7)); for (let k = 0; k < 5; k++) out.push(rod([1.5, 0.27 + k * 0.265, -4.26 + k * 0.091], [2.1, 0.27 + k * 0.265, -4.26 + k * 0.091], 0.018, YEL, 0.5, 0.35, 6));
-  // the sand: planks with a seat in each corner, a heap with prints, somebody's bucket and moulds under a toadstool
-  for (const s of [-1, 1]) for (let k = 0; k < 2; k++) out.push(box(2.62, 0.13, 0.05, -3.4, 0.10 + k * 0.14, 1.6 + s * 1.27, k ? YEL : GRN, 0.8), box(0.05, 0.13, 2.62, -3.4 + s * 1.27, 0.10 + k * 0.14, 1.6, k ? RED : BLUE, 0.8)); for (const a of [-1, 1]) for (const b of [-1, 1]) out.push(box(0.55, 0.035, 0.55, -3.4 + a * 1.08, 0.325, 1.6 + b * 1.08, WOOD, 0.85));
-  { const g = new THREE.PlaneGeometry(2.46, 2.46, 22, 22).rotateX(-PI / 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, 0.13 + 0.16 * Math.exp(-((x - 0.45) ** 2 + (z + 0.35) ** 2) * 2.4) + 0.05 * (rnd(Math.round(x * 5), Math.round(z * 5)) - 0.5) + 0.03 * Math.sin(x * 7 + z * 4)); } g.computeVertexNormals(); out.push(paint(g.translate(-3.4, 0, 1.6), 0xb89a62, 1)); }
-  out.push(cyl(0.11, 0.08, 0.17, -2.75, 0.27, 2.15, 0xc8281c, 0.4), cyl(0.05, 0.06, 0.07, -3.8, 0.2, 2.0, 0x2a7ac8, 0.4, 0, 6), cyl(0.05, 0.06, 0.07, -3.55, 0.2, 2.25, 0xe0b020, 0.4, 0, 5), box(0.05, 0.02, 0.26, -3.1, 0.2, 2.3, 0x2f9a4a, 0.4, 0, rot(0.2, 0.7)));
-  out.push(cyl(0.065, 0.085, 2.15, -3.4, 1.075, 1.6, WHITE, 0.7, 0.1, 10)); { const pts = [[1.42, 0], [1.40, 0.05], [1.18, 0.30], [0.75, 0.52], [0.3, 0.63], [0, 0.65]].map((q) => new THREE.Vector2(...q)); out.push(paint(new THREE.LatheGeometry(pts, 20).translate(-3.4, 2.05, 1.6), RED, 0.55, 0.13), paint(new THREE.CylinderGeometry(1.40, 0.10, 0.10, 20, 1, true).translate(-3.4, 2.03, 1.6), 0xd8d2c2, 0.8)); for (let k = 0; k < 11; k++) { const a = k * 2.4, r = 0.35 + 0.8 * rnd(k, 2), y = 2.05 + 0.65 * (1 - (r / 1.42) ** 1.7); out.push(ball(0.11 + 0.06 * rnd(k, 1), -3.4 + Math.sin(a) * r, y - 0.02, 1.6 + Math.cos(a) * r, WHITE, 0.6, 0.35, 8)); } }
-  // the arch, the roundabout with handles, two horses on springs, a beam
-  for (let i = 0; i < 8; i++) { const a = i / 7 * PI, y = Math.sin(a) * 1.95, z = 2.2 + Math.cos(a) * 1.55; if (y > 0.05) out.push(rod([0.2, y, z], [1.5, y, z], 0.024, [YEL, BLUE][i % 2], 0.5, 0.35, 7)); } for (const x of [0.2, 0.85, 1.5]) { let p = null; for (let i = 0; i <= 14; i++) { const a = i / 14 * PI, q = [x, Math.sin(a) * 1.95, 2.2 + Math.cos(a) * 1.55]; if (p) out.push(rod(p, q, 0.032, x === 0.85 ? BLUE : RED, 0.5, 0.35, 7)); p = q; } }
-  for (let k = 0; k < 8; k++) { const g = new THREE.CylinderGeometry(1.02, 1.02, 0.05, 3, 1, false, k * PI / 4, PI / 4 * 0.98); out.push(paint(g.translate(4.2, 0.34, 1.8), k % 2 ? 0xa5743c : YEL, 0.8)); } out.push(cyl(0.12, 0.16, 0.32, 4.2, 0.17, 1.8, DARK, 0.6, 0.5), cyl(0.045, 0.045, 0.62, 4.2, 0.66, 1.8, STEEL, 0.4, 0.8), paint(new THREE.TorusGeometry(0.30, 0.022, 7, 18).rotateX(PI / 2).translate(4.2, 0.98, 1.8), RED, 0.5, 0.35), paint(new THREE.TorusGeometry(0.92, 0.026, 7, 26).rotateX(PI / 2).translate(4.2, 0.92, 1.8), RED, 0.5, 0.35));
-  for (let i = 0; i < 6; i++) { const a = i * PI / 3, s = Math.sin(a), c = Math.cos(a); out.push(rod([4.2 + s * 0.92, 0.36, 1.8 + c * 0.92], [4.2 + s * 0.92, 0.92, 1.8 + c * 0.92], 0.02, YEL, 0.5, 0.35), rod([4.2, 0.92, 1.8], [4.2 + s * 0.92, 0.92, 1.8 + c * 0.92], 0.018, YEL, 0.5, 0.35), box(0.3, 0.03, 0.2, 4.2 + s * 0.62, 0.52, 1.8 + c * 0.62, BLUE, 0.6, 0, rot(0, a))); }
-  [[-0.9, 3.5, RED, 0.5], [4.9, -2.6, BLUE, -0.7]].forEach(([x, z, c, ry]) => { const s = []; let p = null; for (let i = 0; i <= 30; i++) { const a = i * 0.75, q = [Math.sin(a) * 0.085, 0.05 + i * 0.0115, Math.cos(a) * 0.085]; if (p) s.push(rod(p, q, 0.011, DARK, 0.4, 0.7, 5)); p = q; } for (const e of [-0.09, 0.09]) { const h = new THREE.Shape([[-0.36, 0.42], [-0.30, 0.68], [0.02, 0.60], [0.16, 0.92], [0.36, 0.94], [0.42, 0.80], [0.28, 0.78], [0.30, 0.42]].map((q) => new THREE.Vector2(...q))); s.push(paint(new THREE.ExtrudeGeometry(h, { depth: 0.03, bevelEnabled: false }).translate(0, 0, e - 0.015).rotateY(-PI / 2), c, 0.45)); } s.push(box(0.26, 0.035, 0.26, 0, 0.61, -0.12, YEL, 0.6), rod([-0.2, 0.80, 0.14], [0.2, 0.80, 0.14], 0.014, STEEL, 0.4, 0.8), box(0.3, 0.02, 0.3, 0, 0.42, 0, DARK, 0.7)); out.push(join(s).rotateY(ry).translate(x, 0.03, z)); });
-  // benches of slats with cast legs, one with a forgotten jacket; hoops round it all
-  for (const x of [-4, 3.6]) { for (let k = 0; k < 4; k++) out.push(box(1.85, 0.035, 0.085, x, 0.455, 4.13 + k * 0.105, k % 2 ? GRN : 0x3a8a4a, 0.75)); for (let k = 0; k < 3; k++) out.push(box(1.85, 0.085, 0.03, x, 0.62 + k * 0.115, 4.525 + k * 0.02, k % 2 ? GRN : 0x3a8a4a, 0.75)); for (const s of [-0.72, 0.72]) out.push(box(0.05, 0.44, 0.06, x + s, 0.22, 4.16, DARK, 0.6, 0.5), box(0.05, 0.92, 0.05, x + s, 0.46, 4.56, DARK, 0.6, 0.5), box(0.05, 0.05, 0.46, x + s, 0.42, 4.34, DARK, 0.6, 0.5)); }
-  out.push(box(0.42, 0.05, 0.34, 3.1, 0.50, 4.3, 0x31507a, 0.95, 0, rot(0.05, 0.3)), cyl(0.17, 0.14, 0.5, 4.85, 0.27, 4.25, 0x2f5f3a, 0.6, 0.4, 12), paint(new THREE.TorusGeometry(0.17, 0.018, 5, 14).rotateX(PI / 2).translate(4.85, 0.52, 4.25), 0x2f5f3a, 0.5, 0.4));
-  const hoop = (x, z, i, turned) => { const c = [RED, YEL, BLUE, GRN][i % 4], P = (a, y) => (turned ? [x, y, z + a] : [x + a, y, z]); out.push(rod(P(0.08, 0), P(0.08, 0.52), 0.02, c, 0.5, 0.35), rod(P(1.42, 0), P(1.42, 0.52), 0.02, c, 0.5, 0.35)); let p = null; for (let k = 0; k <= 6; k++) { const a = k / 6 * PI, q = P(0.75 - Math.cos(a) * 0.67, 0.52 + Math.sin(a) * 0.12); if (p) out.push(rod(p, q, 0.02, c, 0.5, 0.35)); p = q; } };
-  for (let i = 0; i < 8; i++) for (const z of [-4.78, 4.78]) { const x = -6 + i * 1.5; if (z > 0 && Math.abs(x + 0.75) < 1) continue; hoop(x, z, i); } for (let i = 0; i < 6; i++) for (const x of [-6, 6]) hoop(x, -4.75 + i * 1.55, i + 1, true);
-  return join(out);
+export function playgroundNear() {
+  const M = M0(16000), T = (c, p, r = 0.042, b = 0, n = 9) => M.paint(c, 1).tube(p, r, n, b);
+  M.paint(EARTH, 0).box(-6, 6, -0.05, 0.022, -4.75, 4.75, 'd');
+  M.paint(COL.conc, 0); for (const z of [-4.8, 4.72]) for (let i = 0; i < 12; i++) M.paint(COL.conc, 0, 0.8 + ((i * 7) % 5) * 0.07).box(-6 + i, -5.015 + i, -0.05, 0.075, z, z + 0.08, 'd');
+  for (const x of [-6.05, 5.97]) for (let i = 0; i < 9; i++) M.paint(COL.conc, 0, 0.8 + ((i * 3) % 5) * 0.07).box(x, x + 0.08, -0.05, 0.075, -4.7 + i * 1.04, -3.68 + i * 1.04, 'd');
+  // swing: welded pipe, chains, rubber seats, hollows under the feet
+  for (const x of [-5, -2.2]) { T(RED, [[x, 0, -3.95], [x, 2.25, -3.1], [x, 0, -2.25]], 0.045, 0.12, 10); T(RED, [[x, 0.8, -3.65], [x, 0.8, -2.55]], 0.025); }
+  T(BLU, [[-5.12, 2.22, -3.1], [-2.08, 2.22, -3.1]], 0.05, 0, 10);
+  [[-4.3, 0.12, 0], [-2.9, -0.05, 1]].forEach(([x, lean, k]) => {
+    for (const s of [-0.22, 0.22]) { M.paint(COL.steel, 4); for (let i = 0; i < 17; i++) { const a = i / 17, b = (i + 1) / 17, y = (q) => 2.2 - q * 1.68, z = (q) => -3.1 + lean * q; if (i & 1) M.box(x + s - 0.004, x + s + 0.004, y(b), y(a), z(a) - 0.013, z(a) + 0.013); else M.box(x + s - 0.013, x + s + 0.013, y(b), y(a), z(a) - 0.004, z(a) + 0.004); } M.paint(COL.iron, 1).disc(x + s, 2.22, -3.03, 0.03, 8); }
+    M.paint(k ? COL.tyre : YEL, k ? 3 : 0).box(x - 0.27, x + 0.27, 0.5, 0.53, -3.1 + lean - 0.12, -3.1 + lean + 0.12);
+    heap(M, [0.17, 0.13, 0.085], x, 0.026, -3.0, 0.42, 0.012, 12);
+  });
+  // slide: a bent polished sheet between pipe rails, planked deck, tin roof
+  for (const [x, z] of [[1.2, -3.6], [2.4, -3.6], [1.2, -2.4], [2.4, -2.4]]) T(BLU, [[x, 0, z], [x, 2.55, z]], 0.045);
+  for (let i = 0; i < 9; i++) plank(M, COL.wood, 1.17, 2.43, 1.33, 1.37, -3.62 + i * 0.138, -3.5 + i * 0.138, i);
+  for (const y of [1.75, 2.1]) for (const x of [1.2, 2.4]) T(YEL, [[x, y, -3.6], [x, y, -2.4]], 0.02, 0, 7);
+  for (const s of [-1, 1]) for (let i = 0; i < 6; i++) { const a = -3.95 + i * 0.32, u = [1.8, 3.05], e = [1.8 + s * 0.95, 2.5], c = i % 2 ? RED : YEL; M.paint(c, 1).quad([[u[0], u[1], a], [e[0], e[1], a], [e[0], e[1], a + 0.31], [u[0], u[1], a + 0.31]], [s * 0.5, 0.85, 0]); }
+  { const P = []; for (let i = 0; i <= 12; i++) { const t = i / 12, e = t < 0.08 ? 0 : t > 0.86 ? 1 : (t - 0.08) / 0.78; P.push([1.38 - 1.16 * (e * e * (3 - 2 * e) * 0.35 + e * 0.65), -2.42 + t * 2.95]); }
+    for (let i = 0; i < 12; i++) { const [a, b] = [P[i], P[i + 1]], dy = b[0] - a[0], dz = b[1] - a[1]; M.paint([0.62, 0.64, 0.66], 4).quad([[1.5, a[0], a[1]], [2.1, a[0], a[1]], [2.1, b[0], b[1]], [1.5, b[0], b[1]]], [0, dz, -dy]);
+      for (const x of [1.5, 2.1]) M.paint(RED, 1).quad([[x, a[0], a[1]], [x, a[0] + 0.17, a[1]], [x, b[0] + 0.17, b[1]], [x, b[0], b[1]]], [x < 1.8 ? -1 : 1, 0, 0]); }
+    for (const x of [1.5, 2.1]) T(RED, P.map(([y, z]) => [x, y + 0.18, z]), 0.018, 0, 6); T(COL.iron, [[1.55, 0, -0.35], [1.55, P[8][0], -0.35], [2.05, P[8][0], -0.35], [2.05, 0, -0.35]], 0.025, 0, 6); heap(M, SAND, 1.8, 0.026, 0.9, 0.75, 0.05); }
+  for (const x of [1.45, 2.15]) T(BLU, [[x, 0, -4.35], [x, 1.4, -3.65], [x, 2.05, -3.62]], 0.024, 0.08, 7); for (let i = 1; i < 6; i++) T(YEL, [[1.45, i * 0.24, -4.35 + i * 0.12], [2.15, i * 0.24, -4.35 + i * 0.12]], 0.017, 0, 6);
+  // sandbox under the mushroom, toys forgotten in it
+  for (const s of [-1, 1]) for (let k = 0; k < 2; k++) { plank(M, GRN, -4.72, -2.08, k * 0.15, 0.14 + k * 0.15, 1.6 + s * 1.25 - 0.02, 1.6 + s * 1.25 + 0.02, k + (s > 0 ? 3 : 0)); plank(M, YEL, -3.4 + s * 1.25 - 0.02, -3.4 + s * 1.25 + 0.02, k * 0.15, 0.14 + k * 0.15, 0.36, 2.84, k + 6); }
+  for (const s of [-1, 1]) plank(M, RED, -4.75, -2.05, 0.3, 0.33, 1.6 + s * 1.25 - 0.1, 1.6 + s * 1.25 + 0.1, 4);
+  M.paint(SAND, 0).box(-4.62, -2.18, 0, 0.15, 0.38, 2.82, 'dlrfb'); heap(M, SAND, -3.9, 0.156, 1.1, 0.55, 0.16); heap(M, SAND, -2.8, 0.156, 2.2, 0.45, 0.11);
+  T(COL.white, [[-3.4, 0, 1.6], [-3.4, 2.15, 1.6]], 0.07, 0, 12);
+  { const n = 18, f = M.n; M.paint(RED, 1); M.v(-3.4, 2.72, 1.6, 0, 1, 0); for (const [r, y] of [[0.7, 2.5], [1.2, 2.2], [1.35, 2.02]]) for (let i = 0; i <= n; i++) { const a = (i / n) * 6.2832; M.v(-3.4 + Math.cos(a) * r, y, 1.6 + Math.sin(a) * r, Math.cos(a) * 0.6, 0.8, Math.sin(a) * 0.6); }
+    for (let i = 0; i < n; i++) { M.t(f, f + 1 + i, f + 2 + i); for (let k = 0; k < 2; k++) { const a = f + 1 + i + k * (n + 1), b = a + n + 1; M.t(a, b, b + 1); M.t(a, b + 1, a + 1); } }
+    M.paint(COL.white, 0); for (let i = 0; i < 9; i++) { const a = i * 2.4, r = 0.35 + (i % 3) * 0.32, y = 2.72 - r * 0.33 - r * r * 0.1 + 0.02, o = M.n, w = 0.11; M.v(-3.4 + Math.cos(a) * r, y + 0.015, 1.6 + Math.sin(a) * r, 0, 1, 0); for (let s = 0; s <= 8; s++) { const g = s * 0.7854; const R = r + Math.cos(g) * w; M.v(-3.4 + Math.cos(a) * R - Math.sin(a) * Math.sin(g) * w, 2.735 - R * 0.33 - R * R * 0.1, 1.6 + Math.sin(a) * R + Math.cos(a) * Math.sin(g) * w, Math.cos(a) * 0.4, 1, Math.sin(a) * 0.4); } for (let s = 0; s < 8; s++) M.t(o, o + 1 + s, o + 2 + s); } }
+  M.paint(COL.basin, 3).tube([[-2.9, 0.15, 1.2], [-2.9, 0.32, 1.2]], 0.075, 10); M.paint(YEL, 3).box(-3.7, -3.5, 0.17, 0.24, 2.3, 2.4).box(-3.62, -3.52, 0.24, 0.3, 2.31, 2.39);
+  // climbing arch, carousel, benches
+  const arc = (x) => { const P = []; for (let i = 0; i <= 14; i++) { const a = (i / 14) * Math.PI; P.push([x, Math.sin(a) * 1.9, 2.2 + Math.cos(a) * 1.5]); } return P; };
+  for (const x of [0.2, 1.5]) T(RED, arc(x), 0.036); for (let i = 1; i < 10; i++) { const a = (i / 10) * Math.PI; T([YEL, BLU, GRN][i % 3], [[0.2, Math.sin(a) * 1.9, 2.2 + Math.cos(a) * 1.5], [1.5, Math.sin(a) * 1.9, 2.2 + Math.cos(a) * 1.5]], 0.02, 0, 7); }
+  { const n = 20, x = 4.2, z = 1.8, ring = (r, y) => { const P = []; for (let i = 0; i <= n; i++) P.push([x + Math.cos((i / n) * 6.2832) * r, y, z + Math.sin((i / n) * 6.2832) * r]); return P; };
+    T(COL.iron, [[x, 0, z], [x, 0.95, z]], 0.06, 0, 10); T(BLU, ring(1.0, 0.35), 0.03, 0, 7); T(RED, ring(0.85, 0.95), 0.028, 0, 7);
+    for (let i = 0; i < 8; i++) { const w = Math.sqrt(Math.max(0.05, 1 - ((i - 3.5) * 0.25) ** 2)); plank(M, COL.wood, x - w, x + w, 0.345, 0.38, z - 1 + i * 0.25, z - 0.765 + i * 0.25, i); }
+    for (let i = 0; i < 6; i++) { const a = i * 1.047, c = Math.cos(a), s = Math.sin(a); T(YEL, [[x + c * 0.88, 0.35, z + s * 0.88], [x + c * 0.85, 0.95, z + s * 0.85], [x, 0.95, z]], 0.018, 0.06, 6); }
+    heap(M, [0.17, 0.13, 0.085], x, 0.026, z, 1.45, 0.006, 20); }
+  seat(M, -4, 4.35, GRN, -1); seat(M, 3.6, 4.35, BLU, -1);
+  const C = [RED, YEL, BLU, GRN];
+  for (let x = -6; x < 6; x += 1.5) for (const z of [-4.75, 4.75]) { if (z > 0 && Math.abs(x) < 1) continue; const c = C[Math.abs(Math.round(x / 1.5)) % 4]; T(c, [[x + 0.1, 0, z], [x + 0.1, 0.62, z], [x + 1.4, 0.62, z], [x + 1.4, 0, z]], 0.024, 0.18, 7); T(c, [[x + 0.1, 0.32, z], [x + 1.4, 0.32, z]], 0.014, 0, 5); }
+  return M.geometry();
 }
 
-export function gazebo() {
-  const out = [], R = 1.9, V = (k, r) => { const a = k / 6 * PI * 2; return [Math.sin(a) * r, Math.cos(a) * r]; };
-  out.push(paint(new THREE.CylinderGeometry(R + 0.34, R + 0.40, 0.13, 6), 0x918d84, 0.95).translate(0, 0.065, 0)); for (let k = -10; k <= 10; k++) { const x = k * 0.18, h = Math.sqrt(Math.max(0, (R * 0.90) ** 2 - x * x)) * 0.99; if (h > 0.2) out.push(box(0.165, 0.025, h * 2, x, 0.142, 0, k % 3 ? 0x7d5530 : 0x8c6238, 0.9)); }
+export function linesNear() {
+  const M = M0(4000);
+  for (const x of [-3, 3]) { M.paint(GRN, 1).tube([[x, 0, 0], [x, 2.13, 0]], 0.045, 10).tube([[x, 2.07, -0.92], [x, 2.07, 0.92]], 0.032, 8).tube([[x, 1.6, 0], [x, 2.05, 0.5]], 0.018, 6).tube([[x, 1.6, 0], [x, 2.05, -0.5]], 0.018, 6); M.paint(COL.conc, 0).box(x - 0.16, x + 0.16, -0.02, 0.07, -0.16, 0.16, 'd'); }
+  M.paint(BLU, 1).tube([[-1.2, 0, 2.8], [-1.2, 1.7, 2.8], [1.2, 1.7, 2.8], [1.2, 0, 2.8]], 0.045, 10, 0.12).tube([[-1.2, 1.0, 2.8], [1.2, 1.0, 2.8]], 0.03, 8);
+  return M.geometry();
+}
+
+export function gazeboNear(roof = GRN) {
+  const M = M0(9000), R = 1.9;
+  const P = (i, r) => { const a = (i / 6) * 6.2832; return [Math.sin(a) * r, Math.cos(a) * r]; };
+  { M.paint(COL.conc, 0); const f = M.n; M.v(0, 0.12, 0, 0, 1, 0); for (let i = 0; i <= 6; i++) { const [x, z] = P(i, R + 0.3); M.v(x, 0.12, z, 0, 1, 0); } for (let i = 0; i < 6; i++) { M.t(f, f + 1 + i, f + 2 + i); const [a, b] = [P(i, R + 0.3), P(i + 1, R + 0.3)]; M.quad([[a[0], -0.05, a[1]], [b[0], -0.05, b[1]], [b[0], 0.12, b[1]], [a[0], 0.12, a[1]]], [a[0] + b[0], 0, a[1] + b[1]]); } }
   for (let i = 0; i < 6; i++) {
-    const p = V(i, R), q = V(i + 1, R), m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], a = Math.atan2(m[0], m[1]), W = R - 0.12, part = [];
-    out.push(cyl(0.055, 0.065, 2.2, p[0], 1.2, p[1], WOOD, 0.85, 0, 8), cyl(0.085, 0.085, 0.10, p[0], 0.2, p[1], 0x6a4526, 0.85, 0, 8), ball(0.075, p[0], 2.3, p[1], 0x6a4526, 0.8, 0.8));
-    part.push(box(W, 0.09, 0.07, 0, 2.22, 0, 0x6f4a28, 0.85));
-    for (const s of [-1, 1]) part.push(rod([s * W * 0.48, 1.9, 0], [s * W * 0.28, 2.2, 0], 0.028, 0x6f4a28, 0.85));
-    if (i) {   // a side: rails, a lattice, a bench behind it
-      part.push(box(W, 0.06, 0.05, 0, 0.92, 0, 0x7a5230, 0.85), box(W, 0.05, 0.05, 0, 0.30, 0, 0x7a5230, 0.85)); for (let k = 0; k <= 9; k++) { const x = -W / 2 + k * W / 9; for (const s of [-1, 1]) { const x1 = x + s * 0.58; if (Math.abs(x1) <= W / 2 + 0.02) part.push(rod([x, 0.32, s * 0.012], [x1, 0.90, s * 0.012], 0.011, 0x9a6d3c, 0.85, 0, 4)); } }
-      for (let k = 0; k < 3; k++) part.push(box(W - 0.16 - k * 0.09, 0.035, 0.105, 0, 0.475, -0.10 - k * 0.115, k % 2 ? WOOD : 0x966a38, 0.8)); for (const s of [-0.6, 0.6]) part.push(box(0.05, 0.34, 0.28, s, 0.30, -0.2, 0x5a3c22, 0.85));
-    }
-    out.push(join(part).rotateY(a).translate(m[0], 0, m[1]));
-    // the roof: rows of shingles, each over the lower one
-    const n = 7; for (let k = 0; k < n; k++) { const r0 = (R + 0.62) * (1 - k / n), r1 = (R + 0.62) * (1 - (k + 1.25) / n), y0 = 2.30 + k * 0.155, y1 = y0 + 0.155 * 1.25 - 0.03, c = Math.max(1, Math.round((n - k) * 0.9)); for (let e = 0; e < c; e++) { const t0 = e / c, t1 = (e + 0.97) / c, L = (r, t) => { const A = V(i, Math.max(0, r)), B = V(i + 1, Math.max(0, r)); return [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]; }, [a0, a1, b0, b1] = [L(r0, t0), L(r0, t1), L(r1, t0), L(r1, t1)], g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([a0[0], y0 + 0.02, a0[1], a1[0], y0 + 0.02, a1[1], b1[0], y1, b1[1], b0[0], y1, b0[1]], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.computeVertexNormals(); out.push(paint(g, [0x245c34, 0x2b6a3c, 0x1f5230, 0x347445][Math.floor(rnd(i * 9 + k, e) * 4)], 0.7, 0.13)); } }
-    out.push(rod([...[V(i, R + 0.6)].map(([x, z]) => [x, 2.33, z])[0]], [0, 3.42, 0], 0.032, 0x1c4426, 0.7));
+    const [a, b] = [P(i, R), P(i + 1, R)], L = Math.hypot(b[0] - a[0], b[1] - a[1]), at = (t, k = 1) => [(a[0] + (b[0] - a[0]) * t) * k, (a[1] + (b[1] - a[1]) * t) * k], n = [a[0] + b[0], 0, a[1] + b[1]];
+    M.paint(COL.brown, 0).tube([[a[0], 0.1, a[1]], [a[0], 2.35, a[1]]], 0.055, 8).tube([[a[0], 2.33, a[1]], [b[0], 2.33, b[1]]], 0.05, 6);
+    const e = [P(i, R + 0.65), P(i + 1, R + 0.65)];                    // ribbed tin roof
+    for (let k = 0; k < 8; k++) { const q = (t) => [e[0][0] + (e[1][0] - e[0][0]) * t, 2.22, e[0][1] + (e[1][1] - e[0][1]) * t], u = q(k / 8), v = q((k + 1) / 8), m = (p, s) => [p[0] * s, p[1] + (1 - s) * 1.15, p[2] * s], s = k & 1 ? 0.25 : -0.25, ex = (b[0] - a[0]) / L, ez = (b[1] - a[1]) / L; M.paint(roof, 1, k & 1 ? 0.92 : 1.05).quad([u, v, m(v, 0.02), m(u, 0.02)], [n[0] * 0.18 + ex * s, 0.85, n[2] * 0.18 + ez * s]); }
+    if (!i) continue;
+    M.paint(COL.wood, 0); for (const y of [0.42, 0.95]) M.tube([[a[0], y, a[1]], [b[0], y, b[1]]], 0.03, 5);
+    for (let k = 1; k < 11; k++) { const p = at(k / 11); M.paint(COL.wood, 0, 0.75 + ((k * 5 + i) % 7) * 0.07).box(p[0] - 0.028, p[0] + 0.028, 0.42, 0.95, p[1] - 0.028, p[1] + 0.028, 'du'); }
+    for (let k = 0; k < 3; k++) { const s = 0.94 - k * 0.075, p = at(0, s), q = at(1, s), r = at(1, s - 0.065), t = at(0, s - 0.065); M.paint(COL.wood, 0, 0.8 + ((k * 3 + i) % 5) * 0.08).quad([[p[0], 0.5, p[1]], [q[0], 0.5, q[1]], [r[0], 0.5, r[1]], [t[0], 0.5, t[1]]], [0, 1, 0]); }
   }
-  out.push(cyl(0.02, 0.09, 0.3, 0, 3.5, 0, 0xb8902c, 0.4, 0.5, 8), ball(0.06, 0, 3.68, 0, 0xc8a030, 0.35));
-  // the table: oilcloth in checks, a teapot, bowls, bread, a game of draughts
-  out.push(cyl(0.06, 0.08, 0.72, 0, 0.5, 0, 0x4a3420, 0.8, 0, 8), box(1.22, 0.045, 0.86, 0, 0.86, 0, WOOD, 0.8), cells(1.14, 0.80, 16, 12, 0.8845, (x, z, i, j) => lin((i + j) % 2 ? 0xc4503c : (i % 2 ? 0xe6dccb : 0xf0eadc)), 0.4));
-  out.push(cells(0.34, 0.34, 8, 8, 0.8975, (x, z, i, j) => lin((i + j) % 2 ? 0x2a1c12 : 0xd8bf90), 0.6).translate(-0.28, 0, 0.05), box(0.37, 0.012, 0.37, -0.28, 0.890, 0.05, 0x5a3a20, 0.7)); for (let k = 0; k < 11; k++) out.push(cyl(0.015, 0.015, 0.01, -0.28 + (Math.floor(rnd(k, 3) * 8) - 3.5) * 0.0425, 0.904, 0.05 + (Math.floor(rnd(3, k) * 8) - 3.5) * 0.0425, k % 2 ? 0x15100c : 0xeae2d0, 0.5, 0, 8));
-  out.push(ball(0.075, 0.22, 0.955, -0.12, 0xf0ece0, 0.25, 0.85, 12), cyl(0.012, 0.03, 0.05, 0.22, 1.03, -0.12, 0x2a5a9a, 0.3, 0, 8), rod([0.28, 0.94, -0.12], [0.36, 1.0, -0.12], 0.011, 0xf0ece0, 0.25)); for (const [x, z] of [[0.38, 0.12], [0.08, 0.26], [0.42, -0.26], [-0.45, -0.28]]) out.push(cyl(0.045, 0.024, 0.045, x, 0.91, z, 0x2f62a8, 0.25, 0, 10), cyl(0.037, 0.037, 0.004, x, 0.928, z, 0x7a3a12, 0.2, 0, 10)); out.push(cyl(0.12, 0.11, 0.035, 0.12, 0.905, 0.02, 0xb47a34, 0.9, 0, 12), cyl(0.05, 0.05, 0.02, 0.12, 0.922, 0.02, 0x8a5420, 0.9, 0, 10));
-  return join(out);
+  M.paint(COL.iron, 1).tube([[0, 0.1, 0], [0, 0.76, 0]], 0.05, 8); for (let k = 0; k < 5; k++) plank(M, COL.wood, -0.6, 0.6, 0.76, 0.8, -0.45 + k * 0.18, -0.28 + k * 0.18, k);
+  M.paint(COL.white, 3); for (let i = 0; i < 9; i++) M.box(-0.3 + i * 0.05, -0.255 + i * 0.05, 0.8, 0.808, (i % 3) * 0.03, 0.022 + (i % 3) * 0.03, 'd'); M.paint([0.10, 0.22, 0.08], 3).tube([[0.4, 0.8, 0.2], [0.4, 0.96, 0.2], [0.4, 1.05, 0.2]], 0.03, 8);
+  return M.geometry();
 }
 
-export function lines() {
-  const out = [], z3 = [-0.8, 0, 0.8], sag = (x) => 2.05 - 0.07 * (1 - (x / 3) ** 2);
-  for (const x of [-3, 3]) { out.push(rod([x, 0, 0], [x, 2.12, 0], 0.045, GRN, 0.55, 0.35, 9), rod([x, 2.06, -0.95], [x, 2.06, 0.95], 0.032, GRN, 0.55, 0.35, 8), cyl(0.12, 0.16, 0.06, x, 0.03, 0, 0x8a867c, 0.95), rod([x, 1.7, 0], [x, 2.04, -0.5], 0.018, GRN, 0.55, 0.35), rod([x, 1.7, 0], [x, 2.04, 0.5], 0.018, GRN, 0.55, 0.35)); for (const z of z3) { let p = null; for (let k = 0; k <= 8; k++) { const X = -3 + k * 0.75, q = [X, sag(X), z]; if (p && x > 0) out.push(rod(p, q, 0.005, 0xc8ccd0, 0.5, 0.2, 4)); p = q; } } }
-  const one = (hex, k = 0.12) => { const c = lin(hex); return (u, v, i, j) => O.clone().copy(c).multiplyScalar(1 - k * rnd(i, j)); }, white = one(0xe8e6de, 0.05);
-  const stripes = (a, b, n) => { const A = lin(a), B = lin(b); return (u, v) => (Math.floor(v * n) % 2 ? A : B); }, dots = (a, b) => { const A = lin(a), B = lin(b); return (u, v) => { const x = u * 9, y = v * 9, o = Math.floor(y) % 2 * 0.5; return Math.hypot((x + o) % 1 - 0.5, y % 1 - 0.5) < 0.26 ? B : A; }; }, check = (a, b, c, n) => (u, v) => { const i = Math.floor(u * n) % 2, j = Math.floor(v * n) % 2; return lin(i && j ? a : i || j ? b : c); };
-  const shirt = (u, v) => (v < 0.72 || (v < 0.98 && true)) && (Math.abs(u - 0.5) < 0.27 || (v > 0.60 && v < 0.92 && Math.abs(u - 0.5) < 0.5)) && !(v > 0.94 && Math.abs(u - 0.5) < 0.09), jeans = (u, v) => v < 0.28 || Math.abs(u - 0.5) > 0.05, sock = (u, v) => u % 0.25 < 0.12 && (v < 0.72 || u % 0.25 < 0.17);
-  const hang = (w, h, nx, ny, x, z, f, keep) => { const t = sag(x) - 0.005; out.push(sheet(w, h, nx, ny, x, t, z, f, keep)); for (const e of [-0.42, 0.42]) out.push(box(0.014, 0.07, 0.024, x + e * w, t + 0.005, z, pick([0xd8a020, 0xc83020, 0x2a7ac8, 0xc8a878], x + e), 0.6)); };
-  hang(1.55, 1.25, 18, 10, -1.75, -0.8, dots(0xe6e2d8, 0x6a8fc0)); hang(1.45, 1.2, 16, 14, 0.15, -0.8, white); hang(0.62, 1.05, 10, 12, 1.45, -0.8, one(0x27406a), jeans); hang(0.55, 0.95, 10, 10, 2.25, -0.8, one(0x3a3c40), jeans);
-  hang(0.8, 0.74, 22, 16, -2.2, 0, stripes(0xe8e6de, 0x2a5a9a, 11), shirt); hang(0.8, 0.74, 22, 16, -1.2, 0, one(0xb83024), shirt); hang(0.8, 0.74, 22, 16, -0.2, 0, check(0x7a2018, 0xb84030, 0xe0d8c8, 12), shirt); hang(0.9, 0.34, 34, 10, 0.95, 0, one(0x50565c), sock); hang(0.5, 0.9, 8, 12, 2.0, 0, stripes(0xe0c040, 0xf0ead8, 9));
-  hang(1.6, 1.15, 16, 12, -1.9, 0.8, check(0x3f7f5a, 0x8fb89a, 0xe8ece0, 10)); hang(0.7, 0.55, 10, 8, -0.35, 0.8, stripes(0xc06a8a, 0xf0e4e8, 7)); hang(0.7, 0.55, 10, 8, 0.55, 0.8, one(0xe0a040)); hang(0.62, 1.05, 10, 12, 1.5, 0.8, one(0x5a4a38), jeans);
-  // a frame for beating carpets, with a felt rug and a runner on it, the beater, a basin with a sheet
-  for (const x of [-1.25, 1.25]) out.push(rod([x, 0, 2.8], [x, 1.72, 2.8], 0.045, BLUE, 0.55, 0.35, 9), rod([x, 0, 2.45], [x, 0.7, 2.8], 0.026, BLUE, 0.55, 0.35), rod([x, 0, 3.15], [x, 0.7, 2.8], 0.026, BLUE, 0.55, 0.35)); for (const y of [1.72, 1.0]) out.push(rod([-1.25, y, 2.8], [1.25, y, 2.8], 0.042, BLUE, 0.55, 0.35, 9));
-  { const A = lin(0x8a1c16), B = lin(0xd8b46a), C = lin(0x241a16), f = (u, v) => shyrdak(u, v, A, B, C); out.push(sheet(1.65, 1.1, 66, 44, 0.12, 1.77, 2.865, f, null, false, 0.012)); const back = sheet(1.65, 0.5, 8, 4, 0.12, 1.77, 2.745, () => lin(0x5a463a), null, false, 0.012); out.push(back, box(1.65, 0.012, 0.13, 0.12, 1.772, 2.805, 0x8a1c16, 0.95)); }
-  out.push(cyl(0.27, 0.2, 0.17, 1.9, 0.085, 2.2, 0x4a8ac0, 0.4, 0.13, 16), ball(0.2, 1.9, 0.17, 2.2, 0xe8e6de, 0.9, 0.5, 9), ball(0.12, 2.0, 0.21, 2.28, 0xb8c8d8, 0.9, 0.6, 8));
-  return join(out);
-}
-
-export function bins() {
-  const out = [], wave = (w, h, x, y, z, hex, ry = 0) => { const n = Math.round(w / 0.055), g = new THREE.PlaneGeometry(w, h, n, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, (Math.round((p.getX(i) + w / 2) / w * n) % 4 < 2 ? 0.022 : -0.022)); const f = g.toNonIndexed(); f.computeVertexNormals(); paint(f, hex, 0.5, 0.35); if (ry) f.rotateY(ry); return f.translate(x, y, z); };
-  // a slab with cracks and spills, a fence of ribbed sheet on posts
-  const slab = cells(5.1, 2.5, 34, 17, 0.082, (x, z, i, j) => { const spill = Math.max(0, 1 - Math.hypot((x - 0.3) / 1.6, (z - 0.55) / 0.55)); return lin(0x86827a).multiplyScalar((0.80 + 0.22 * rnd(i, j)) * (1 - 0.55 * spill * (0.6 + 0.4 * rnd(j, i)))); }); out.push(slab, box(5.1, 0.08, 2.5, 0, 0.04, 0, 0x7d796f, 0.95));
-  out.push(wave(5.0, 1.45, 0, 0.92, -1.15, 0x3f6a4c), wave(2.2, 1.45, -2.5, 0.92, -0.05, 0x3f6a4c, PI / 2), wave(2.2, 1.45, 2.5, 0.92, -0.05, 0x3f6a4c, PI / 2)); for (const x of [-2.5, -0.83, 0.83, 2.5]) out.push(box(0.06, 1.72, 0.06, x, 0.86, -1.19, 0x4b4f52, 0.6, 0.5)); for (const s of [-2.5, 2.5]) out.push(box(0.06, 1.72, 0.06, s, 0.86, 1.05, 0x4b4f52, 0.6, 0.5), box(0.05, 0.05, 2.2, s, 1.67, -0.05, 0x4b4f52, 0.6, 0.5)); out.push(box(5.06, 0.05, 0.05, 0, 1.67, -1.17, 0x4b4f52, 0.6, 0.5));
-  // two containers: slanting walls with ribs, a rim, pockets for the fork, wheels; one open and more than full
-  const can = (x, hex, open, s) => { const q = [], g = new THREE.CylinderGeometry(0.84, 0.70, 0.96, 4, 1, true, PI / 4).toNonIndexed(); g.computeVertexNormals(); g.scale(1.04, 1, 0.86); q.push(paint(g.translate(0, 0.74, 0), hex, 0.5, 0.35), box(1.0, 0.03, 0.8, 0, 0.27, 0, hex, 0.6, 0.35)); for (const z of [-1, 1]) for (let k = -2; k <= 2; k++) q.push(box(0.05, 0.86, 0.045, k * 0.22, 0.74, z * 0.475, hex, 0.5, 0.35, rot(z * 0.09))); for (const z of [-1, 1]) q.push(box(1.32, 0.07, 0.06, 0, 1.22, z * 0.515, hex, 0.5, 0.35)); for (const e of [-1, 1]) q.push(box(0.06, 0.07, 1.06, e * 0.63, 1.22, 0, hex, 0.5, 0.35), rod([e * 0.66, 1.08, -0.2], [e * 0.66, 1.08, 0.2], 0.02, DARK, 0.5, 0.6)); for (const a of [-0.42, 0.42]) for (const b of [-0.32, 0.32]) q.push(paint(new THREE.CylinderGeometry(0.085, 0.085, 0.05, 12).rotateZ(PI / 2).translate(a, 0.17, b), 0x17181a, 0.9), box(0.03, 0.12, 0.09, a + 0.04, 0.22, b, STEEL, 0.5, 0.7));
-    if (!open) for (const e of [-1, 1]) q.push(box(0.64, 0.035, 1.06, e * 0.325, 1.29, 0, DARK, 0.55, 0, rot(0, 0, -e * 0.10)), rod([e * 0.2, 1.33, 0.40], [e * 0.45, 1.31, 0.40], 0.012, STEEL, 0.5, 0.7)); else { q.push(box(1.28, 0.035, 0.6, 0, 1.52, -0.62, DARK, 0.55, 0, rot(-1.2))); for (let k = 0; k < 13; k++) q.push(ball(0.15 + 0.12 * rnd(k, s), (rnd(s, k) - 0.5) * 0.95, 1.16 + 0.24 * rnd(k, 5), (rnd(k, 8) - 0.5) * 0.7, pick([0x17181a, 0x1d2024, 0xd6d8d8, 0x2a5a9a, 0x17181a], k + s), 0.35, 0.8, 8)); q.push(box(0.4, 0.3, 0.03, 0.25, 1.42, 0.1, 0x9a7446, 0.95, 0, rot(-0.5, 0.4, 0.3))); } return join(q).translate(x, 0.02, -0.38); };
-  out.push(can(-1.62, 0x2f6e3c, false, 1), can(-0.12, 0x2f6e3c, true, 2));
-  // a cage for plastic bottles
-  { const X = 1.55, Z = -0.4, W = 0.72, D = 0.52, H = 1.5; for (const a of [-1, 1]) for (const b of [-1, 1]) out.push(rod([X + a * W, 0.08, Z + b * D], [X + a * W, H, Z + b * D], 0.022, BLUE, 0.5, 0.35)); for (const y of [0.12, 0.8, H]) { for (const b of [-1, 1]) out.push(rod([X - W, y, Z + b * D], [X + W, y, Z + b * D], 0.018, BLUE, 0.5, 0.35)); for (const a of [-1, 1]) out.push(rod([X + a * W, y, Z - D], [X + a * W, y, Z + D], 0.018, BLUE, 0.5, 0.35)); } for (let k = 1; k < 12; k++) { const x = X - W + k * W * 2 / 12; out.push(rod([x, 0.1, Z + D], [x, H, Z + D], 0.004, 0xa8acb0, 0.4, 0.7, 3)); } for (let k = 1; k < 11; k++) { const y = 0.1 + k * 0.127; out.push(rod([X - W, y, Z + D], [X + W, y, Z + D], 0.004, 0xa8acb0, 0.4, 0.7, 3)); for (const a of [-1, 1]) out.push(rod([X + a * W, y, Z - D], [X + a * W, y, Z + D], 0.004, 0xa8acb0, 0.4, 0.7, 3)); }
-    for (let k = 0; k < 74; k++) { const y = 0.16 + 0.78 * rnd(k, 1) ** 1.2, g = new THREE.CylinderGeometry(0.035, 0.045, 0.24, 6).applyMatrix4(rot(rnd(k, 2) * 6, rnd(k, 3) * 6, rnd(k, 4) * 6)); out.push(paint(g.translate(X + (rnd(k, 5) - 0.5) * W * 1.75, y, Z + (rnd(k, 6) - 0.5) * D * 1.7), pick([0xb8d0d8, 0xc8dce0, 0x3f8a4c, 0xa8c4d0, 0x7a4a20, 0x2f7ab0], k), 0.12)); } out.push(box(0.9, 0.2, 0.012, X, 1.26, Z + D + 0.02, YEL, 0.6, 0.13)); }
-  // what did not go in: bags by the side, boxes, an old window, a tyre
-  for (const [x, z, r, c] of [[-2.15, 0.55, 0.26, 0x17181a], [-1.8, 0.72, 0.2, 0x1d2024], [-0.75, 0.62, 0.24, 0xc8cccc], [0.6, 0.8, 0.22, 0x17181a]]) out.push(ball(r, x, 0.06 + r * 0.72, z, c, 0.32, 0.85, 9), ball(r * 0.3, x + 0.03, 0.06 + r * 1.55, z, c, 0.4, 0.9, 6)); out.push(box(0.52, 0.36, 0.4, 0.15, 0.26, 0.68, 0x9a7446, 0.95, 0, rot(0, 0.4)), box(0.44, 0.03, 0.32, -0.3, 0.10, 0.95, 0xa8824e, 0.95, 0, rot(0, -0.6)));
-  { const w = [box(0.06, 1.3, 0.05, -0.42, 0, 0, WHITE, 0.8), box(0.06, 1.3, 0.05, 0.42, 0, 0, WHITE, 0.8), box(0.05, 1.3, 0.05, 0, 0, 0, WHITE, 0.8), box(0.9, 0.06, 0.05, 0, 0.62, 0, WHITE, 0.8), box(0.9, 0.06, 0.05, 0, -0.62, 0, WHITE, 0.8), box(0.9, 0.05, 0.05, 0, 0.2, 0, WHITE, 0.8)]; out.push(join(w).applyMatrix4(rot(0, 0, 0.16)).rotateY(-PI / 2 + 0.1).translate(2.36, 0.76, 0.55)); }
-  out.push(paint(new THREE.TorusGeometry(0.24, 0.085, 8, 18).rotateX(PI / 2).translate(2.0, 0.165, 0.95), 0x17181a, 0.9), box(0.62, 0.34, 0.014, -1.6, 1.38, -1.115, WHITE, 0.6, 0.13));
-  return join(out);
-}
-
-// the boarded pitch: turf worn to the ground before the goals, boards with ribs, goals with nets, boards for basketball
-export function court() {
-  const out = [], X = 11, Z = 6, L = [lin(0x3d6a30), lin(0x44743a), lin(0x6e6040)];
-  const line = (x, z) => Math.abs(Math.abs(x) - X + 0.3) < 0.09 || Math.abs(x) < 0.09 || Math.abs(Math.abs(z) - Z + 0.3) < 0.09 || Math.abs(Math.hypot(x, z) - 1.8) < 0.1 || (Math.abs(x) > X - 3.2 && Math.abs(Math.hypot(Math.abs(x) - X + 0.3, z) - 2.6) < 0.09);
-  out.push(cells(X * 2, Z * 2, 176, 96, 0.03, (x, z, i, j) => { const worn = Math.max(1 - Math.hypot((Math.abs(x) - X + 1.2) / 2.6, z / 2.1), 0.8 - Math.hypot(x / 2.2, z / 1.6)) + 0.35 * (rnd(i >> 2, j >> 2) - 0.5), n = 0.84 + 0.24 * rnd(i, j); return line(x, z) && worn < 0.62 ? lin(0xd8d8ce).multiplyScalar(n) : O.clone().copy(L[Math.floor((x + X) / 1.375) % 2]).lerp(L[2], Math.min(0.85, Math.max(0, worn - 0.15) * 1.5)).multiplyScalar(n); }));
-  const post = (x, z) => out.push(rod([x, 0, z], [x, 3, z], 0.04, BLUE, 0.5, 0.35, 8), ball(0.05, x, 3, z, BLUE, 0.5)), board = (x, z, w, turned) => { const q = [box(w, 0.95, 0.03, 0, 0.52, 0, BLUE, 0.5, 0.35), box(w, 0.06, 0.075, 0, 1.0, 0, 0x1f4a80, 0.5, 0.35), box(w, 0.06, 0.06, 0, 0.08, 0, 0x1f4a80, 0.5, 0.35), box(0.05, 0.92, 0.06, 0, 0.52, 0, 0x1f4a80, 0.5, 0.35)]; const g = join(q); if (turned) g.rotateY(PI / 2); out.push(g.translate(x, 0, z)); };
-  for (let k = 0; k <= 8; k++) for (const s of [-1, 1]) { const x = -X + k * 2.75; post(x, s * Z); if (k < 8 && !(s > 0 && x > -1 && x < 2)) board(x + 1.375, s * Z, 2.68, false); }
-  for (const s of [-1, 1]) for (let k = 0; k < 4; k++) { post(s * X, -Z + k * 3); board(s * X, -Z + k * 3 + 1.5, 2.92, true); }
-  for (let y = 1.35; y <= 3.01; y += 0.33) for (const s of [-1, 1]) out.push(rod([-X, y, s * Z], [X, y, s * Z], y > 2.9 ? 0.022 : 0.006, STEEL, 0.4, 0.7, 4), rod([s * X, y, -Z], [s * X, y, Z], y > 2.9 ? 0.022 : 0.006, STEEL, 0.4, 0.7, 4));
-  for (const s of [-1, 1]) { const x = s * (X - 0.5), b = s * (X - 0.12);
-    for (const z of [-1.5, 1.5]) out.push(rod([x, 0, z], [x, 2, z], 0.05, WHITE, 0.5, 0.2, 9), rod([b, 0, z], [b, 1.5, z], 0.02, STEEL, 0.4, 0.7), rod([x, 2, z], [b, 1.5, z], 0.02, STEEL, 0.4, 0.7)); out.push(rod([x, 2, -1.5], [x, 2, 1.5], 0.05, WHITE, 0.5, 0.2, 9));
-    for (let k = 1; k < 16; k++) out.push(rod([b, 0, -1.5 + k * 0.1875], [b, 1.5, -1.5 + k * 0.1875], 0.004, WHITE, 0.9, 0, 3), rod([b, 1.5, -1.5 + k * 0.1875], [x, 2, -1.5 + k * 0.1875], 0.004, WHITE, 0.9, 0, 3)); for (let k = 0; k < 8; k++) out.push(rod([b, 0.05 + k * 0.19, -1.5], [b, 0.05 + k * 0.19, 1.5], 0.004, WHITE, 0.9, 0, 3));
-    out.push(rod([b, 0, 0], [b, 3.6, 0], 0.055, STEEL, 0.45, 0.6, 9), rod([b, 3.2, 0], [s * (X - 0.55), 3.3, 0], 0.03, STEEL, 0.45, 0.6), box(0.04, 0.95, 1.5, s * (X - 0.58), 3.3, 0, WHITE, 0.4)); for (const [w, h, y] of [[0.62, 0.05, 3.02], [0.62, 0.05, 3.45]]) out.push(box(0.012, h, w, s * (X - 0.605), y, 0, RED, 0.5)); for (const z of [-0.29, 0.29]) out.push(box(0.012, 0.45, 0.05, s * (X - 0.605), 3.235, z, RED, 0.5));
-    out.push(paint(new THREE.TorusGeometry(0.23, 0.014, 6, 18).rotateX(PI / 2).translate(s * (X - 0.86), 3.0, 0), RED, 0.4, 0.4)); for (let k = 0; k < 10; k++) { const a = k * PI / 5, e = a + PI / 5; out.push(rod([s * (X - 0.86) + Math.sin(a) * 0.23, 3.0, Math.cos(a) * 0.23], [s * (X - 0.86) + Math.sin(e) * 0.13, 2.6, Math.cos(e) * 0.13], 0.004, WHITE, 0.9, 0, 3), rod([s * (X - 0.86) + Math.sin(e) * 0.23, 3.0, Math.cos(e) * 0.23], [s * (X - 0.86) + Math.sin(a) * 0.13, 2.6, Math.cos(a) * 0.13], 0.004, WHITE, 0.9, 0, 3)); } }
-  return join(out);
+export function binsNear() {
+  const M = M0(9000);
+  M.paint(COL.conc, 0).box(-2.6, 2.6, -0.05, 0.08, -1.25, 1.25, 'd');
+  // screen of corrugated sheet on pipe posts, dented and rusty
+  const wave = (p, q, n) => { const L = Math.hypot(q[0] - p[0], q[1] - p[1]), N = Math.round(L / 0.11), ux = (q[0] - p[0]) / L, uz = (q[1] - p[1]) / L; for (let i = 0; i < N; i++) { const a = (i / N) * L, b = ((i + 1) / N) * L, o = (k) => ((k & 1) ? 0.028 : 0), A = [p[0] + ux * a - uz * o(i), p[1] + uz * a + ux * o(i)], B = [p[0] + ux * b - uz * o(i + 1), p[1] + uz * b + ux * o(i + 1)], s = i & 1 ? 0.5 : -0.5, k = Math.floor(i / 9); M.paint(n, 1, 0.82 + (k % 3) * 0.1).quad([[A[0], 0.17 + (k % 2) * 0.03, A[1]], [B[0], 0.17 + (k % 2) * 0.03, B[1]], [B[0], 1.62 - (k % 3) * 0.035, B[1]], [A[0], 1.62 - (k % 3) * 0.035, A[1]]], [-uz + ux * s, 0, ux + uz * s]); } };
+  const blue = [0.045, 0.13, 0.25]; wave([-2.5, -1.15], [2.5, -1.15], blue); wave([-2.5, 1.0], [-2.5, -1.15], blue); wave([2.5, -1.15], [2.5, 1.0], blue);
+  M.paint(COL.iron, 1); for (const [x, z] of [[-2.5, -1.15], [0, -1.18], [2.5, -1.15], [-2.5, 1.0], [2.5, 1.0]]) M.tube([[x, 0, z], [x, 1.68, z]], 0.028, 7); for (const y of [0.4, 1.4]) M.tube([[-2.5, y, 1.0], [-2.5, y, -1.17], [2.5, y, -1.17], [2.5, y, 1.0]], 0.018, 5);
+  // steel euro bins: tapered body with ribs, wheels, lids one of which is thrown back
+  [[GRN, -1.65, 0], [GRN, -0.1, 1], [BLU, 1.5, 2]].forEach(([c, x, i]) => {
+    const w = 0.62, y0 = 0.26, y1 = 1.16, z0 = -0.88, z1 = 0.12, k = 0.09, c1 = [c[0] * 0.8, c[1] * 0.8, c[2] * 0.8];
+    M.paint(c1, 1).quad([[x - w + k, y0, z1 - k], [x + w - k, y0, z1 - k], [x + w, y1, z1], [x - w, y1, z1]], [0, -0.1, 1]);
+    M.quad([[x + w - k, y0, z0 + k], [x - w + k, y0, z0 + k], [x - w, y1, z0], [x + w, y1, z0]], [0, -0.1, -1]); M.quad([[x - w + k, y0, z0 + k], [x - w + k, y0, z1 - k], [x - w, y1, z1], [x - w, y1, z0]], [-1, -0.1, 0]); M.quad([[x + w - k, y0, z1 - k], [x + w - k, y0, z0 + k], [x + w, y1, z0], [x + w, y1, z1]], [1, -0.1, 0]);
+    for (const r of [-0.35, 0, 0.35]) M.quad([[x + r - 0.03, y0 + 0.05, z1 - k + 0.035], [x + r + 0.03, y0 + 0.05, z1 - k + 0.035], [x + r + 0.03, y1 - 0.08, z1 + 0.02], [x + r - 0.03, y1 - 0.08, z1 + 0.02]], [0, 0, 1]);
+    M.paint(c, 1).tube([[x - w, y1, z1], [x + w, y1, z1], [x + w, y1, z0], [x - w, y1, z0], [x - w, y1, z1]], 0.03, 6); for (const s of [-1, 1]) M.tube([[x + s * w, 0.95, -0.25], [x + s * (w + 0.1), 0.95, -0.25]], 0.025, 6);
+    M.paint(COL.black, 3); for (const a of [-1, 1]) for (const b of [z0 + 0.15, z1 - 0.15]) M.tube([[x + a * 0.45 - 0.02, 0.17, b], [x + a * 0.45 + 0.02, 0.17, b]], 0.085, 10); M.paint(COL.iron, 1); for (const a of [-1, 1]) for (const b of [z0 + 0.15, z1 - 0.15]) M.box(x + a * 0.45 - 0.04, x + a * 0.45 + 0.04, 0.17, y0, b - 0.02, b + 0.02);
+    if (i !== 1) { const P = []; for (let s = 0; s <= 6; s++) { const a = (s / 6) * Math.PI; P.push([y1 + 0.03 + Math.sin(a) * 0.17, (z0 + z1) / 2 + Math.cos(a) * 0.53]); } for (let s = 0; s < 6; s++) { const [a, b] = [P[s], P[s + 1]]; M.paint(c, 1, 0.9).quad([[x - w - 0.03, a[0], a[1]], [x + w + 0.03, a[0], a[1]], [x + w + 0.03, b[0], b[1]], [x - w - 0.03, b[0], b[1]]], [0, a[1] - b[1], b[0] - a[0]]); } for (const e of [-1, 1]) { const f = M.n; P.forEach(([y, z]) => M.v(x + e * (w + 0.03), y, z, e, 0, 0)); for (let s = 1; s < 6; s++) M.t(f, f + s, f + s + 1); } }
+  });
+  // what did not fit: bags, a box, a broken chair, a mattress against the screen
+  const bag = (c, x, y, z, r, s) => { const n = 9, f = M.n; M.paint(c, 3); for (let j = 0; j <= 5; j++) for (let i = 0; i <= n; i++) { const a = (i / n) * 6.2832, t = j / 5, q = r * [0.72, 1, 0.98, 0.7, 0.2, 0.16][j] * (1 + 0.14 * Math.sin(a * 3 + s + j) + 0.08 * Math.sin(a * 5 - j * 2 + s)); M.v(x + Math.cos(a) * q, y + [0, 0.3, 0.75, 1.15, 1.4, 1.62][j] * r, z + Math.sin(a) * q, Math.cos(a + 0.4 * Math.sin(a * 6 + s)), t - 0.3, Math.sin(a + 0.4 * Math.sin(a * 6 + s))); }
+    for (let j = 0; j < 5; j++) for (let i = 0; i < n; i++) { const a = f + j * (n + 1) + i, b = a + n + 1; M.t(a, b, b + 1); M.t(a, b + 1, a + 1); } };
+  const BK = [0.012, 0.012, 0.014], WH = [0.5, 0.5, 0.49], BL = [0.05, 0.16, 0.34];
+  bag(BK, -0.35, 0.98, -0.45, 0.27, 1); bag(WH, 0.15, 0.95, -0.25, 0.23, 2); bag(BL, 0.12, 1.0, -0.62, 0.22, 5); bag(BK, -0.15, 1.18, -0.3, 0.2, 7);
+  bag(BK, -0.85, 0.08, 0.45, 0.3, 3); bag(WH, -0.4, 0.08, 0.62, 0.22, 4); bag(BL, 0.55, 0.08, 0.55, 0.25, 8); bag(BK, 2.15, 0.08, 0.3, 0.28, 9);
+  M.paint(COL.card, 0).box(0.75, 1.2, 0.08, 0.4, 0.35, 0.72, 'd'); M.quad([[0.75, 0.4, 0.72], [1.2, 0.4, 0.72], [1.22, 0.3, 0.93], [0.73, 0.3, 0.93]], [0, 0.9, 0.4]); M.paint(COL.card, 0, 0.8).box(1.3, 1.95, 0.08, 0.11, 0.5, 1.05);
+  M.pat = 1; M.paint([0.55, 0.52, 0.45], 2); { const f = [[-2.42, 0.1, 0.9], [-2.42, 0.1, -0.7], [-2.46, 1.35, -0.7], [-2.46, 1.35, 0.9]]; for (const [o, n] of [[0.16, 1], [0, -1]]) { const k = f.map(([x, y, z]) => M.v(x + o + (1.35 - y) * 0.1, y, z, n, 0.1, 0, z, y)); M.t(k[0], k[1], k[2]); M.t(k[0], k[2], k[3]); } } M.pat = 0;
+  M.paint(COL.woodOld, 0).box(-1.9, -1.45, 0.5, 0.54, 0.5, 0.92); for (const [a, b] of [[-1.87, 0.53], [-1.5, 0.53], [-1.87, 0.88]]) M.box(a, a + 0.04, 0.08, 0.5, b, b + 0.04); M.box(-1.9, -1.86, 0.54, 0.95, 0.5, 0.92);
+  return M.geometry();
 }

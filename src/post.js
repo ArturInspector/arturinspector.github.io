@@ -136,6 +136,10 @@ export class ResolutionGovernor {
     this.i = 0; this.t = []; this.time = 0; this.trial = null; this.wait = 0; this.pause = 20; this.probe = 30; this.easy = 0;
     const pin = Number(new URLSearchParams(window.location.search).get('scale'));
     this.fixed = pin > 0;
+    // phones aim at the full 60 frames, computers step in only below 42
+    this.phone = new URLSearchParams(window.location.search).get('lite') === '1';
+    this.tired = this.phone ? 18.2 : 24; this.fine = this.phone ? 17.6 : 0; this.fps = 0;
+    if (this.phone) this.probe = 60;
     if (pin > 0) this.set(pin);
   }
 
@@ -143,7 +147,8 @@ export class ResolutionGovernor {
   get last() {
     const c = this.look.renderer.domElement, k = this.look.highQuality ? Math.max(0.6, Math.sqrt(1.4e6 / Math.max(1, c.width * c.height))) : 0;   // phones and «Быстро»: speed first
     let n = 0;
-    while (n < this.steps.length - 1 && this.steps[n + 1] >= k) n++;
+    // a phone gives up half of its points for 60 frames; the last, blurry step is only for one below 42
+    while (n < this.steps.length - 1 && this.steps[n + 1] >= Math.max(k, this.phone && !this.slow ? 0.6 : 0)) n++;
     return n;
   }
 
@@ -156,8 +161,16 @@ export class ResolutionGovernor {
     if (look.renderScale === scale) return;
     look.renderScale = scale;
     const rt = look.n8aoPass?.beautyRenderTarget;
-    if (rt && look.useMsaa) { rt.samples = scale < 0.95 ? 2 : 4; rt.dispose(); }
+    if (rt && look.useMsaa && new URLSearchParams(window.location.search).get('cheap') !== '0') { if (rt.samples !== 2) { rt.samples = 2; rt.dispose(); } }
     look.resize(window.innerWidth, window.innerHeight);
+  }
+
+  // the real speed, slow motion or not: shown by the row «Кадры» of the settings
+  count(ms) {
+    this.n = (this.n || 0) + 1; this.sum = (this.sum || 0) + ms;
+    if (this.sum < 500) return false;
+    this.fps = Math.round((1000 * this.n) / this.sum); this.n = this.sum = 0;
+    return true;
   }
 
   frame(ms) {
@@ -165,21 +178,24 @@ export class ResolutionGovernor {
     if (this.skip > 0) { this.skip--; return; }      // new buffers: these frames say nothing
     this.wait -= ms / 1000; this.time += ms / 1000; this.t.push(ms);
     if (this.t.length < 40) return;
-    const now = this.t.reduce((a, b) => a + b) / this.t.length, { trial, last } = this; this.t.length = 0;
+    const now = this.t.reduce((a, b) => a + b) / this.t.length, { trial } = this; this.t.length = 0;
+    if (!trial) this.slow = now > 24 || (this.slow && this.i > 3);
+    const { last } = this;
     if (trial) {
       // the screen shows frames in steps of 1/60 s, so one step down may show no gain yet: try them all before giving up
-      if (trial.down && now > trial.ms * 0.87 && this.i < last) { this.go(this.i + 1); return; }
+      const helped = now <= Math.max(trial.ms * 0.87, this.fine);
+      if (trial.down && !helped && this.i < last) { this.go(this.i + 1); return; }
       this.trial = null; this.time = 0;
-      if (trial.down ? now > trial.ms * 0.87 : now > Math.max(21, trial.ms * 1.12)) {
+      if (trial.down ? !helped : now > (this.phone ? Math.max(this.tired, trial.ms * 1.05) : Math.max(21, trial.ms * 1.12))) {
         // fewer pixels did not help, or more of them cost too much: back, and leave it alone for a while
         if (trial.down) { this.wait = this.pause; this.pause = Math.min(160, this.pause * 2); } else this.probe = Math.min(240, this.probe * 2);
         this.go(trial.from);
-      } else if (trial.down) this.pause = 20; else this.probe = 30;
+      } else if (trial.down) this.pause = 20; else this.probe = this.phone ? 60 : 30;
       return;
     }
     if (this.i > last) { this.go(last); return; }    // the window became smaller
-    this.easy = now < 18.5 ? this.easy + 1 : 0;
-    if (now > 24 && this.i < last && this.wait <= 0) { this.trial = { from: this.i, ms: now, down: true }; this.go(this.i + 1); }
+    this.easy = now < (this.fine || 18.5) ? this.easy + 1 : 0;
+    if (now > this.tired && this.i < last && this.wait <= 0) { this.trial = { from: this.i, ms: now, down: true }; this.go(this.i + 1); }
     else if (this.i > 0 && (this.time > this.probe || (this.easy >= 4 && this.time > this.probe / 3))) { this.trial = { from: this.i, ms: now, down: false }; this.easy = 0; this.go(this.i - 1); }
   }
 }

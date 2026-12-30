@@ -211,6 +211,8 @@ body.touch #mini-frame:not(.big) { width: 92px; height: 92px; }
 body.touch #mini-street { font-size: 13px; }
 body.touch #sub-text { font-size: 15px; }
 body.touch #speed-val { font-size: 26px; }
+#fps { position: fixed; left: 50%; top: max(6px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 11; padding: 2px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; pointer-events: none; }
+#fps[hidden] { display: none; }
 body.touch #push-box { left: 50%; right: auto; transform: translateX(-50%); top: 56px; width: 44vw; }
 body.touch #mini-street { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 body.touch:has(.push-card) #nav-box, body:has(#banner:not(.hidden)) #nav-box { display: none; }
