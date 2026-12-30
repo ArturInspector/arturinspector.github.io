@@ -302,6 +302,7 @@ export class Uptown {
         const g = o.geometry;
         if (Object.values(g.attributes).some((at) => at.usage === THREE.DynamicDrawUsage)) return;      // written every frame (the flag): it needs its arrays
         if (!g.boundingSphere) g.computeBoundingSphere();
+        this.b.heavyLod?.prepare(g);
         for (const at of [...Object.values(g.attributes), g.index]) if (at?.isBufferAttribute && at.usage === THREE.StaticDrawUsage) at.onUpload(drop);
       });
     }

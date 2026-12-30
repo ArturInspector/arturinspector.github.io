@@ -29,6 +29,7 @@ const HERO = {
   fine_arts_museum: { light: { per: 7, power: 0.42, col: IVORY }, skin: { fam_concrete: { ...PANEL, w: 3, h: 1.5, tones: [0xb6b2a8, 0xc6c2b8, 0xaaa69c], grain: 0.4, gloss: [0.7, 0.85], streak: 0.6, tilt: 0.01 }, fam_marble: MARBLE } },
   tsum_aichurek: { light: { per: 5.4, power: 0.50, col: COOL }, skin: { panel_white: PANEL, glass_blue: BLUEGLASS, fascia_dark: { ...PANEL, tones: [0x18191b, 0x222427, 0x101113] } }, rooms: ['glass_dark'], trade: true },
   abdr175_corner: { light: { per: 4.2, power: 0.45, col: GOLD } }, abdr175a_brick: { light: { per: 4.2, power: 0.6, col: GOLD } }, chuy98_corner: { light: { per: 4.2, power: 0.45, col: GOLD } },
+  telecom_clock_tower: { light: { per: 4.8, power: 0.85, col: IVORY, reach: 0.07, top: 39 } }, telecom_complex: { light: { per: 6, power: 0.34, col: COOL } },
   ala_too_cinema: { light: { per: 5, power: 0.5, col: IVORY } }, artists_house_chuy: { light: { per: 5, power: 0.42, col: WARM } }, bishkek2_station: { light: { per: 5, power: 0.5, col: GOLD } },
 };
 HERO.fine_arts_museum_west = HERO.fine_arts_museum;

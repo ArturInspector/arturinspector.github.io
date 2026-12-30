@@ -8,6 +8,7 @@ import { materials, flatShape } from './arcade.js';
 import { bush, inset, squareMaterials, worldMat } from './alatoo.js';
 import { marble } from './marble.js';
 import { horns } from './banners.js';
+import { hallGlass } from './hallGlass.js';
 
 export const MUSEUM_ID = 36823758;
 const P = 1.8, H = 24, FRAME = 0x5d5138, GOLD = 0xb8925a;
@@ -25,7 +26,7 @@ function lettersTexture() {
 
 export function buildMuseum(outer, shared, physics) {
   const base = materials(shared), sq = squareMaterials(shared), K = {}, rng = makeRng(1984);
-  const mats = { painted: base.painted, glass: base.glass, lamp: base.lamp, granite: sq.granite, leaf: sq.leaf, marble: marble(shared, { seam: 2.4, tone: 1.12, key: 'museum', slab: ['1.20', '0.60'], bounce: 1.5 }),
+  const mats = { painted: base.painted, glass: hallGlass(shared, 'museum', { base: P, storey: 7.5, depth: 14, pane: [2.0, 1.49], shows: 5.2 }), lamp: base.lamp, granite: sq.granite, leaf: sq.leaf, marble: marble(shared, { seam: 2.4, tone: 1.12, key: 'museum', slab: ['1.20', '0.60'], bounce: 1.5 }),
     frieze: worldMat(shared, 'frieze', { map: friezeTexture(), roughness: 0.7 }, 'diffuseColor.rgb *= 0.9 + 0.2 * vnoise(vW.xz * 3.0 + vW.y * 2.0);'), letters: new THREE.MeshStandardMaterial({ map: lettersTexture(), alphaTest: 0.35, roughness: 0.4, metalness: 0.35 }) };
   const [SW, NW, NE, SE] = outer, frame = (a, b) => {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
@@ -91,9 +92,11 @@ export function buildMuseum(outer, shared, physics) {
   // junipers in low granite beds on the podium
   for (const [x0, x1] of [[mid - 15.2, mid - 8.4], [mid + 8.4, mid + 15.2]]) {
     B('granite', front, x0, x1, P, P + 0.4, -1.1, 1.3, 0xf2e2d8); B('painted', front, x0 + 0.2, x1 - 0.2, P + 0.3, P + 0.43, -0.9, 1.1, 0x2c2016);
-    for (let x = x0 + 0.7; x < x1 - 0.4; x += 0.78) push('leaf', bush(rng, rng.range(0.42, 0.62), rng.next() < 0.25 ? 1.9 : 0.85).translate(x, P + 0.75, rng.range(-0.3, 0.5)), front, [0x4d6b34, 0x5f7f3c, 0x3f5c33][Math.floor(rng.next() * 3)]);
+    for (let x = x0 + 0.7; x < x1 - 0.4; x += 0.78) push('leaf', bush(rng, rng.range(0.42, 0.62), rng.next() < 0.25 ? 1.9 : 0.85, 24).translate(x, P + 0.75, rng.range(-0.3, 0.5)), front, [0x4d6b34, 0x5f7f3c, 0x3f5c33][Math.floor(rng.next() * 3)]);
     const [x, zz] = front.at((x0 + x1) / 2, 0.1); physics.addBox(x, zz, x1 - x0, 2.4, front.yaw, P + 1.2);
   }
+  // floodlights along the podium, lamps over the doors (builder.lampSpots)
+  const lights = [-22, -13, 13, 22].map((s) => [...front.at(mid + s, 4.4), 4.2, 0xffd6a6, 9, 24]); for (const s of [-5, 0, 5]) lights.push([...front.at(mid + s, -0.2), P + 4.4, 0xffc88c, 6, 16]);
   // walls with the deep front cut out of them
   physics.addBuildingPoly([SW, NW, NE, SE, front.at(g1, 0), front.at(g1, gz), front.at(g0, gz), front.at(g0, 0)], 0, H);
 
@@ -101,5 +104,6 @@ export function buildMuseum(outer, shared, physics) {
   for (const [k, list] of Object.entries(K)) {
     const m = new THREE.Mesh(mergeGeometries(list), mats[k]); m.name = `Museum_${k}`; m.receiveShadow = true; m.castShadow = ['marble', 'granite', 'painted', 'leaf'].includes(k); if (mats[k].onBeforeRender) m.onBeforeRender = mats[k].onBeforeRender; node.add(m);
   }
+  node.userData.lights = lights.map(([x, z, y, color, intensity, reach]) => ({ x, y: y + SIDEWALK_Y, z, color, intensity, reach, dark: true }));
   return node;
 }

@@ -14,6 +14,7 @@ import { ringZone } from './ringGround.js';
 import { heroSkin, heroWash, heroRooms, heroSign } from './heroes.js';
 import { whiteHouseYard, operaGroup, sinkBlock } from './whitehouse.js';
 import { NightLamps } from './nightLamps.js';
+import { LAMPS } from './cityLight.js';
 import * as THREE from 'three';
 import { treePits, rootFlare, rightSide } from './treePits.js';
 import { wallBands, WallKits, acGeometry, paintedMaterial } from './facadeRelief.js';
@@ -332,7 +333,7 @@ export class CityBuilder {
     await this._buildMountains();
 
     // Create clustered dynamic PointLight pool (10 warm/cool street lights following player at night)
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < (LAMPS ? 0 : 10); i++) {   // with the map of lamp light (src/lampLight.js) no lamp has to be a real light
       const pl = new THREE.PointLight(0xffb45c, 0, 42, 1.1);
       pl.visible = false;
       this.scene.add(pl);
@@ -1219,7 +1220,7 @@ if (uSnow > 0.01) {
       if (typ === 2) {
         const lan = isSquareLamp(x, z);
         (lan ? lanXf : ornXf).push(new THREE.Matrix4().compose(new THREE.Vector3(x, SIDEWALK_Y, z), q, one));
-        this.lampSpots.push({ x, y: SIDEWALK_Y + (lan ? 5.7 : 4.6), z, color: 0xffcc85, intensity: 14 });
+        this.lampSpots.push({ x, y: SIDEWALK_Y + (lan ? 5.7 : 4.6), z, color: 0xffcc85, intensity: lan ? 22 : 15 });
       } else {
         lampXf.push(new THREE.Matrix4().compose(new THREE.Vector3(x, SIDEWALK_Y, z), q, one));
         this.lampSpots.push({
@@ -1821,7 +1822,7 @@ if (uSnow > 0.01) {
     // 2. State History Museum + 45m Kyrgyz Flag + honour-guard booths
     for (const lb of this.data.buildings) {
       if (s5Museum || Number(lb.id) !== 36823758) continue;
-      if (ALATOO) { holder.add(buildMuseum(lb.outer, this.shared, this.physics)); this.stats.landmarks++; continue; }
+      if (ALATOO) { const mu = buildMuseum(lb.outer, this.shared, this.physics); holder.add(mu); this.lampSpots.push(...mu.userData.lights); this.stats.landmarks++; continue; }
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       for (const p of lb.outer) {
         minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]);
@@ -2373,6 +2374,7 @@ if (uSnow > 0.01) {
   updateNightLights(focusPos) {
     if (this.shared.uNight.value < 0.45) return;
     this.nightLamps?.update(this.lampSpots, 1);   // districts load on approach and bring their lamps
+    if (!this.lampPool.length) return;
     const near = [];
     for (const s of this.lampSpots) {
       const dx = s.x - focusPos.x;

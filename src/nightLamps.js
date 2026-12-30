@@ -2,6 +2,7 @@
 // two draw calls for the whole city. The wet road mirrors the glows (src/wet.js).
 import * as THREE from 'three';
 import { lifted } from './terrain.js';
+import { LAMPS } from './cityLight.js';
 
 // colour is added, the alpha of the picture (how wet the road is) is left alone
 const BLEND = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
@@ -17,12 +18,12 @@ export class NightLamps {
 
   update(spots, night) {
     if (night > 0.5 && spots.length !== this.count) this._build(spots);
-    if (this.glow) this.glow.visible = this.pool.visible = night > 0.5;
+    if (this.glow) { this.glow.visible = night > 0.5; this.pool.visible = night > 0.5 && !LAMPS; }
   }
 
   _build(spots) {
     for (const o of [this.glow, this.pool]) if (o) { this.scene.remove(o); o.geometry.dispose(); o.material.dispose(); }
-    this.count = spots.length;
+    this.count = spots.length; spots = spots.filter((s) => !s.dark);   // dark = only what it lights is seen
     const pos = new Float32Array(spots.length * 3), col = new Float32Array(spots.length * 3), c = new THREE.Color();
     spots.forEach((s, i) => { pos.set([s.x, s.y, s.z], i * 3); c.setHex(s.color).multiplyScalar(s.off ? 0 : s.small || 1); col.set([c.r, c.g, c.b], i * 3); });
 

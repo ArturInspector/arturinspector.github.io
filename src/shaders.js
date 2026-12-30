@@ -355,31 +355,44 @@ if (_inside && _w_pave < 1.0) {
   }
 }
 
+// a square paves itself (square.js): then nothing of the bricks, the lawn and the earth under it has to be worked out
+float _sq = 0.0, _polish = 0.0;
+${contextMode ? '' : `_sq = squareKind(_p);
+if (_sq < 0.5) _sq = erkKind(_p);
+if (_sq > 1.5 && _sq < 2.5 && _w_gran < 0.5) _sq = 0.0;
+if (_sq > 2.6 && _sq < 2.8 && _sp.r < 0.52 && _town < 0.5 && _sp.g > 0.2) {   // the lawn comes right up to a granite kerb, no trodden earth between
+  if (_sp.r > 0.40) _sq = 2.9; else { _sq = 0.0; if (_sp.g > 0.12) { _w_grass = 1.0; _w_pave = 0.0; _w_asph = 0.0; } }
+}
+if (_sq < 0.5 && _w_gran > 0.5) { _sq = 2.2; _w_pave = 1.0; }
+if (squareLawn(_p)) { _sq = 0.0; _w_pave = 0.0; _w_asph = 0.0; _w_grass = 1.0; }
+`}
+bool _own = _sq > 0.5, _all = _own && _w_pave > 0.999;
 vec2 _puv = vec2(_p.x, -_p.y) / 2.2;
 // bricks stand above their joints: the picture slides with the eye, the higher edge shades the joint behind it
 float _brk = 1.0 - smoothstep(9.0, 20.0, distance(vWPos, cameraPosition)), _bsh = 0.0;
-if (_brk > 0.0) {
+if (_brk > 0.0 && ! _own && _w_pave > 0.0) {
   vec3 _ev = normalize(cameraPosition - vWPos); vec2 _es = vec2(_ev.x, -_ev.z) / max(_ev.y, 0.22) * (0.016 / 2.2) * _brk;
   float _h1 = texture2D(pave_arm, _puv).r; _puv -= _es * (1.0 - _h1);
   float _h2 = texture2D(pave_arm, _puv).r, _h3 = texture2D(pave_arm, _puv + vec2(uSunDir.x, -uSunDir.z) / max(uSunDir.y, 0.25) * (0.012 / 2.2)).r;
   _bsh = clamp((_h3 - _h2) * 2.2, 0.0, 1.0) * _brk * (1.0 - uNight);
 }
-vec3 _pave = texture2D(pave_albedo, _puv).rgb;
-vec3 _parm = texture2D(pave_arm, _puv).rgb;
-vec3 _pnrm = texture2D(pave_normal, _puv).rgb;
+vec3 _pave = vec3(0.3), _parm = vec3(0.95, 0.85, 0.0), _pnrm = vec3(0.5, 0.5, 1.0); float _missing = 0.0;   // as on the asphalt: noise only where it shows
+vec2 _sluv = vec2(_p.x, -_p.y) / 3.4;
+if (! _own && _w_pave > 0.0) {
+_pave = texture2D(pave_albedo, _puv).rgb;
+_parm = texture2D(pave_arm, _puv).rgb;
+_pnrm = texture2D(pave_normal, _puv).rgb;
 vec2 _tile = floor(_p / 0.5);
 float _th = h21(_tile);
 // Authentic warm red-brown/tan Bishkek interlocking street brick (брусчатка)
-_pave = mix(vec3(dot(_pave, vec3(0.3, 0.55, 0.15))), _pave, 0.68) * vec3(0.86, 0.84, 0.80);
+_pave = mix(vec3(dot(_pave, vec3(0.3, 0.55, 0.15))), _pave, 0.42) * vec3(0.90, 0.875, 0.845);
 _pave *= 0.88 + 0.22 * h21(_tile + 11.0);
 _pave *= (1.0 - 0.45 * _bsh) * mix(1.0, 0.55 + 0.45 * _parm.r, 0.8);
-float _missing = 0.0;   // as on the asphalt: noise only where it shows
 if (_w_pave > 0.0) {
   _pave = mix(_pave, _pave * vec3(0.92, 0.89, 0.83), smoothstep(0.4, 0.8, fbm(_p * 0.25)));
   if (_th <= 0.055) _missing = step(_th, 0.015 + 0.04 * smoothstep(0.6, 0.85, fbm(_p * 0.15 + 3.0)));
 }
 
-vec2 _sluv = vec2(_p.x, -_p.y) / 3.4;
 vec3 _slTx = texture2D(plaza_albedo, _sluv).rgb;
 vec3 _slNrm = texture2D(plaza_normal, _sluv).rgb;
 vec2 _sl = _p / 1.7;
@@ -392,26 +405,22 @@ _pave = mix(_pave, _gran, _w_gran);
 _parm = mix(_parm, vec3(0.95, 0.62 + 0.12 * _sh, 0.0), _w_gran);
 _pnrm = mix(_pnrm, _slNrm, _w_gran);
 _missing *= 1.0 - _w_gran;
-float _sq = 0.0;
-${contextMode ? '' : `_sq = squareKind(_p);
-if (_sq < 0.5) _sq = erkKind(_p);
-if (_sq > 1.5 && _sq < 2.5 && _w_gran < 0.5) _sq = 0.0;
-if (squareLawn(_p)) { _sq = 0.0; _w_pave = 0.0; _w_asph = 0.0; _w_grass = 1.0; }
-if (_sq > 0.5) {
+}
+${contextMode ? '' : `if (_sq > 0.5) {
   vec2 _sqn;
   if (_sq > 3.5) { _pave = erkPave(_p); _sqn = vec2(0.0); _w_pave = 1.0; _w_gran = 1.0; }
-  else if (_sq > 1.5) { _pave = slabPave(_p, _sqn); if (_sq > 2.5) { _w_pave = 1.0; _w_gran = 1.0; if (_sq < 3.1) _pave *= 0.9; } }
+  else if (_sq > 1.5) { _pave = slabPave(_p, _sqn); if (_sq > 2.1 && _sq < 2.68) _pave *= vec3(0.86, 0.85, 0.835); if (_sq > 2.5) { _w_pave = 1.0; _w_gran = 1.0; if (_sq < 3.1) _pave *= 0.9; if (_sq > 2.85 && _sq < 2.95) { _pave = vec3(0.235, 0.225, 0.215) * (0.8 + 0.4 * vnoise(_p * 43.0)); _sqn = vec2(0.0); } } }
   else { _pave = cloverPave(_p, _sqn); _w_pave = 1.0; _w_gran = 1.0; }
-  _parm = vec3(0.95, _sq > 1.5 && _sq < 3.5 ? 0.66 : 0.86, 0.0);
+  _parm = vec3(0.95, _sq > 1.5 && _sq < 3.5 ? slabRough : 0.86, 0.0); _polish = _sq > 1.5 && _sq < 3.5 ? 0.30 : 0.0;
   _pnrm = vec3(0.5 + _sqn, 1.0);
   _missing = 0.0;
 }`}
 
 vec2 _auv = vec2(_p.x, -_p.y) / 4.5;
-vec3 _asph = mix(texture2D(asph_albedo, _auv).rgb, vec3(0.30), 0.35) * vec3(0.62, 0.62, 0.65);
-float _grv = texture2D(leaves_albedo, _p / 2.0).a; vec3 _grav = grav_tint * _grv * _grv * 0.75;
-float _asph_hole = 0.0;
-if (_w_asph > 0.0) {
+vec3 _asph = vec3(0.2); float _asph_hole = 0.0;
+if (_w_asph > 0.0 && ! _all) {
+  _asph = mix(texture2D(asph_albedo, _auv).rgb, vec3(0.30), 0.35) * vec3(0.62, 0.62, 0.65);
+  float _grv = texture2D(leaves_albedo, _p / 2.0).a; vec3 _grav = grav_tint * _grv * _grv * 0.75;
   _asph = mix(_asph, _grav, smoothstep(0.45, 0.7, fbm(_p * 0.14 + 8.0)));
   float _cracks = smoothstep(0.4, 0.7, fbm(_p * 0.3)); if (_cracks > 0.0) _cracks *= smoothstep(0.012 + 0.012 * _n2, 0.002, voronoi(_p * 0.45 + (vec2(vnoise(_p * 2.1), vnoise(_p * 2.1 + 17.0)) - 0.5) * 0.45 + (vec2(vnoise(_p * 9.0), vnoise(_p * 9.0 + 5.0)) - 0.5) * 0.07).y);
   _asph = mix(_asph, _asph * 0.45, _cracks);
@@ -423,15 +432,15 @@ ${real ? '  _asph = mix(vec3(dot(_asph, vec3(0.3, 0.59, 0.11))), _asph, 0.2) * v
     vec2 _bq = _p / vec2(1.0, 0.5); _bq.x += 0.5 * mod(floor(_bq.y), 2.0);
     vec2 _bi = floor(_bq), _bf = fract(_bq); float _bh = h21(_bi + 3.0);
     vec2 _bd = min(_bf, 1.0 - _bf) * vec2(1.0, 0.5); float _bj = smoothstep(0.016, 0.004, min(_bd.x, _bd.y));
-    vec3 _bc = mix(_slTx, vec3(dot(_slTx, vec3(0.333))), 0.4) * vec3(0.66, 0.64, 0.60) * (0.80 + 0.30 * _bh);
+    vec3 _slTx = texture2D(plaza_albedo, _sluv).rgb, _bc = mix(_slTx, vec3(dot(_slTx, vec3(0.333))), 0.8) * vec3(0.66, 0.645, 0.62) * (0.80 + 0.30 * _bh);
     _bc *= 1.0 - 0.28 * smoothstep(0.5, 0.8, fbm(_p * 0.35 + 4.0)) - 0.18 * smoothstep(0.55, 0.75, vnoise(_p * 5.3)) * step(0.7, _bh);
     _bc = mix(_bc, vec3(0.15, 0.135, 0.105) * (0.8 + 0.5 * vnoise(_p * 9.0)), _bj * 0.85);
     _asph = mix(_asph, _bc, _slab); _asph_hole *= step(0.86, _bh);
   }
 }
 
-float _r_dirt;
-vec3 _dirt = dirt_color(_p, _r_dirt)${real ? '' : ' * vec3(0.78, 0.79, 0.80)'};
+float _r_dirt = 0.9;
+vec3 _dirt = _all ? vec3(0.17, 0.145, 0.115) : dirt_color(_p, _r_dirt)${real ? '' : ' * vec3(0.78, 0.79, 0.80)'};
 ${real ? `// loess of the yards (lawn.js): cracks where it is trodden, small stones, dents (slope for the light)
 float _eye = distance(_p, cameraPosition.xz), _soil_w = 1.0 - max(_w_pave, max(_w_grass * 0.8, _w_asph));
 vec2 _slope = vec2(0.0);
@@ -455,7 +464,7 @@ ${real ? `// soil and thatch between the blades near the camera, the lawn's own 
 float _far = smoothstep(9.0, 23.0, distance(_p, cameraPosition.xz));
 vec3 _gt = texture2D(leaves_albedo, _p / 1.3).rgb;
 vec3 _grass = mix(mix(_dirt * 0.42, lawnTint(_p, _ls) * 0.75, 0.55 + 0.25 * vnoise(_p * 17.0)), lawnTint(_p, _ls) * (0.86 + 0.28 * vnoise(_p * 7.0)), _far);
-_grass = mix(_grass, _gt * vec3(0.55, 0.50, 0.42), 0.22 * _ls.z * (1.0 - _far));` : `vec3 _grass = grass_color(_p);
+_grass = mix(_grass, _gt * vec3(0.55, 0.50, 0.42), 0.22 * _ls.z * (1.0 - _far));` : `vec3 _grass = _w_grass * (1.0 - _w_pave) > 0.0 ? grass_color(_p) : vec3(0.1);
 ${FX_CFG.yard && !contextMode ? '_grass *= mix(mix(0.50, 0.85, vnoise(_p * 9.0)), 1.0, smoothstep(6.0, 20.0, distance(_p, cameraPosition.xz)));   // the blades of realYard.js stand here' : ''}`}
 vec3 _col = _dirt;
 float _rough = _r_dirt;
@@ -526,7 +535,7 @@ diffuseColor.rgb = _col;
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(_rough, 0.02, 1.0);')
       .replace('#include <normal_fragment_maps>', '_nrm.xy = 0.5 + (_nrm.xy - 0.5) * mix(1.0, 1.35, _pave_w * (1.0 - _puddle));\nnormal = horizNormalToView(_nrm);')
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectSpecular *= mix(0.30, 1.0, max(max(_puddle, _damp), uSnow));')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectSpecular *= mix(0.30, 1.0, max(max(_puddle, _damp), max(uSnow, _polish)));')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);\ngl_FragColor.a = 1.0 - smoothstep(0.35, 0.6, uWetness) * (1.0 - uSnow) * mix(0.34 * (1.0 - _w_grass), 1.0, _puddle);   // for src/wet.js');
   };
   return mat;

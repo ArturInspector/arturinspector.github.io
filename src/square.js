@@ -54,17 +54,26 @@ vec3 cloverPave(vec2 p, out vec2 nrm) {
   if (p.y > 60.0 && p.y < 175.0 && abs(p.x) < 80.0) c = c * vec3(1.62, 1.30, 1.12) + vec3(0.02, 0.006, 0.0);   // the salmon strip along the arcades
   return c * (0.86 + 0.2 * vnoise(p * 7.0)) * (0.92 + 0.14 * vnoise(p * 90.0) * near) * (0.88 + 0.2 * fbm3(p * 0.3));
 }
-// long sawn slabs laid with a shift; a dark band every few metres
+// long sawn slabs laid with a shift: three granites, crystals, a bevel at the edge, no two slabs quite level or equally worn
+float slabRough = 0.66;
 vec3 slabPave(vec2 p, out vec2 nrm) {
-  vec2 q = p / vec2(1.2, 0.6);
-  float row = floor(q.y); q.x += 0.5 * mod(row, 2.0);
-  vec2 id = vec2(floor(q.x), row), e = min(fract(q), 1.0 - fract(q)) * vec2(1.2, 0.6);
-  float aa = clamp(fwidth(p.x) + fwidth(p.y), 0.001, 1.0), r = h21(id + 5.0);
-  vec3 c = mix(vec3(0.475, 0.455, 0.415), vec3(0.455, 0.405, 0.36), step(0.93, h21(id + 31.0))) * (0.90 + 0.13 * r);
-  c *= 0.93 + 0.14 * vnoise(p * 55.0) * (1.0 - smoothstep(0.02, 0.1, aa));
-  float joint = (1.0 - smoothstep(0.004, 0.012 + aa, min(e.x, e.y))) * (1.0 - smoothstep(0.05, 0.4, aa));
-  nrm = vec2(0.0);
-  return mix(c, vec3(0.20, 0.19, 0.175), joint * 0.6) * (0.86 + 0.24 * fbm3(p * 0.14)) * (1.0 - 0.10 * smoothstep(0.55, 0.75, fbm3(p * 0.6 + 9.0)));
+  vec2 S = vec2(1.2, 0.6), q = p / S; float row = floor(q.y); q.x += 0.5 * mod(row, 2.0);
+  vec2 id = vec2(floor(q.x), row), f = fract(q), e = min(f, 1.0 - f) * S;
+  float aa = clamp(fwidth(p.x) + fwidth(p.y), 0.0005, 1.0), r = h21(id + 5.0), k = h21(id + 31.0), near = 1.0 - smoothstep(0.012, 0.09, aa);
+  vec3 c = mix(vec3(0.440, 0.425, 0.395), vec3(0.500, 0.478, 0.436), r);
+  c = mix(c, vec3(0.455, 0.392, 0.345), step(0.92, k)); c = mix(c, vec3(0.335, 0.330, 0.322), step(k, 0.05)); c *= mix(1.0, 0.84, step(mod(row + 3.0, 12.0), 0.5));
+  float v = 0.5, g = 0.5;   // crystals: three sizes, each turned its own way, or the grid of the noise shows
+  if (near > 0.0) {
+    v = 0.46 * vnoise(mat2(0.921, 0.390, -0.390, 0.921) * p * 27.0 + r * 9.0) + 0.32 * vnoise(mat2(0.515, 0.857, -0.857, 0.515) * p * 58.0 + k * 7.0) + 0.22 * vnoise(mat2(0.990, -0.139, 0.139, 0.990) * p * 121.0);
+    float fine = 1.0 - smoothstep(0.002, 0.012, aa); if (fine > 0.0) g = vnoise(mat2(0.707, 0.707, -0.707, 0.707) * p * 190.0);
+    c *= mix(1.0, 0.86 + 0.28 * v + fine * (0.20 * smoothstep(0.72, 0.88, g) - 0.24 * smoothstep(0.30, 0.14, g)), near);
+  }
+  float m = min(e.x, e.y), wide = 0.0035 + 0.55 * aa, joint = (1.0 - smoothstep(0.0015, 0.0015 + wide, m)) * min(1.0, 0.0065 / wide) * (1.0 - smoothstep(0.25, 0.7, aa));
+  float wear = fbm3(p * 0.19 + 4.0), stain = smoothstep(0.56, 0.76, fbm3(p * 0.6 + 9.0));
+  vec2 way = e.x < e.y ? vec2(f.x < 0.5 ? -1.0 : 1.0, 0.0) : vec2(0.0, f.y < 0.5 ? 1.0 : -1.0);
+  nrm = (way * 0.30 * (1.0 - smoothstep(0.003, 0.014 + aa, m)) + (vec2(r, fract(k * 7.7)) - 0.5) * 0.020 + (vec2(v, g) - 0.5) * 0.018) * near;
+  slabRough = clamp(0.40 + 0.20 * fract(r * 13.7) + 0.26 * (wear - 0.3) + 0.18 * stain + 0.5 * joint, 0.30, 0.95);
+  return mix(c, vec3(0.115, 0.105, 0.095), joint * 0.9) * (0.60 + 0.36 * wear) * (1.0 - 0.14 * stain);
 }
 // lawns round the museum, a walk of slabs left along its podium; two more in the court of «Агропром»
 bool squareLawn(vec2 p) {
@@ -82,6 +91,8 @@ float squareKind(vec2 p) {
     float cx = p.x + 6.0;
     return abs(cx) < 30.0 && p.y > 236.0 + 3.4 * (1.0 - cx * cx / 520.0) ? 1.0 : p.y > 203.5 ? 3.0 : 0.0;
   }
+  if (${ON} && ((p.x > -352.0 && p.x < -214.0 && p.y > -72.0 && p.y < 26.0) || (p.x > 655.0 && p.x < 768.0 && p.y > -262.0 && p.y < -118.0))) return 2.7;   // White House and the opera: slabs wherever the map has paving
+  if (${ON} && ((p.x > 832.0 && p.x < 962.0 && p.y > 28.0 && p.y < 92.0) || (p.x > 700.0 && p.x < 800.0 && p.y > 84.0 && p.y < 136.0) || (p.x > 284.0 && p.x < 376.0 && p.y > 26.0 && p.y < 66.0))) return 2.65;   // TSUM, the clock tower, the cinema: the same in a darker grey
   if (!${ON} || p.x < -78.0 || p.x > 79.0 || p.y < -185.0 || p.y > 190.0) return 0.0;
   if (squareLawn(p)) return 0.0;
   if (p.x > -48.0 && p.x < 75.0 && p.y > -183.0 && p.y < 9.0) return 3.2;   // no old brick or bare soil between the monument and the museum
@@ -121,10 +132,10 @@ export function lanternLamp() {
   const iron = [cyl(0.24, 0.17, 0.75), cyl(0.12, 0.09, 1.1, 0, 0.7), cyl(0.075, 0.055, 4.9, 0, 1.75), cyl(0.05, 0.01, 0.4, 0, 6.6)], glass = [];
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2, R = 0.42;
-    const arm = new THREE.TorusGeometry(R, 0.026, 5, 14, Math.PI).translate(R, 6.15, 0).rotateY(a);
+    const arm = new THREE.TorusGeometry(R, 0.026, 4, 9, Math.PI).translate(R, 6.15, 0).rotateY(a);
     const x = Math.cos(a) * R * 2, z = -Math.sin(a) * R * 2;
-    iron.push(arm, cyl(0.24, 0.05, 0.2, x, 5.95, z, 12), cyl(0.25, 0.25, 0.03, x, 5.93, z, 12));
-    glass.push(new THREE.SphereGeometry(0.17, 12, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).translate(x, 5.93, z));
+    iron.push(arm, cyl(0.24, 0.05, 0.2, x, 5.95, z, 9), cyl(0.25, 0.25, 0.03, x, 5.93, z, 9));
+    glass.push(new THREE.SphereGeometry(0.17, 9, 4, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).translate(x, 5.93, z));
   }
   return [iron, glass];
 }
