@@ -1,6 +1,7 @@
 import { ERK_GLSL } from './erkindik.js';
 import { SQUARE_GLSL } from './square.js';
 import * as THREE from 'three';
+import { DITCH } from './greenery.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { SIDEWALK_Y } from './config.js';
 import { NOISE_GLSL } from './shaders.js';
@@ -114,7 +115,7 @@ ${ERK_GLSL}
 ${SQUARE_GLSL}
 attribute vec2 aC; attribute vec4 aB;${o.flower ? ' attribute vec3 aH;' : ''}
 uniform vec2 uBase, uEye; uniform float uTime, uSnow, uAutumn, uLush;
-uniform sampler2D uSplat, uAux; uniform vec4 uRect;
+uniform sampler2D uSplat, uAux, uDitch; uniform vec4 uRect, uDitchR;
 varying vec3 vTint; varying float vH;`)
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
 vec2 _cell = uBase + aC;
@@ -124,6 +125,7 @@ vec4 _sp = texture2D(uSplat, _uv), _ax = texture2D(uAux, _uv);
 float _n2 = vnoise(_w * 2.3);
 float _grow = smoothstep(0.38, 0.62, _sp.g + (fbm3(_w * 0.6) - 0.5) * 0.55) * (1.0 - smoothstep(0.40, 0.52, _sp.r + (_n2 - 0.5) * 0.18)) * (1.0 - smoothstep(0.3, 0.5, _sp.b)) * (1.0 - step(0.4, _sp.a));
 _grow *= smoothstep(0.42, 0.6, _ax.r * 8.0) * smoothstep(0.08, 0.2, _ax.g * 6.0) * step(arykCut(_w), -0.03) * step(erkKind(_w), 0.5) * (inApron(_w) ? 0.0 : 1.0);
+vec2 _dv = (_w - uDitchR.xy) / uDitchR.zw; if (_dv.x > 0.0 && _dv.y > 0.0 && _dv.x < 1.0 && _dv.y < 1.0) _grow *= 1.0 - step(0.3, texture2D(uDitch, _dv).r);
 _grow *= step(0.0, _uv.x) * step(_uv.x, 1.0) * step(0.0, _uv.y) * step(_uv.y, 1.0);
 ${o.flower ? '_grow *= smoothstep(0.42, 0.66, vnoise(_w * 0.17 + 3.7)) * (0.8 - 0.4 * uLush);   // they come in patches' : ''}
 bool _on = h21(_cell + aB.zw) <= _grow;   // most blades of a street do not grow: they skip the rest
@@ -305,7 +307,7 @@ export function installRealYard(up, zones) {
   const root = new THREE.Group();
   root.name = 'RealYard';
   up.root.add(root);
-  const zu = { uSplat: { value: null }, uAux: { value: null }, uRect: { value: new THREE.Vector4() }, uLush: { value: 0 } };
+  const zu = { uDitch: DITCH.map, uDitchR: DITCH.rect, uSplat: { value: null }, uAux: { value: null }, uRect: { value: new THREE.Vector4() }, uLush: { value: 0 } };
   const shared = up.b.shared, mk = (o) => new GrassLayer(root, shared, zu, o);
   const layers = [
     mk({ name: 'near', cell: 0.13, R: 8, blades: 9, width: 0.0046 }),

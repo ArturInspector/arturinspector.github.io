@@ -1674,7 +1674,7 @@ diffuseColor.a = 1.0;
       // sun through the leaves when looking towards it
       .replace('#include <emissivemap_fragment>', real
         ? `float _thru = pow(max(dot(normalize(vViewPosition), -normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz)), 0.0), 2.0) * (1.0 - uNight) * (1.0 - uSmog);
-totalEmissiveRadiance = _c * (0.03 + 0.05 * (1.0 - uNight) + vec3(1.0, 1.05, 0.45) * _thru * 0.75 * vAo);`
+totalEmissiveRadiance = _c * (0.03 + (0.05 + vec3(0.055, 0.06, 0.02) * (1.0 - uSmog)) * (1.0 - uNight) + vec3(1.0, 1.05, 0.45) * _thru * 0.75 * vAo);`
         : 'totalEmissiveRadiance = _c * 0.03;')
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);');
   };
@@ -1699,7 +1699,7 @@ _hw = modelMatrix * _hw;
 vHit = _hw.xz - uSunDir.xz * (_hw.y / max(uSunDir.y, 0.15));`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${preciseNoise(NOISE_GLSL)}\nvarying vec2 vHit;`)
       .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-if (vnoise(vHit * 2.6) * 0.62 + vnoise(vHit * 0.75 + 7.0) * 0.38 > 0.585) discard;`);
+if (vnoise(vHit * 2.6) * 0.62 + vnoise(vHit * 0.75 + 7.0) * 0.38 > 0.545) discard;`);
   };
   return mat;
 }

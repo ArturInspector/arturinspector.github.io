@@ -17,6 +17,7 @@ import { buildPolytech } from './polytech.js';
 import { buildPrivateHouses } from './privateHouses.js';
 import { buildPublicHouses } from './publicHouses.js';
 import { buildYards } from './yards.js';
+import { green } from './greenery.js';
 import { subdivide, densify, height } from './terrain.js';
 import { AlaArcha, inGorge } from './alaarcha.js';
 import { uptownOwner } from './uptownOwner.js';
@@ -133,7 +134,8 @@ function paint(mb, q, i, y) {
 export class Uptown {
   static async load() {
     const u = new Uptown();
-    [u.d, u.brands] = await Promise.all([fetchData(), loadBrands()]);
+    let more; [u.d, u.brands, more] = await Promise.all([fetchData(), loadBrands(), green()]);
+    if (more) for (const [x, z, , h] of more.tree) u.d.trees.push([x, z, h]);   // the street trees that were missing
     clearParked(u.d);
     u.under = new Underpass(u.d.underpass);
     for (const p of u.under.ped) u.d.ped_paths.push(Object.assign(p, { low: true }));

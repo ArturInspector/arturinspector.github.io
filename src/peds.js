@@ -10,6 +10,7 @@ import { lighter } from './lod.js';
 import { SIDEWALK_Y, MANAS_POS, makeRng, lerpAngle } from './config.js';
 import { PedNav } from './pedNav.js';
 import { POSES, POSE_FRAMES, makePoses } from './poses.js';
+import { Held } from './held.js';
 
 // Crowd of the Chuy strip (T-036): a few hundred pedestrians around the camera.
 //  - near (<= NEAR_R, at most NEAR_MAX): real skinned clones, one merged mesh (1 draw) per person, real shadows;
@@ -337,7 +338,7 @@ export class Crowd {
   _takePost(p, q) {
     this.riders?.drop(p);
     if (p.near) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
-    if (q.act) { const L = this.models.filter((m) => m.clips.pedal && (!q.sex || m.def.sex === q.sex)); if (!L.length) return false; p.m = L[this.rng.int(0, L.length - 1)]; this._dress(p); if (q.h) p.h = q.h * (0.96 + this.rng.next() * 0.08); }
+    if (q.act) { const L = this.models.filter((m) => m.clips.pedal && (!q.sex || m.def.sex === q.sex)); if (!L.length) return false; p.m = L[this.rng.int(0, L.length - 1)]; this._dress(p); if (q.h) p.h = q.h * (q.exact ? 1 : 0.96 + this.rng.next() * 0.08); }
     else if (q.kind === 'sit') { const L = this.sitReal.length ? this.sitReal : this.sitModels; if (!L.length) return false; p.m = L[this.rng.int(0, L.length - 1)]; if (p.m.def.rb) { p.hat.w = 0; p.puff = 0; } this._dress(p); }
     p.follow = null; p.e = null; p.bench = q; q.used = 1; p.fixed = Boolean(q.still);
     if (q.kalpak) p.kalpak = true;
@@ -1270,7 +1271,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
     for (const m of this.models) m._n = 0;
     let blobs = 0, drawn = 0, near = 0;
     this.kalpaks ??= new Kalpaks(this.group);
-    this.kalpaks.begin(); this.riders?.begin();
+    this.kalpaks.begin(); (this.held ??= new Held(this.group)).begin(); this.riders?.begin();
     for (const p of this.peds) {
       if (!p.vis) continue;
       drawn++;
@@ -1296,6 +1297,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
         if (A.sit) { A.sit.setEffectiveWeight(act ? 0 : sitW); A.sit.time = A.sit.getClip().duration * 0.5; }
         s.mixer.update(0);
         if (p.kalpak && CAP_FITS.test(p.m.def.id)) this.kalpaks.put(p);
+        if (act) this.held.put(p);
         const cast = p.d < SHADOW_R;
         if (s.body.castShadow !== cast) s.body.castShadow = cast;
         if (cast) continue;
@@ -1316,6 +1318,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
         m.iBot.setXYZ(k, p.bot.r, p.bot.g, p.bot.b);
         m.iHat.setXYZW(k, p.hat.x, p.hat.y, p.hat.z, p.hat.w);
         if (p.kalpak && CAP_FITS.test(m.def.id) && p.d < 120) this.kalpaks.put(p);
+        if (P) this.held.put(p);
       }
       const r = p.mode === 'sit' ? 0.9 : 0.75;
       this._q.identity();
@@ -1330,7 +1333,7 @@ vColor.rgb = pedTint(color.rgb, part, uTop, uBot, uHat, uPuff);${m.map ? '\nvRec
       }
       m.inst.visible = m._n > 0;
     }
-    this.kalpaks.end(); this.riders?.end(dt);
+    this.kalpaks.end(); this.held.end(); this.riders?.end(dt);
     this.blob.count = blobs;
     this.blob.instanceMatrix.needsUpdate = true;
     this.stats.near = near;

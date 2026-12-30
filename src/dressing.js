@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { poleAds } from './poleAds.js';
 import { busy } from './busy.js';
 import { lots } from './lots.js';
+import { greenery, GREEN } from './greenery.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Field } from './field.js';
 import { lighter } from './lod.js';
+import { WEAR } from './wear.js';
 import { SIDEWALK_Y, clamp } from './config.js';
 
 // What stands along the pavements of a living street: stalls, benches with a bin, advertising lights, rows of rental scooters,
@@ -99,6 +101,7 @@ const BOARDS = {
   kymyz: [1.7, 0.42, 0, 2.18, 2.72, [['КЫМЫЗ · МАКСЫМ', '#fff', '#a3121b'], ['КЫМЫЗ ЖЕ ШОРО', '#5d1a10', '#f2e2b8']]],
   tyre: [2.6, 0.56, 0, 2.92, 1.26, [['ШИНОМОНТАЖ 24', '#17191c', '#f2c200'], ['ВУЛКАНИЗАЦИЯ', '#fff', '#b3161c']]],
   melon: [1.5, 0.36, 0, 0.30, 1.03, [['ДАРБЫЗ · КООН', '#1f5a26', '#f7e9b0'], ['АРБУЗЫ', '#fff', '#2a7a34']]],
+  roots: [1.5, 0.34, -0.62, 0.60, 0.892, [['КАРТОШКА · ЛУК', '#1c1a16', '#f0c02a'], ['КАРТОШКА · ПИЯЗ', '#fff', '#7a3a1a']]],
 };
 let boardMat = null;
 export function board(kind, shared) {
@@ -128,8 +131,16 @@ export function board(kind, shared) {
 }
 
 // roughness and metal lie in the uv of the small models; metal above 1 is a lamp: it burns from dusk, 2 is a bulb, 1.2 embers
-const NIGHT = { value: 0 }; let night = NIGHT;
-export const vertexMat = () => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.defines = { ...m.defines, USE_UV: '' }; m.customProgramCacheKey = () => 'street-life'; m.onBeforeCompile = (s) => { s.uniforms.uNight = night; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vUv.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vUv.y > 1.05 ? 0.0 : vUv.y;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * max(0.0, vUv.y - 1.05) * (0.12 + 5.0 * uNight);'); }; return m; };
+const NIGHT = { value: 0 }; let night = NIGHT, clock = { value: 0 };
+export const lights = (shared) => { night = shared.uNight || NIGHT; clock = shared.uTime || clock; };
+export const vertexMat = () => {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.defines = { ...m.defines, USE_UV: '' }; m.customProgramCacheKey = () => 'street-life';
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uNight = night; s.uniforms.uTime = clock; s.vertexShader = WEAR.vertex(s.vertexShader);
+    s.fragmentShader = WEAR.fragment(s.fragmentShader).replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = min(1.0, mod(vUv.x, 2.0) + wrRough);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vUv.y > 1.05 ? 0.0 : vUv.y * (1.0 - min(1.0, wrRough * 2.0));').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * max(0.0, vUv.y - 1.05) * (0.12 + 5.0 * uNight);');
+  };
+  return m;
+};
 function adMat(shared) {
   const map = posters(), m = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, roughness: 0.12, metalness: 0 });
   m.customProgramCacheKey = () => 'street-ad';
@@ -145,7 +156,7 @@ function adMat(shared) {
 }
 
 // points with a radius in a grid of `size` metres; `any`: is one of them within r (plus its own radius)
-class Near {
+export class Near {
   constructor(size) { this.s = size; this.g = new Map(); this.m = 0; }
   add(x, z, v = 0) { const k = Math.floor(x / this.s) * 100003 + Math.floor(z / this.s), a = this.g.get(k); if (v > this.m) this.m = v; if (a) a.push(x, z, v); else this.g.set(k, [x, z, v]); }
   any(x, z, r) {
@@ -173,7 +184,7 @@ export class Dressing {
       this.builder.lodSets.push(new Field(/terrace|_summer/.test(name) ? this.summer : this.root, name, M, [{ parts: parts[0], maxDist: tall, castShadow: true }, { parts: parts[1] || parts[0], maxDist: far }], { step: 6 }));
       this.stats[name] = list.length;
     };
-    night = this.shared.uNight || NIGHT; const mat = vertexMat(), one = (g) => [[{ geometry: g, material: mat }]];
+    lights(this.shared); const mat = vertexMat(), one = (g) => [[{ geometry: g, material: mat }]];
     [0x7fc31c, 0xf2c200].forEach((c, i) => F(`SL_scooter${i}`, one(kickScooter(c)), lists.scooter[i], 90, 40));
     [[0xc8281c, 0xf4f1ea], [0x1f6f4a, 0xf4f1ea], [0x2456b8, 0xf2c200]].forEach((c, i) => F(`SL_terrace${i}`, one(terrace(...c)), lists.terrace[i], 170));
     const frame = { geometry: adFrame(), material: mat }, face = { geometry: adFaces(), material: adMat(this.shared) };
@@ -196,6 +207,7 @@ export class Dressing {
     const bin = mergeGeometries([paint(new THREE.CylinderGeometry(0.18, 0.21, 0.14, 12).translate(0, 0.07, 0), 0x24282a, 0.5, 0.5), paint(new THREE.CylinderGeometry(0.2, 0.15, 0.56, 12).translate(0, 0.42, 0), 0x24282a, 0.5, 0.5), paint(new THREE.TorusGeometry(0.19, 0.025, 6, 14).rotateX(PI / 2).translate(0, 0.7, 0), 0x50555a, 0.4, 0.6)]);
     F('SL_trash_can', one(bin), lists.bin, 90, 35);
     this.builder.lodSets.push(...poleAds(this.root, (this.data.lamps || []).filter((l) => l[3] !== 2)));
+    if (GREEN && this.yards) await greenery(this, mat);
     this.spots = lists.spots;
     return this;
   }

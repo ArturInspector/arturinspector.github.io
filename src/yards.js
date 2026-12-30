@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SIDEWALK_Y } from './config.js';
 import { Field, putXf } from './field.js';
+import { vertexMat, lights } from './dressing.js';
+import * as Close from './yardKit.js';
 
 // Courtyard equipment of the microdistricts (data `yards`): Soviet pipe playgrounds repainted every spring, a boarded
 // football court, clothes lines with a carpet-beating frame, a gazebo, waste bins behind a sheet-metal screen.
@@ -116,9 +118,11 @@ function bins() {
   return k.done();
 }
 
+const LITE = new URLSearchParams(globalThis.location?.search).get('lite') === '1' || new URLSearchParams(globalThis.location?.search).get('yardkit') === '0';   // phones and ?yardkit=0: the simple shapes alone
 export function buildYards(up) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.05, side: THREE.DoubleSide });
-  const kinds = [[playground, 260], [court, 320], [lines, 160], [gazebo, 220], [bins, 180]], ph = up.b.physics;
+  const near = LITE ? null : [Close.playground, Close.court, Close.lines, Close.gazebo, Close.bins], kinds = [[playground, 260], [court, 320], [lines, 160], [gazebo, 220], [bins, 180]], ph = up.b.physics;
+  lights(up.b.shared); const fine = near && vertexMat();
   kinds.forEach(([make, far], k) => {
     const L = (up.d.yards || []).filter((y) => y[3] === k);
     if (!L.length) return;
@@ -134,6 +138,6 @@ export function buildYards(up) {
       else if (k === 3) dot(0, 0, 1.9, 2.4);
       else box(0, -0.4, 5, 1.7, 1.5);
     });
-    up.fields.push(new Field(up.root, `UpYard${k}`, M, [{ parts, maxDist: 55, castShadow: true }, { parts, maxDist: far }], { step: 8 }));
+    up.fields.push(new Field(up.root, `UpYard${k}`, M, [{ parts: near ? [{ geometry: near[k](), material: fine }] : parts, maxDist: k === 1 ? 60 : 46, castShadow: true }, { parts, maxDist: far }], { step: 6 }));
   });
 }

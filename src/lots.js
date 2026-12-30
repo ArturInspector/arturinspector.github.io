@@ -4,6 +4,7 @@ import { lighter } from './lod.js';
 import { paint, box, rod, rnd, board } from './dressing.js';
 import { cyl, ball, join, pick, umbrella, stool } from './busy.js';
 import { Game } from './yardGame.js';
+import { PLACES, PVAR, crewsOf, showPlaces } from './places.js';
 
 // The third layer of a living street: what people make of the empty ground. Along every street and walk the bare rectangles are
 // looked for (no wall, tree, path or thing in them) and filled with a small market under tarpaulins, a row of iron garages, a tyre
@@ -167,7 +168,7 @@ function pitch() {
 }
 
 // name: half width, half depth, share on a big street, on a small one, by a walk; how near another of its kind may stand
-const SETS = { bazaar: [5.1, 2.5, 22, 17, 1, 160], tyres: [3.9, 2.9, 16, 8, 0, 260], yurt: [3.7, 4.0, 14, 4, 5, 260], garage: [9.7, 3.3, 0, 26, 3, 90], work: [5.0, 2.9, 6, 14, 1, 170], tea_summer: [5.3, 2.4, 16, 12, 12, 150], pitch: [9.6, 5.6, 4, 12, 14, 240], picnic_summer: [1.7, 1.4, 0, 4, 44, 55], flock: [7.0, 5.2, 0, 0, 0, 420] };
+const SETS = { bazaar: [5.1, 2.5, 22, 17, 1, 160], tyres: [3.9, 2.9, 16, 8, 0, 260], yurt: [3.7, 4.0, 14, 4, 5, 260], garage: [9.7, 3.3, 0, 26, 3, 90], work: [5.0, 2.9, 6, 14, 1, 170], tea_summer: [5.3, 2.4, 16, 12, 12, 150], pitch: [9.6, 5.6, 4, 12, 14, 240], picnic_summer: [1.7, 1.4, 0, 4, 44, 55], flock: [7.0, 5.2, 0, 0, 0, 420], ...PLACES };   // lots.json knows them by number: new ones go to the end
 const STEP = 1.5;    // metres between the soundings across a street
 
 // `baked`: the places found last time (web-assets/uptown/lots.json: kind, x, z, yaw, variant). Looking for them takes seconds, so the
@@ -200,7 +201,8 @@ export function lots(dr, F, mat, lists, baked) {
     flock(x, z, yaw, s) { out.sheep.push([x, z]); post(x, z, yaw, 5.6, -4.4 * (rnd(s, 1) < 0.5 ? 1 : -1), -PI / 2, { act: 1, sex: 'm', kalpak: 1 }); },
     pitch(x, z, yaw, s) { out.games.push(new Game(x, z, yaw, 8.0, 4.5, posts, s, 6)); for (let i = 0; i < 3; i++) if (rnd(s, i + 7) < 0.7) post(x, z, yaw, -3 + i * 2.6, 5.35, PI + (rnd(i, s) - 0.5) * 0.5, { act: 1, pose: i % 2 ? 'talk' : null }); },
   };
-  const VAR = { flock: 1, bazaar: 1, garage: 3, tea_summer: 2, picnic_summer: 3, tyres: 2, work: 1, yurt: 1, pitch: 1 }, gar = [0, 1, 2].map((v) => garages(v * 3 + 1)); out.open = gar.map((g) => g[1]);
+  Object.assign(crews, crewsOf({ post, solid, spot, lamp, posts, out }));
+  const VAR = { flock: 1, bazaar: 1, garage: 3, tea_summer: 2, picnic_summer: 3, tyres: 2, work: 1, yurt: 1, pitch: 1, ...PVAR }, gar = [0, 1, 2].map((v) => garages(v * 3 + 1)); out.open = gar.map((g) => g[1]);
   const names = Object.keys(SETS);
   // tries what suits the place, from the street inwards; it looks at the street, sometimes at right angles to it
   const settle = (X, Z, rx, rz, col, reach, seed, way) => {
@@ -211,7 +213,7 @@ export function lots(dr, F, mat, lists, baked) {
     if (any < 2.6) return null;
     const all = names.reduce((s, k) => s + SETS[k][col], 0), edge = col === 3 && (Z > 6100 || X < -1050 || X > 2750);   // sheep only where the city ends
     for (let t = edge ? -1 : 0; t < 3; t++) {
-      let v = t < 0 ? 1e9 : rnd(seed + t * 7.1, X * 0.31 + Z * 0.17) * all, k = 0; while (k < names.length - 1 && (v -= SETS[names[k]][col]) > 0) k++;
+      let v = rnd(seed + t * 7.1, X * 0.31 + Z * 0.17) * all, k = 0; if (t < 0) k = names.indexOf('flock'); else while (k < names.length - 1 && (v -= SETS[names[k]][col]) > 0) k++;
       const n = names[k], [w, dd, , , , apart] = SETS[n]; if ((t >= 0 && !SETS[n][col]) || any < dd * 2 - STEP || near(n, X, Z, apart)) continue;
       for (const side of w > dd * 1.6 ? [0, 1] : [0]) for (let i = 0, got = 0; i < n0 && got < 3; i++) {
         const deep = side ? w : dd; if (run[i] < deep * 2 - STEP) continue; got++;
@@ -252,6 +254,8 @@ export function lots(dr, F, mat, lists, baked) {
   { const [goals, earth] = pitch(); F('LT_pitch', [[{ geometry: goals, material: mat }]], L.pitch, 260, 80); F('LT_earth_summer', [[{ geometry: earth, material: mat }]], L.pitch, 170, 60); }
   F('LT_yurt', lit(yurt(), 0.45, [...ring, [[0.95, 2.44, 2.75], [2.75, 2.3, 3.2], 6, 0.12]], sign('kymyz')), L.yurt.map(([x, z, y]) => [...spot(x, z, y, 0, -0.7), y]), 300, 60); F('LT_work', two(yardWork(3), 0.35), L.work, 220, 36);
 
+  showPlaces({ F, two, by, L, sign, spot });
+
   // ---- the yards: teams on the boarded pitches, old men in the summer-houses, women at the lines, parents by the slides
   (dr.yards || []).forEach(([x, z, yaw, k], n) => {
     const s = n * 1.37;
@@ -261,6 +265,8 @@ export function lots(dr, F, mat, lists, baked) {
     else if (k === 0) { for (let i = 0; i < 4; i++) if (rnd(n, i + 6) < 0.55) post(x, z, yaw, -2.6 + i * 1.7, 4.0 + 0.3 * rnd(i, n), PI + (i % 2 ? 0.8 : -0.8), { act: 1, pose: i % 2 ? 'talk' : null }); }
   });
   lists.stall[1].forEach(([x, z, yaw]) => { const q = spot(x, z, yaw, -0.4, 0.3); out.smoke.push([q[0], 2.5, q[1], 0.8, 0]); });
+  // every third of those who just stand looks at a telephone
+  for (const q of posts) if (q.act && !q.pose && !q.seller && !q.step && !q.kalpak && rnd(q.x * 1.3, q.z * 0.7) < 0.36) q.pose = 'phone';
   for (const k of names) out.count[k] = L[k].length; out.count.games = out.games.length; out.places = L; dr.stats.lots = out.count; dr.stats.lotsMs = [Math.round(t1 - t0), Math.round(performance.now() - t1)];
   return out;
 }

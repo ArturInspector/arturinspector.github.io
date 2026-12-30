@@ -4,8 +4,11 @@ import * as THREE from 'three';
 // They are worked out once from the idle clip by bending arms and legs to where they have to be (metres from the ground under
 // the person, +z ahead, +x to his left) and kept as ordinary clips, so the near skeleton and the baked far people use the same ones.
 //   from: first frame in the baked textures (after 16 of walking, 8 of standing, 1 of sitting), n: frames
-export const POSES = { run: { from: 25, n: 8 }, pedal: { from: 33, n: 8 }, talk: { from: 41, n: 8 }, moped: { from: 49, n: 1 }, kick: { from: 50, n: 1 }, floor: { from: 51, n: 1 } };
-export const POSE_FRAMES = 27;
+export const POSES = { run: { from: 25, n: 8 }, pedal: { from: 33, n: 8 }, talk: { from: 41, n: 8 }, moped: { from: 49, n: 1 }, kick: { from: 50, n: 1 }, floor: { from: 51, n: 1 }, phone: { from: 52, n: 1 }, pull: { from: 53, n: 8 }, sweep: { from: 61, n: 8 } };
+export const POSE_FRAMES = 44;
+// a broom in the hands: its top and its tip for the phase k of `sweep`, metres before the person (held.js draws it there)
+export const broomAt = (k) => { const u = Math.sin(k * Math.PI * 2), v = Math.max(0, Math.cos(k * Math.PI * 2)); return [[-0.16 - 0.05 * u, 1.34, 0.20], [0.10 + 0.50 * u, 0.05 + 0.07 * v * v, 0.86 - 0.10 * Math.abs(u)]]; };
+export const PHONE = [-0.075, 1.235, 0.335];
 
 const V = () => new THREE.Vector3(), a = V(), b = V(), c = V(), d = V(), e = V(), p = V(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
@@ -53,6 +56,15 @@ export function makePoses(root, clips) {
     moped: clip('moped', 1, () => { seat(0.80, -0.20); lean(0.10); leg('L', 0.12, 0.30, 0.20, 0.3); leg('R', 0.12, 0.30, 0.20, 0.3); arm('L', 0.36, 1.14, 0.215); arm('R', 0.36, 1.14, 0.215); }),
     kick: clip('kick', 1, () => { seat(hip.y + 0.13, -0.10); lean(0.07); leg('L', 0.035, 0.175, 0.04, 0.12); leg('R', 0.045, 0.175, -0.25, 0.12); arm('L', 0.21, 1.17, 0.26, 0.55, -0.8); arm('R', 0.21, 1.17, 0.26, 0.55, -0.8); }),
     floor: clip('floor', 1, () => { seat(0.12, 0); lean(0.16); leg('L', 0.13, 0.0, 0.46, 0.2, 0.05); leg('R', 0.20, 0.0, 0.34, 0.5, 0.05); arm('L', 0.17, 0.50, 0.30, 0.7, -0.4); arm('R', 0.24, 0.42, 0.26, 0.7, -0.4); }),
+    phone: clip('phone', 1, () => { seat(hip.y - 0.01, hip.z); spin(by.Neck, q0.setFromAxisAngle(X, 0.42)); leg('L', 0.12, 0, 0.06, 0.2); leg('R', 0.10, 0, -0.04, 0.2); arm('R', -PHONE[0] + 0.012, PHONE[1] - 0.075, PHONE[2] - 0.03, 0.45, -0.9); arm('L', 0.20, 0.86, 0.10, 0.6, -0.4, -0.6); }),
+    pull: clip('pull', POSES.pull.n, (k) => {   // up fast, down slowly, legs crossed behind
+      const w = k < 0.4 ? 0.5 - 0.5 * Math.cos(k / 0.4 * Math.PI) : 0.5 + 0.5 * Math.cos((k - 0.4) / 0.6 * Math.PI), y = hip.y + 0.36 + 0.36 * w, sway = 0.03 * Math.sin(k * Math.PI * 2);
+      seat(y, -0.06 + sway); lean(-0.05 - 0.08 * w, 1.2); leg('L', 0.06, y - 0.80, -0.36 + sway, 0.1, -0.7); leg('R', 0.03, y - 0.77, -0.44 + sway, 0.1, -0.7); arm('L', 0.29, 2.30, 0.02, 0.9, -0.5, -0.25); arm('R', 0.29, 2.30, 0.02, 0.9, -0.5, -0.25);
+    }),
+    sweep: clip('sweep', POSES.sweep.n, (k) => {
+      const [T, P] = broomAt(k), u = Math.sin(k * Math.PI * 2), at = (f) => T.map((v, i) => v + (P[i] - v) * f), a = at(0.07), b = at(0.42); seat(hip.y - 0.03, hip.z - 0.03); lean(0.24, 0.3); spin(by.Spine, q0.setFromAxisAngle(Y, u * 0.16)); leg('L', 0.15, 0, 0.12, 0.3); leg('R', 0.13, 0, -0.12, 0.3);
+      arm('R', -a[0], a[1], a[2] - 0.04, 0.8, -0.5); arm('L', b[0], b[1] + 0.03, b[2] - 0.05, 0.7, -0.7);
+    }),
     talk: clip('talk', POSES.talk.n, (k) => {   // one hand explains, the other joins in at the end of the phrase; weight goes from foot to foot
       const w = k * Math.PI * 2, u = Math.sin(w), v = Math.max(0, Math.sin(w - 1.4));
       seat(hip.y - 0.015, hip.z); spin(by.Spine, q0.setFromAxisAngle(Y, u * 0.07)); for (const s of ['L', 'R']) leg(s, 0.11, 0, s === 'L' ? 0.05 : -0.03, 0.15);
