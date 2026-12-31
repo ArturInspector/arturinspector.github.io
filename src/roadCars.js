@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, lerpAngle } from './config.js';
 import { getCarShadowParts } from './cars.js';
+import { weigh } from './impact.js';
 
 // Cars with a mind of their own among the traffic: police and the wedding. They follow a line of points and push through.
 export class RoadCars {
@@ -24,12 +25,28 @@ export class RoadCars {
     return c;
   }
 
+  // a body made elsewhere (rescue.js): { g, len, wid, hgt, kg }
+  adopt(o, x, z, yaw) { const c = { ...o, e: { fleet: { info: { kg: o.kg } } }, x, z, yaw, v: 0, path: [], i: 0, stuck: 0, back: 0, jams: 0 }; this.scene.add(c.g); this.cars.push(c); this.pose(c, 1); return c; }
+
   remove(c) { const i = this.cars.indexOf(c); if (i >= 0) this.cars.splice(i, 1); this.scene.remove(c.g); }
 
   pose(c, dt) {
     const y = this.physics.groundHeight(c.x, c.z);
     c.y = c.y === undefined ? y : c.y + (y - c.y) * Math.min(1, dt * 12);
     c.g.position.set(c.x, c.y, c.z); c.g.rotation.set(0, c.yaw, 0);
+  }
+
+  // as bodies for impact.js: a blow slows them, throws them sideways and turns them, then they catch themselves
+  bodies(x, z, R, out) {
+    for (const c of this.cars) {
+      const r = R + c.len / 2; if (c === this.self || (c.x - x) ** 2 + (c.z - z) ** 2 > r * r) continue;
+      const s = Math.sin(c.yaw), k = Math.cos(c.yaw), m = weigh(c.e.fleet?.info?.kg, c.len, c.wid, c.hgt), b = c.body ??= {
+        m, i: (m * (c.len ** 2 + c.wid ** 2)) / 12, hw: c.wid / 2 - 0.04, hl: c.len / 2 - 0.02, shift: (dx, dz) => { c.x += dx; c.z += dz; b.x += dx; b.z += dz; },
+        struck: (jx, jz, px, pz, v) => { const sn = Math.sin(c.yaw), cs = Math.cos(c.yaw), dx = jx / m, dz = jz / m; c.v += dx * sn + dz * cs; c.slip = clamp((c.slip || 0) + dx * cs - dz * sn, -14, 14); c.spin = clamp((c.spin || 0) + ((pz - c.z) * jx - (px - c.x) * jz) / b.i, -4, 4); c.touched = v; b.vx += dx; b.vz += dz; },
+      };
+      b.x = c.x; b.z = c.z; b.yaw = c.yaw; b.vx = s * c.v + k * (c.slip || 0); b.vz = k * c.v - s * (c.slip || 0); b.va = c.spin || 0; out.push(b);
+    }
+    return out;
   }
 
   // others run into them the way they run into traffic
@@ -79,7 +96,8 @@ export class RoadCars {
     const rate = clamp(turn * 3.2, -1, 1) * Math.min(1.7, Math.abs(c.v) * 0.24) * (back ? -1 : 1);
     c.yaw += rate * dt; c.g.rotation.z = -rate * c.v * 0.006;
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), x0 = c.x, z0 = c.z, h = c.len / 2 - 0.9;
-    let x = c.x + fx * c.v * dt, z = c.z + fz * c.v * dt;
+    const slip = c.slip || 0; let x = c.x + (fx * c.v + fz * slip) * dt, z = c.z + (fz * c.v - fx * slip) * dt;
+    if (slip || c.spin) { c.yaw += c.spin * dt; const f = Math.max(0, 1 - (6.5 * dt) / Math.max(Math.abs(slip), 1e-3)), g = Math.max(0, 1 - (4.5 * dt) / Math.max(Math.abs(c.spin), 1e-3)); c.slip = slip * f; c.spin *= g; }
     this.self = c;
     for (const o of [h, -h]) {
       const px = x + fx * o, pz = z + fz * o;
