@@ -74,6 +74,7 @@ import { Workshop } from './workshop.js';
 import { Taxi } from './taxi.js';
 import { BigMap } from './bigMap.js';
 import { Fists } from './fists.js';
+import { CarWear } from './carWear.js';
 import { HeroMotion } from './heroMotion.js';
 import { Reactions } from './reactions.js';
 import { StreetEvents } from './events.js';
@@ -291,7 +292,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let fists = null, events = null, rescue = null, snacks = null, treasure = null, stunts = null, reactions = null, theft = null, blast = null, health = null, workshop = null, taxi = null, bigMap = null, ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
+  let wear = null, fists = null, events = null, rescue = null, snacks = null, treasure = null, stunts = null, reactions = null, theft = null, blast = null, health = null, workshop = null, taxi = null, bigMap = null, ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -1004,8 +1005,10 @@ async function boot() {
     fx.sparks(d.x, d.y, d.z, car.vx, car.vz, Math.min(40, Math.round(v * 3)), 2.4);
     if (v > 5) chaos.debris.spray('box', Math.min(26, Math.round(v * 2)), d, { x: car.vx * 0.6, z: car.vz * 0.6 }, 1.8, 2.6, (i) => [0.02 + (i % 3) * 0.012, 0.006, 0.03 + (i % 4) * 0.012, [0xd8dde0, 0x24262a, 0xb03020][i % 3]]);
     for (let i = 0; i < Math.min(5, v); i++) fx.puff('dust', d.x, d.y, d.z, car.vx * 0.3, 0.5, car.vz * 0.3, 1, 0.6);
+    wear?.dent(d, v);      // glass, a bumper, a tyre (carWear.js)
   };
   chaos = new Chaos({ scene, physics, player, bike, car, crowd, life, builder, audio, dialogue, delivery });
+  wear = new CarWear({ car, chaos, fx, hud });
   if (FX_CFG.kit) podezd = new Podezd({ builder, physics, player, camera, sfx: chaos.sfx });
   roads = new RoadCars({ scene, physics, nav, life, carLib });
   ask = new Ask(); const menus = () => hud.phoneOpen || hud.helpOpen || settings.open;
@@ -1073,7 +1076,7 @@ async function boot() {
   stunts = new Stunts({ scene, physics, player, car, bike, life, chaos, audio, fx, dialogue, hud, race: () => race });
   reactions = new Reactions({ player, car, bike, crowd, chaos, blast, physics, off: () => Boolean(race?.on || health.out || physics.indoors) });
   hud.tip = () => snacks.hint(); hud.canHit = () => fists.near || Boolean(snacks.at); hud.buying = () => Boolean(snacks.at) && !fists.mad.size;
-  Object.assign(window.__CHUY__.dbg, { fists, events, rescue, snacks, treasure, stunts, reactions });
+  Object.assign(window.__CHUY__.dbg, { wear, fists, events, rescue, snacks, treasure, stunts, reactions });
   Object.assign(window.__CHUY__.dbg, { street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race, theft, blast, health, workshop, taxi, bigMap });
   const city = CITY ? new CityLight(renderer, physics.polys, crowns) : null;
   if (city) { cityUniforms.uCity.value.z = 1; window.__CITYU__ = cityUniforms; Object.assign(window.__CHUY__.dbg, { city, cityU: cityUniforms.uCity.value }); }
@@ -1247,7 +1250,7 @@ async function boot() {
       theft.update(dt); health.update(dt, dtReal);
       police.update(dt); workshop.update(dt); taxi.update(dt);
       wild.update(dt); race.update(dt); rideSave(dt);
-      fists.update(dt); events.update(dt); rescue.update(dt); snacks.update(dt); treasure.update(dt); stunts.update(dt); reactions.update(dt);
+      fists.update(dt); wear?.step(dt); events.update(dt); rescue.update(dt); snacks.update(dt); treasure.update(dt); stunts.update(dt); reactions.update(dt);
       for (const u of rescue.units) hud.blips.push({ x: u.c.x, z: u.c.z, c: u.kind === 'ambulance' ? '#ffffff' : '#ff7a3a', big: 1 });
       if (!pause.open && !hud.phoneOpen) ask.update(dt);
       for (const c of police.cops) hud.blips.push({ x: c.x, z: c.z, c: '#4b8cff' });

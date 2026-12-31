@@ -145,7 +145,7 @@ export class PlayerCar {
   // as good as new: the sheet metal, the lamps, the engine
   mend() {
     if (this.dead && this.hero) for (const o of [...this.hero.body.children, ...this.wheels.map((w) => w.pivot)]) { o.visible = true; o.traverse((m) => { if (m.userData.was) { m.material = m.userData.was; m.userData.was = null; } }); }      // was burnt out (blast.js)
-    this.dents.mend(); this.broken = null; this.bent = null; this.look = null; this.hero?.dirty(0.3); this.harm = 0; this.dead = false; }
+    this.dents.mend(); this.broken = null; this.bent = null; this.look = null; this.hero?.dirty(0.3); this.harm = 0; this.dead = false; this.wear?.mend(); }
 
   // v m/s: with the wheels and the gearbox already at that speed
   reset(v = 0) { this.drive.reset(v); this._rev = false; }
@@ -358,7 +358,7 @@ export class PlayerCar {
       w.pivot.rotation.order = 'YXZ';
       w.pivot.rotation.y = w.front ? this.steer : 0;
       w.pivot.rotation.x = this._spin[i];
-      w.pivot.position.y = w.basePos.y + clamp(w.gy - this.root.position.y, this.air ? -0.9 : -0.16, this.air ? 0.9 : 0.16);
+      w.pivot.position.y = w.basePos.y + clamp(w.gy - this.root.position.y, this.air ? -0.9 : -0.16, this.air ? 0.9 : 0.16) - (this.flat?.[i] ? 0.045 : 0);      // a cut tyre: on the rim
     }
 
     // rubber: dark on dry asphalt, faint in the wet, a scrape through snow

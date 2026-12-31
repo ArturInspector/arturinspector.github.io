@@ -110,7 +110,7 @@ export class Patrol {
     const odds = (0.22 - 0.14 * clamp(v / 12, 0, 1)) * (1 - 0.5 * clamp(d / 40, 0, 1)) * (drives ? 0.8 : 1) * k;
     if (Math.random() < odds) {
       this.stats.hits++; this._tracer(ox, oy, oz, me.x, ty, me.z); this.health.hurt(HURT); P.addShake(0.22);
-      if (P.driving) { this.fx.sparks(me.x - dx * 0.9, ty, me.z - dz * 0.9, -dx * 3, -dz * 3, 5, 1.4); this.sfx.crack('metal', me.x, me.z, 0.5); } else { if (this.fists) { this.fists.sore = 1; this.fists.up = Math.max(this.fists.up, 0.6); } if (!P.biking) { P.vx += dx * 1.4; P.vz += dz * 1.4; } this.sfx.punch?.(me.x, me.z, 0.7); }
+      if (P.driving) { this.fx.sparks(me.x - dx * 0.9, ty, me.z - dz * 0.9, -dx * 3, -dz * 3, 5, 1.4); this.sfx.crack('metal', me.x, me.z, 0.5); if (Math.random() < 0.14) this.car?.wear?.pop(); } else { if (this.fists) { this.fists.sore = 1; this.fists.up = Math.max(this.fists.up, 0.6); } if (!P.biking) { P.vx += dx * 1.4; P.vz += dz * 1.4; } this.sfx.punch?.(me.x, me.z, 0.7); }
       return true;
     }
     // past him: to one side, on into the road or a wall behind

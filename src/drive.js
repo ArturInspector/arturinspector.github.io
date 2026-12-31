@@ -65,7 +65,7 @@ export class Drive {
 
     for (let k = 0; k < 4; k++) {
       const { x: a, z: b } = wh[k].basePos, X = car.root.position.x + fz * a + fx * b, Z = car.root.position.z - fx * a + fz * b;
-      const h = wh[k].gy || 0; tyreOn(W[k], car.underfoot ? car.underfoot.at(X, Z, h) : null, h, car.snow, car.wet, iceOk && car.snow > 0.3 ? iceAt(X, Z) : 0, S.off || 0); W[k].mu *= lerp(S.grip * this.road, 1, W[k].loose);
+      const h = wh[k].gy || 0; tyreOn(W[k], car.underfoot ? car.underfoot.at(X, Z, h) : null, h, car.snow, car.wet, iceOk && car.snow > 0.3 ? iceAt(X, Z) : 0, S.off || 0); W[k].mu *= lerp(S.grip * this.road, 1, W[k].loose); if (car.flat?.[k]) { W[k].mu *= 0.58; W[k].rr += 0.075; }      // a cut tyre (carWear.js): it holds worse and drags
       W[k].slide = 0;
     }
     const mu = (W[0].mu + W[1].mu) / 2, earth = (W[0].loose + W[1].loose + W[2].loose + W[3].loose) / 4, free = S.loose * clamp((mu / (S.grip * this.road) - 0.45) / 0.55, 0.22, 1) + earth * 0.14; this.earth = earth;      // on a wet road the electronics are stricter
