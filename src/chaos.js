@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Breakables, FILL } from './breakables.js';
+import { STEP } from './impact.js';
 import { Debris, pieces } from './debris.js';
 import { Ragdoll, ragBones } from './ragdoll.js';
 import { Sfx } from './sfx.js';
@@ -64,9 +65,15 @@ export class Chaos {
     if (spd < 2) return;
     const s = Math.sign(V.speed) || 1, fx = car ? car.vx / (spd || 1) : Math.sin(V.yaw) * s, fz = car ? car.vz / (spd || 1) : Math.cos(V.yaw) * s, y = V.position.y;
     if (y < -1.2) return;
-    const nose = car ? (car.impact.hull?.f || 2.4) - 0.65 : bike.ride.AF - 0.3, rad = car ? 0.95 : 0.5;
+    const nose = car ? (car.impact.hull?.f || 2.4) - 0.65 : bike.ride.AF - 0.3, rad = car ? 0.95 : 0.5, T = (this._touch ??= []);
+    const px = V.position.x + fx * (nose + spd * dt), pz = V.position.z + fz * (nose + spd * dt);
+    if (car) {      // a kerb stone, a low border: the car rolls over it (impact.js, STEP) and only feels it
+      let low = null; for (const c of this.breaks.physics.touching(px, pz, 0.8, y, T)) if (!c.lv && c.top <= y + STEP && c.top > y + 0.14) { low = c; break; }
+      if (low && low !== this._low) { car.jarred(-Math.min(9, 2.5 + spd * 0.35), rnd(3)); car.vx *= 0.97; car.vz *= 0.97; this.sfx.punch?.(px, pz, Math.min(1, 0.35 + spd * 0.03)); P.addShake(Math.min(0.2, spd * 0.012)); }
+      if (low || (this._lowT = (this._lowT || 0) + dt) > 0.4) { this._low = low; this._lowT = 0; }
+    }
     for (let k = 0; k < 3; k++) {
-      const r = this.breaks.near(V.position.x + fx * (nose + spd * dt), V.position.z + fz * (nose + spd * dt), rad);
+      const r = this.breaks.near(px, pz, rad) || (car ? this.breaks.ahead(px, pz, rad, y, spd, T) : null);
       if (!r || (r.kind.car && bike) || spd < r.kind.v * (car ? 0.7 : 1)) return;
       this.smash(r, fx * spd, fz * spd, Boolean(car));
       const keep = car ? 0.6 + r.kind.keep * 0.4 : r.kind.keep;
@@ -93,7 +100,8 @@ export class Chaos {
       const half = sh.bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
       if (kind.car) {      // a pole goes over from the bottom, it does not fly
         const g = new THREE.Group(); whole.forEach((geo, i) => { const n = new THREE.Mesh(geo, sh.parts[i].material); n.castShadow = true; g.add(n); });
-        this.debris.body(g, half.clone().set(0.12, half.y, 0.12), mid, rot, v.set(vx * 0.22, 0.6, vz * 0.22), w.set(vz, 0, -vx).normalize().multiplyScalar(1.1), 60);
+        g.children.forEach((n) => n.scale.copy(scl));
+        this.debris.body(g, half.clone().set(0.12, half.y * scl.y, 0.12), mid, rot, v.set(vx * 0.22, 0.6, vz * 0.22), w.set(vz, 0, -vx).normalize().multiplyScalar(kind.tree ? 0.8 : 1.1), 60);
       } else fly(whole.map((geo, i) => [geo, sh.parts[i].material]), c, half, 2.4 + spd * 0.2);
     }
     const at = { x: mid.x, y: mid.y + 0.2, z: mid.z };
@@ -109,7 +117,7 @@ export class Chaos {
     this.score(kind.name, kind.pts, mid);
     if (kind.in === 'money') { this.delivery.spend(-300); this.bark('say_money'); } else this.bark(kind.owner ? 'say_owner' : 'say_broke', 7);
     if (kind.owner) this.slow(0.5, 0.35);
-    this.emit('crime', kind.owner || kind.in === 'money' ? 0.7 : 0.18, mid);
+    this.emit('crime', kind.owner || kind.in === 'money' ? 0.7 : r.loose ? 0.06 : 0.18, mid);
     return mid;
   }
 

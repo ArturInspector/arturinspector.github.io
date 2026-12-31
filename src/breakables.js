@@ -48,6 +48,7 @@ export const FILL = {
   coffee: (i) => (i % 3 ? ['ball', 0.03, 0.02, 0.03, 0x3a2216] : ['box', 0.07, 0.1, 0.07, 0xe8e4da]),
 };
 
+const SOFT = /Shade|Shadow|Far|Blob|Proxy|Glow|Halo|Beam|Light$/;      // goes with the thing, but is not the thing: its shadow, its far picture, its glow
 const CELL = 6, key = (x, z) => Math.floor(x / CELL) * 20011 + Math.floor(z / CELL);
 const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), f = new THREE.Vector3();
 
@@ -58,7 +59,8 @@ export class Breakables {
     const again = (set) => () => { set._lastX = set._x = 1e9; if (set.pick) set.pick.fill(-2); };
     // far under the ground and of no size: every kind of set skips it by itself
     const sink = (arr, i) => { for (let k = 0; k < 11; k++) arr[i * 16 + k] = 0; arr[i * 16 + 13] = -900; };
-    const lists = [...builder.lodSets, ...builder.lodSets.flatMap((l) => l.fields || [])];
+    const lists = [...builder.lodSets, ...builder.lodSets.flatMap((l) => [...(l.fields || []), ...(l.treeNear || [])])];
+    this._sources(lists, culls, scene, sink, again);
     for (const set of lists) {
       const parts = set.mats && set.levels.find((l) => l.parts?.length)?.parts;
       if (!parts) continue;
@@ -87,6 +89,89 @@ export class Breakables {
   }
 
   _kind(name) { return name ? KINDS.find(([re]) => re.test(name))?.[1] : null; }
+
+  // ---------------------------------------------------------------- everything else that stands in the street
+  // The list above names what breaks in its own way. The rest (a tree, a pole, a sign, a fence, a swing) has only a collider and
+  // instances somewhere in the scene: nothing is indexed, the instances are looked for at the moment a car is about to hit one.
+  _sources(lists, culls, scene, sink, again) {
+    const S = this.src = [], seen = new Set(), by = new Map(), skip = /^GR_|^Tufts|Stone|Rock|Aryk|aryk|Kerb|kerb|earth|Bridge|Rail|Wire|Water/;
+    for (const set of lists) {
+      if (!set.mats || !set.n) continue;
+      for (const l of set.levels || []) for (const p of l.parts || []) if (p.mesh) seen.add(p.mesh);
+      const parts = set.levels?.find((l) => l.parts?.length)?.parts, name = set.name || (parts?.[0]?.name || '').replace(/_L\d$/, '');
+      if (!name || skip.test(name) || this._kind(name)) continue;
+      const a = by.get(set.mats); if (a) a.push(set); else by.set(set.mats, [set]);      // the near trees, their shadows and their far pictures share one list
+      S.push({ name, arr: set.mats, n: set.n, parts: parts || [], hide: (i) => { sink(set.mats, i); for (const o of by.get(set.mats)) { if (o.grid) o._x = 1e9; else again(o)(); } } });
+    }
+    for (const c of culls) for (const st of c.sets) {
+      seen.add(st.o); if (st.far) seen.add(st.far);
+      if (skip.test(st.o.name) || this._kind(st.o.name)) continue;
+      S.push({ name: st.o.name, arr: st.src, n: st.n, parts: [{ geometry: st.o.geometry, material: st.o.material }], hide: (i) => { sink(st.src, i); st.at[i * 4 + 1] = 1e7; st.sig = -1; c._x = 1e9; } });
+    }
+    scene.traverse((o) => {
+      if (!o.isInstancedMesh || seen.has(o) || o.count < 1 || o.count > 60000 || o.instanceMatrix.usage !== THREE.StaticDrawUsage || skip.test(o.name) || this._kind(o.name)) return;
+      o.updateMatrixWorld(); const e = o.matrixWorld.elements, flat = Math.abs(e[0] - 1) + Math.abs(e[5] - 1) + Math.abs(e[10] - 1) + Math.abs(e[12]) + Math.abs(e[13]) + Math.abs(e[14]) < 1e-4;
+      S.push({ name: o.name || o.parent?.name || '', arr: o.instanceMatrix.array, n: o.count, parts: [{ geometry: o.geometry, material: o.material }], world: flat ? null : o.matrixWorld.clone(), inv: flat ? null : o.matrixWorld.clone().invert(),
+        hide: (i) => { sink(o.instanceMatrix.array, i); o.instanceMatrix.needsUpdate = true; } });
+    });
+  }
+
+  // what the collider c is in the picture: every instance that stands on it. null: it is drawn as a part of something bigger
+  _find(c) {
+    const box = c.hx !== undefined, x = box ? c.cx : c.x, z = box ? c.cz : c.z, R = box ? Math.min(1.6, Math.max(c.hx, c.hz) * 0.7 + 0.3) : c.r + 0.35, hits = [];
+    for (const s of this.src) {
+      let qx = x, qz = z; if (s.inv) { p.set(x, 0, z).applyMatrix4(s.inv); qx = p.x; qz = p.z; }
+      const a = s.arr;
+      for (let i = 0, o = 12, n = s.n; i < n; i++, o += 16) {
+        const dx = a[o] - qx; if (dx > R || dx < -R) continue;
+        const dz = a[o + 2] - qz; if (dz > R || dz < -R || a[o + 1] < -800) continue;
+        hits.push([s, i, dx * dx + dz * dz + (SOFT.test(s.name) || !s.parts.length ? 100 : 0)]);
+      }
+    }
+    if (!hits.length) return null;
+    hits.sort((a, b) => a[2] - b[2]);
+    const [s, i, d] = hits[0]; if (d >= 100) return null;
+    const M = new Float32Array(16); for (let k = 0; k < 16; k++) M[k] = s.arr[i * 16 + k];
+    if (s.world) m.fromArray(M).premultiply(s.world).toArray(M);
+    // only what stands on the very same spot goes with it: its shadow, its far picture, its second mesh
+    const own = hits.filter((h) => { const a = h[0].arr, o = h[1] * 16; return h[0] === s ? h[1] === i : Math.hypot(a[o + 12] - s.arr[i * 16 + 12], a[o + 14] - s.arr[i * 16 + 14]) < 0.35 && !h[0].inv === !s.inv; });
+    return { name: s.name, parts: [...new Set([s, ...own.map((h) => h[0])])].filter((q) => q.parts.length && !SOFT.test(q.name)).flatMap((q) => q.parts), hides: [() => s.hide(i), ...own.map((h) => () => h[0].hide(h[1]))], m: M, x: M[12], z: M[14] };
+  }
+
+  // May a car take this collider down, and how fast must it go. null: it is a wall
+  _loose(c) {
+    if (c.kindL !== undefined) return c.kindL;
+    const box = c.hx !== undefined, h = c.top - (c.bottom || 0); let k = null;
+    if (c.lv || c.pk || c.solid) k = null;
+    else if (!box) {
+      if (c.r <= 0.14) k = { name: 'Дорожный знак', v: 3.5, keep: 0.9, snd: 'metal', pts: 40, pole: 1 };
+      else if (c.r <= 0.62 && c.top >= 7.5) k = { name: 'Столб', v: 7, keep: 0.55, snd: 'metal', pts: 100, pole: 1 };
+      else if (c.r <= 0.62 && c.top >= 4) k = { name: 'Дерево', v: c.r > 0.3 ? 12 : 9, keep: c.r > 0.3 ? 0.2 : 0.4, snd: 'wood', pts: 120, pole: 1, tree: 1 };
+      else if (c.r <= 0.75 && h <= 2.6) k = { name: 'Тумба', v: 5, keep: 0.6, snd: 'stone', pts: 50 };
+    } else {
+      const a = c.hx * 2, b = c.hz * 2, thin = Math.min(a, b), long = Math.max(a, b);
+      if (thin <= 0.45 && long <= 13 && h <= 2.7) k = { name: 'Забор', v: long > 6 ? 11 : 6, keep: long > 6 ? 0.35 : 0.6, snd: long > 6 ? 'stone' : 'metal', pts: 60, cells: long > 6 ? [1, 2, 6] : null };
+      else if (a * b <= 3.4 && h <= 2.7) k = { name: 'Препятствие', v: 5.5, keep: 0.55, snd: 'metal', pts: 50 };
+    }
+    return (c.kindL = k);
+  }
+
+  // the first thing ahead of a car that goes fast enough to take it down. spd: m/s
+  ahead(x, z, rad, y, spd, list) {
+    for (const c of this.physics.touching(x, z, rad, y, list)) {
+      const k = this._loose(c); if (!k || spd < k.v * 0.7 || c.top <= y + 0.62) continue;
+      if (c.seen === undefined) c.seen = this._find(c) || null;      // looked for once: a miss stays a wall
+      if (!c.seen) { c.kindL = null; continue; }
+      const f = c.seen; let kind = k;
+      if (/Tree|Spruce|Thuja|Poplar|Birch|Shrub|Hedge|Bush/i.test(f.name)) kind = /Shrub|Hedge|Bush/i.test(f.name) ? { name: 'Куст', v: 3, keep: 0.85, snd: 'wood', pts: 20 } : k.tree ? k : { ...k, name: 'Дерево', snd: 'wood', pole: 1, tree: 1 };
+      else if (/Lamp|Lantern|Pole|Flag|Mast/i.test(f.name)) kind = { ...k, name: /Flag/i.test(f.name) ? 'Флагшток' : 'Фонарный столб', snd: 'metal', pole: 1, tree: 0 };
+      else if (/Sig|Sign/i.test(f.name)) kind = { ...k, name: /SigPoles/.test(f.name) ? 'Светофор' : 'Дорожный знак', snd: 'metal', pole: 1 };
+      else if (/Fence|Pillar|Gate/i.test(f.name)) kind = { ...k, name: 'Забор' };
+      else if (k.tree) kind = { ...k, name: 'Столб', snd: 'metal', tree: 0 };
+      return { name: f.name, kind: { cells: null, ...kind, car: kind.pole ? 1 : 0 }, parts: f.parts, hides: f.hides, m: f.m, x: f.x, z: f.z, loose: c };
+    }
+    return null;
+  }
 
   _add(name, kind, parts, arr, i, hide) {
     if (Math.hypot(arr[i * 16], arr[i * 16 + 1], arr[i * 16 + 2]) < 0.05) return;      // hidden by another layer of the city
@@ -132,6 +217,13 @@ export class Breakables {
   }
 
   take(r) {
+    if (r.loose) {      // found by its collider (ahead): that collider goes, and whatever else stands on the same spot
+      const c = r.loose, P = this.physics, box = c.hx !== undefined, x = box ? c.cx : c.x, z = box ? c.cz : c.z;
+      for (const h of r.hides) h();
+      for (const i of P._queryGrid(P._cirGrid, x - 0.4, z - 0.4, x + 0.4, z + 0.4)) { const o = P.circles[i]; if (!o.lv && Math.hypot(o.x - x, o.z - z) < 0.3) o.x = 1e7; }
+      if (box) c.cx = 1e7; else c.x = 1e7;
+      return this._shape(r);
+    }
     const k = key(r.x, r.z), a = this.grid.get(k); a.splice(a.indexOf(r), 1);
     for (const h of r.hides) h();
     for (const o of a) if (o.kind.tail && Math.hypot(o.x - r.x, o.z - r.z) < 0.1) for (const h of o.hides) h();

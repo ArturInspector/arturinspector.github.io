@@ -76,12 +76,12 @@ export class Impact {
     for (const b of N) b.box.off = true;                                   // they give way: no walls here
     const over = c.high > 1.15 ? N.splice(0) : null;                       // in the air: above their roofs (stunts)
     if (!over) life?.bodies(P.x, P.z, h.R, P.y, N);
-    const wall = physics.resolveCircle(P.x, P.z, h.R, P.y).hit;
+    const wall = physics.resolveCircle(P.x, P.z, h.R, P.y, STEP).hit;
     if (wall || N.length) for (let turn = 0; turn < 2; turn++) {
       const s = Math.sin(c.yaw), k = Math.cos(c.yaw); H.length = 0;
       for (const [a, b, r] of h.C) {
         const x = P.x + k * a + s * b, z = P.z - s * a + k * b;
-        if (wall) { const w = physics.resolveCircle(x, z, r, P.y), dx = w.x - x, dz = w.z - z, d = Math.hypot(dx, dz); if (w.hit && d > 1e-5) gather(null, x + dx - (dx / d) * r, z + dz - (dz / d) * r, dx / d, dz / d, d); }
+        if (wall) { const w = physics.resolveCircle(x, z, r, P.y, STEP), dx = w.x - x, dz = w.z - z, d = Math.hypot(dx, dz); if (w.hit && d > 1e-5) gather(null, x + dx - (dx / d) * r, z + dz - (dz / d) * r, dx / d, dz / d, d); }
         for (const B of N) if (touch(x, z, r, B, T)) gather(B, T.x, T.z, T.nx, T.nz, T.pen);
       }
       if (!H.length) break;
@@ -116,6 +116,7 @@ export class Impact {
 // Parked cars that were hit. They stand in the city as instances of a field; one that is pushed gets a body, slides on its locked
 // wheels, may push the next one, and stays where it stopped.
 const m4 = new THREE.Matrix4(), rock = new THREE.Matrix4(), e = new THREE.Euler();
+export const STEP = 0.62;      // what is lower than this, a car rolls over: a kerb stone, a border of a flower bed (chaos.js gives the jolt)
 export class Loose {
   constructor(physics) { this.physics = physics; this.live = []; this.moved = []; }
 

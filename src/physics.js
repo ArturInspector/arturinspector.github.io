@@ -209,7 +209,27 @@ export class PhysicsWorld {
   // Push circle (x, z, radius) out of buildings, boxes, and tree/pole circles.
   // y: height of the feet, for the places with two levels (underpass.js)
   // Returns { x, z, hit, nx, nz }
-  resolveCircle(x, z, radius, y) {
+  // Boxes and circles (never the buildings) that a circle touches: what a car may knock down or roll over (breakables.js)
+  touching(x, z, radius, y, out = []) {
+    out.length = 0; const low = y < -1.6;
+    for (const idx of this._queryGrid(this._boxGrid, x - radius, z - radius, x + radius, z + radius)) {
+      const b = this.boxes[idx];
+      if (b.off || b.pk || (b.lv ? y === undefined || y > b.top - 0.25 || y + 1.5 < b.bottom : low)) continue;
+      const rx = x - b.cx, rz = z - b.cz, lx = rx * b.cos - rz * b.sin, lz = rx * b.sin + rz * b.cos;
+      const dx = lx - (lx < -b.hx ? -b.hx : lx > b.hx ? b.hx : lx), dz = lz - (lz < -b.hz ? -b.hz : lz > b.hz ? b.hz : lz);
+      if (dx * dx + dz * dz < radius * radius) out.push(b);
+    }
+    for (const idx of this._queryGrid(this._cirGrid, x - radius, z - radius, x + radius, z + radius)) {
+      const c = this.circles[idx];
+      if (c.lv ? !(y >= c.lv[0] && y < c.lv[1]) : low) continue;
+      const dx = x - c.x, dz = z - c.z, R = radius + c.r;
+      if (dx * dx + dz * dz < R * R) out.push(c);
+    }
+    return out;
+  }
+
+  // over: how high a thing the mover rolls over without noticing (a car: a kerb stone, a low border)
+  resolveCircle(x, z, radius, y, over = 0) {
     const low = y < -1.6;
     let hit = false, ref = null;   // ref: the box or circle touched last
     let hnx = 0, hnz = 0;
@@ -266,6 +286,7 @@ export class PhysicsWorld {
       const b = this.boxes[idx];
       if (b.off) continue;                                   // a car that gives way itself (impact.js)
       if (b.lv ? y === undefined || y > b.top - 0.25 || y + 1.5 < b.bottom : low) continue;
+      if (over && !b.lv && b.top <= y + over) continue;
       const rx = x - b.cx, rz = z - b.cz;
       // transform into box local frame (rotate by -yaw)
       const lx = rx * b.cos - rz * b.sin;
@@ -300,6 +321,7 @@ export class PhysicsWorld {
     for (const idx of cIds) {
       const c = this.circles[idx];
       if (c.lv ? !(y >= c.lv[0] && y < c.lv[1]) : low) continue;
+      if (over && !c.lv && c.top <= y + over) continue;
       const dx = x - c.x, dz = z - c.z;
       const minD = radius + c.r;
       const dSq = dx * dx + dz * dz;
