@@ -104,7 +104,8 @@ export class Breakables {
     const id = r.parts[0].geometry.uuid;
     let sh = cache.get(id);
     if (!sh) {
-      const parts = r.parts.map((n) => ({ material: n.material, geometry: n.local ? n.geometry.clone().applyMatrix4(n.local) : n.geometry }));
+      // a part without normals is only there to cast the shadow: it never shows, so it does not fly about either
+      const seen = r.parts.filter((n) => n.geometry.attributes.normal), parts = (seen.length ? seen : r.parts).map((n) => ({ material: n.material, geometry: n.local ? n.geometry.clone().applyMatrix4(n.local) : n.geometry }));
       const bb = new THREE.Box3();
       for (const n of parts) { n.geometry.computeBoundingBox(); bb.union(n.geometry.boundingBox); }
       cache.set(id, sh = { id, parts, bb });

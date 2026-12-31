@@ -398,9 +398,10 @@ export class PlayerController {
     const at = (o, v) => o.getWorldPosition(v).applyMatrix4(T.m);
     at(arm, T.s); at(fore, T.e); at(hand, T.w);
     const l1 = T.s.distanceTo(T.e), l2 = T.e.distanceTo(T.w);
-    T.t.set(side * GRIP.x, GRIP.y, GRIP.z);
+    const M = this.bike?.moto, H = M && this.bike.spec.hand;
+    if (H) T.t.set(side * H[0], H[1], H[2]); else T.t.set(side * GRIP.x, GRIP.y, GRIP.z);
     // the grips go round with the handlebar
-    if (this.bike?.steer) T.t.sub(BAR_O).applyAxisAngle(BAR_AX, this.bike.steer).add(BAR_O);
+    if (this.bike?.steer) { const o = M ? M.bars.position : BAR_O; T.t.sub(o).applyAxisAngle(M ? this.bike._ax : BAR_AX, this.bike.steer).add(o); }
     T.d.subVectors(T.t, T.s);
     const d = Math.min(T.d.length(), (l1 + l2) * 0.995), k = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - k * k));
     T.d.normalize(); T.n.set(side * 0.55, -0.8, -0.2); T.n.addScaledVector(T.d, -T.n.dot(T.d)).normalize();      // elbows out and down
@@ -423,6 +424,39 @@ export class PlayerController {
     return [0, 1, 2, 3, 4].every((i) => by[i]?.[2]) && by;
   }
 
+  // On a motorcycle: the pelvis exactly on the saddle, feet on the pegs, the back as far forward as this machine wants it. The body hangs
+  // into the bend, tucks down behind the screen at speed, the head stays level and looks where the road goes.
+  _rideMoto(e, b, B, F, s, lean, still) {
+    const S = B.spec, T = (this._mo ??= { m: new THREE.Matrix4(), h: new THREE.Vector3(), k: new THREE.Vector3(), a: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), n: new THREE.Vector3(), q: new THREE.Quaternion(), X: new THREE.Vector3(1, 0, 0) }), a = T.a;
+    e.baseQ ??= e.root.quaternion.clone();
+    F.foot += (still - F.foot) * (still ? 0.1 : 0.2); const f = F.foot * F.foot * (3 - 2 * F.foot), fast = clamp((s - 6) / 26, 0, 1);
+    const want = lerp(S.back[0], S.back[1], fast) - clamp((B.ride.ax || 0) * 0.02, -0.12, 0.10); F.z += (want - F.z) * 0.09;
+    const tip = Math.atan(F.z), hip = tip * 0.42;                           // the pelvis takes a part of the bow, the spine the rest
+    e.root.quaternion.copy(T.q.setFromAxisAngle(T.X, hip)).multiply(e.baseQ); e.root.position.set(e.baseX, e.baseY, e.baseZ);
+    this.avatarYaw.updateWorldMatrix(true, true); T.m.copy(this.avatarYaw.matrixWorld).invert();
+    const at = (o, v) => o.getWorldPosition(v).applyMatrix4(T.m), hang = clamp(lean, -0.8, 0.8);
+    at(b.hips, T.h); e.root.position.x += hang * 0.10 - T.h.x; e.root.position.y += S.hips[0] - 0.02 * fast - T.h.y; e.root.position.z += S.hips[1] - 0.05 * fast - T.h.z;
+    this.avatarYaw.updateWorldMatrix(true, true);
+    this._aimBone(b.spine, b.neck, a.set(hang * 0.26, 1, F.z + Math.abs(B.steer) * 0.2).normalize());
+    if (b.head) this._aimBone(b.neck, b.head, a.set(clamp(-lean * 0.62, -0.5, 0.5), 1, 0.12 + F.z * 0.28).normalize());
+    this._legTo(b.lUpLeg, b.lLeg, b.lFoot, 1, T.c.set(lerp(S.foot[0], 0.34, f), lerp(S.foot[1], 0.10, f), lerp(S.foot[2], S.hips[1] + 0.30, f)), S.knee + Math.max(0, hang) * 0.5, at, T);
+    this._legTo(b.rUpLeg, b.rLeg, b.rFoot, -1, T.c.set(-S.foot[0], S.foot[1], S.foot[2]), S.knee + Math.max(0, -hang) * 0.5, at, T);
+    this._holdBar(b.lArm, b.lFore, b.lHand, 1); this._holdBar(b.rArm, b.rFore, b.rHand, -1);
+    // the box of the courier rides on his back
+    if (this.bag) { at(b.spine, T.h); at(b.neck, T.k); T.d.subVectors(T.k, T.h).normalize(); const t = Math.atan2(T.d.z, T.d.y); this.bag.visible = true; this.bag.rotation.set(t, 0, -Math.asin(clamp(T.d.x, -1, 1))); this.bag.position.copy(T.h).addScaledVector(T.d, 0.15); this.bag.position.y += Math.sin(t) * 0.25; this.bag.position.z -= Math.cos(t) * 0.25; }
+  }
+
+  // hip -> ankle at `to`, the knee forward and out by `out`; the sole stays nearly level
+  _legTo(up, low, foot, side, to, out, at, T) {
+    if (!up || !low || !foot) return;
+    at(up, T.h); at(low, T.k); const l1 = T.h.distanceTo(T.k), l2 = T.k.distanceTo(at(foot, T.n));
+    T.d.subVectors(to, T.h); const d = Math.min(T.d.length(), (l1 + l2) * 0.998), k = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - k * k)); T.d.normalize();
+    T.n.set(side * out, 0.35, 1); T.n.addScaledVector(T.d, -T.n.dot(T.d)).normalize();
+    this._aimBone(up, low, T.a.copy(T.d).multiplyScalar(k).addScaledVector(T.n, h).normalize());
+    at(low, T.k); this._aimBone(low, foot, T.a.subVectors(to, T.k).normalize());
+    const toe = foot.userData.toe ??= foot.children.find((o) => o.isBone) || false; if (toe) this._aimBone(foot, toe, T.a.set(side * 0.16, -0.42, 0.9).normalize());
+  }
+
   _applyPedRidePose() {
     const e = this._skinEntry;
     if (!e || !this.avatarYaw) return;
@@ -432,9 +466,11 @@ export class PlayerController {
       // e.baseY - 0.14 seats Bip01_Pelvis at ~0.75m (scooter seat) and Bip01_Head at ~1.48m clearly above the bag!
       e.root.position.set(e.baseX, e.baseY - 0.08, e.baseZ - 0.06);
       this.avatarYaw.updateMatrixWorld(true);
+      if (e.baseQ) e.root.quaternion.copy(e.baseQ);
       // the rider is alive: leans in, tucks down at speed, braces under the brakes, keeps the head level, puts a foot down at the lights
       const B = this.bike, s = Math.abs(B?.speed || 0), lean = -(B?._lean || 0), a = this._aim ??= new THREE.Vector3();
       const F = this._pose ??= { foot: 0, z: 0.28 }, still = s < 0.7 && !(B?.ride.pedal > 0.05) ? 1 : 0;
+      if (B?.moto) { this._rideMoto(e, b, B, F, s, lean, still); return; }
       F.foot += (still - F.foot) * (still ? 0.1 : 0.2); F.z += (0.26 + clamp(s / 19, 0, 1) * 0.2 - clamp((B?.ride.ax || 0) * 0.018, -0.09, 0.06) - F.z) * 0.12;
       const f = F.foot * F.foot * (3 - 2 * F.foot);
       this._aimBone(b.spine, b.neck, a.set(lean * 0.24, 0.96, F.z + Math.abs(B?.steer || 0) * 0.32).normalize());
@@ -539,10 +575,9 @@ export class PlayerController {
     if (!this.car || !this.driving) return;
     this.driving = false;
     this.car.setActive(false);
-    const sx = -Math.cos(this.car.yaw);
-    const sz = Math.sin(this.car.yaw);
-    const ex = this.car.position.x + sx * 1.85;
-    const ez = this.car.position.z + sz * 1.85;
+    // out of the driver's door, on the left; by the other one when a wall or another car stands there
+    const c = Math.cos(this.car.yaw), s = Math.sin(this.car.yaw), P = this.car.position, w = (this.car.size?.wid || 1.84) / 2 + 0.55; let ex, ez;
+    for (const k of [1, -1, 1.5]) { ex = P.x + c * w * k + s * 0.25; ez = P.z - s * w * k + c * 0.25; if (!this.physics.resolveCircle(ex, ez, 0.3, P.y).hit) break; }
     const gy = this.physics.surface(ex, ez, this.root.position.y);
     this.root.position.set(ex, gy + 0.05, ez);
     if (this.avatarYaw) {
@@ -650,7 +685,9 @@ export class PlayerController {
     }
     if (this._skinEntry && this._skinEntry.root.position.z !== this._skinEntry.baseZ) {
       this._skinEntry.root.position.set(this._skinEntry.baseX, this._skinEntry.baseY, this._skinEntry.baseZ);
+      if (this._skinEntry.baseQ) this._skinEntry.root.quaternion.copy(this._skinEntry.baseQ);
     }
+    if (this.bag && this.bag.rotation.x) { this.bag.rotation.set(0, 0, 0); this.bag.position.set(0, 1.24, -0.22); }
     if (this.bag) this.bag.visible = true;
     if (this.footAO) this.footAO.visible = true;
 
@@ -668,11 +705,12 @@ export class PlayerController {
     const wx = dl > 0.01 ? (dx / Math.max(dl, 1e-4)) * targetSpd * Math.min(1, dl) : 0;
     const wz = dl > 0.01 ? (dz / Math.max(dl, 1e-4)) * targetSpd * Math.min(1, dl) : 0;
 
-    // Move toward target velocity
-    const step = PLAYER_CFG.accel * dt;
-    const dvx = wx - this.vx, dvz = wz - this.vz;
+    // Move toward target velocity; led (theft.js): to the door of a car, whatever the keys say
+    const L = this.led, lx = L ? L.x - this.root.position.x : 0, lz = L ? L.z - this.root.position.z : 0, ld = Math.hypot(lx, lz) || 1, lv = L ? Math.min(5, ld * 7) / ld : 0;
+    const step = PLAYER_CFG.accel * dt * (L ? 3 : 1);
+    const dvx = (L ? lx * lv : wx) - this.vx, dvz = (L ? lz * lv : wz) - this.vz;
     const dvl = Math.hypot(dvx, dvz);
-    if (dvl <= step) { this.vx = wx; this.vz = wz; }
+    if (dvl <= step) { this.vx += dvx; this.vz += dvz; }
     else { this.vx += (dvx / dvl) * step; this.vz += (dvz / dvl) * step; }
 
     let nx = this.root.position.x + this.vx * dt;
@@ -706,7 +744,8 @@ export class PlayerController {
 
     const spd = Math.hypot(this.vx, this.vz);
     if (this.avatarYaw) {
-      if (spd > 0.2) {
+      if (L && ld < 0.35) { this.yaw = lerpAngle(this.yaw, L.yaw, 1 - Math.exp(-14 * dt)); this.avatarYaw.rotation.y = this.yaw; this._play('idle'); }
+      else if (spd > 0.2) {
         const face = Math.atan2(this.vx, this.vz);
         this.yaw = lerpAngle(this.yaw, face, 1 - Math.exp(-12 * dt));
         this.avatarYaw.rotation.y = this.yaw;
@@ -723,7 +762,9 @@ export class PlayerController {
         this._play('idle');
       }
     }
+    if (this.face != null && this.avatarYaw) { this.yaw = lerpAngle(this.yaw, this.face, 1 - Math.exp(-26 * dt)); this.avatarYaw.rotation.y = this.yaw; }   // fists.js: looks at whom he hits
     if (this.mixer) this.mixer.update(dt);
+    this.over?.();
     this._updateCamera(dt);
   }
 
