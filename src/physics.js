@@ -61,8 +61,10 @@ export class PhysicsWorld {
     const ex = Math.abs(cos) * hx + Math.abs(sin) * hz;
     const ez = Math.abs(sin) * hx + Math.abs(cos) * hz;
     const idx = this.boxes.length;
-    this.boxes.push({ cx, cz, hx, hz, cos, sin, top, bottom });
+    const b = { cx, cz, hx, hz, cos, sin, top, bottom };
+    this.boxes.push(b);
     this._addToGrid(this._boxGrid, cx - ex, cz - ez, cx + ex, cz + ez, idx);
+    return b;
   }
 
   addCircle(x, z, r, top = 6.0) {
@@ -86,9 +88,11 @@ export class PhysicsWorld {
   }
 
   // a floor above the pavement: `ring` at height h, with steps `run` metres deep in front of the edge from a along u
-  addPlatform(ring, h, a, u, L, run) {
+  // base: height of the ground it stands on, the pavement if not told
+  addPlatform(ring, h, a, u, L, run, base) {
     const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
-    (this.platforms ??= []).push({ ring, h, a, u, L, run, minX: Math.min(...xs) - run, maxX: Math.max(...xs) + run, minZ: Math.min(...zs) - run, maxZ: Math.max(...zs) + run });
+    const to = base === undefined ? (this.platforms ??= []) : (this.ramps ??= []);      // a ramp may stand on the carriageway: looked for first
+    to.push({ ring, h, a, u, L, run, base: base ?? SIDEWALK_Y, minX: Math.min(...xs) - run, maxX: Math.max(...xs) + run, minZ: Math.min(...zs) - run, maxZ: Math.max(...zs) + run });
   }
 
   loadGround(data) {
@@ -162,14 +166,20 @@ export class PhysicsWorld {
     return r === null ? g : r;
   }
 
-  groundHeight(x, z) {
-    if (this.apron?.(x, z)) return 0;
-    for (const p of this.platforms || []) {
+  _onTop(list, x, z) {
+    for (const p of list) {
       if (x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
-      if (pointInPolygon(x, z, p.ring)) return SIDEWALK_Y + p.h;
+      if (pointInPolygon(x, z, p.ring)) return p.base + p.h;
       const dx = x - p.a[0], dz = z - p.a[1], s = dx * p.u[0] + dz * p.u[1], d = -dx * p.u[1] + dz * p.u[0];
-      if (s > 0 && s < p.L && d > 0 && d < p.run) return SIDEWALK_Y + p.h * (1 - d / p.run);
+      if (s > 0 && s < p.L && d > 0 && d < p.run) return p.base + p.h * (1 - d / p.run);
     }
+    return null;
+  }
+
+  groundHeight(x, z) {
+    const r = this.ramps && this._onTop(this.ramps, x, z); if (r != null) return r;
+    if (this.apron?.(x, z)) return 0;
+    const t = this.platforms && this._onTop(this.platforms, x, z); if (t != null) return t;
     // Check raised sidewalk blocks first
     const ids = this._queryGrid(this._swGrid, x, z, x, z);
     for (const idx of ids) {
@@ -254,6 +264,7 @@ export class PhysicsWorld {
     const bIds = this._queryGrid(this._boxGrid, x - radius, z - radius, x + radius, z + radius);
     for (const idx of bIds) {
       const b = this.boxes[idx];
+      if (b.off) continue;                                   // a car that gives way itself (impact.js)
       if (b.lv ? y === undefined || y > b.top - 0.25 || y + 1.5 < b.bottom : low) continue;
       const rx = x - b.cx, rz = z - b.cz;
       // transform into box local frame (rotate by -yaw)

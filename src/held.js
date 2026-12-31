@@ -10,11 +10,12 @@ function broom() {   // along -y from the top of the handle
   for (let i = 0; i < 46; i++) { const a = i * 2.4, q = Math.sqrt(rnd(i, 1)), x = Math.cos(a) * q, z = Math.sin(a) * q; out.push(rod([x * 0.028, -1.10, z * 0.028], [x * 0.17, -1.45 - 0.05 * rnd(i, 3), z * 0.07], 0.0042, i % 3 ? 0xb89a54 : 0x8f7436, 0.95, 0, 3)); }
   return join(out);
 }
+const cup = () => join([cyl(0.036, 0.027, 0.095, 0, 0.012, 0, 0xf4f1ea, 0.6, 0, 10), cyl(0.038, 0.038, 0.012, 0, 0.064, 0, 0x4a2f1c, 0.5, 0, 10), cyl(0.0375, 0.0335, 0.04, 0, 0.012, 0, 0x8a5a2e, 0.8, 0, 10)]);
 const phone = () => join([box(0.074, 0.152, 0.009, 0, 0, 0, 0x15171a, 0.3, 0.3), paint(new THREE.PlaneGeometry(0.067, 0.142).rotateY(Math.PI).translate(0, 0, -0.0052), 0xa8c4e8, 0.1, 1.6), box(0.022, 0.03, 0.004, 0.02, 0.055, 0.006, 0x0a0b0c, 0.2)]);
 
 export class Held {
   constructor(parent) {
-    const mat = vertexMat(); this.kinds = { sweep: broom(), phone: phone() }; this.o = new THREE.Object3D(); this.a = new THREE.Vector3(); this.b = new THREE.Vector3(); this.y = new THREE.Vector3(0, -1, 0); this.n = {}; this.im = {}; this.q = new THREE.Quaternion();
+    const mat = vertexMat(); this.kinds = { sweep: broom(), phone: phone(), cup: cup() }; this.o = new THREE.Object3D(); this.a = new THREE.Vector3(); this.b = new THREE.Vector3(); this.y = new THREE.Vector3(0, -1, 0); this.n = {}; this.im = {}; this.q = new THREE.Quaternion();
     for (const k in this.kinds) { const m = this.im[k] = new THREE.InstancedMesh(this.kinds[k], mat, MAX); m.name = `Held_${k}`; m.frustumCulled = false; m.castShadow = k === 'sweep'; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); parent.add(m); this.n[k] = 0; }
   }
   begin() { for (const k in this.n) this.n[k] = 0; }
@@ -25,5 +26,7 @@ export class Held {
     else { at(o.position, PHONE); o.rotation.set(-0.65, p.yaw, 0, 'YXZ'); }
     o.scale.setScalar(s); o.updateMatrix(); this.im[k].setMatrixAt(this.n[k]++, o.matrix);
   }
+  // a paper cup in the right hand of somebody who sits at a table (hand: the bone)
+  cup(p, hand) { if (!hand || this.n.cup >= MAX || p.d > 40) return; const o = this.o; hand.getWorldPosition(o.position); const c = Math.cos(p.yaw), n = Math.sin(p.yaw); o.position.x += n * 0.03 + c * 0.04; o.position.z += c * 0.03 - n * 0.04; o.position.y += 0.05; o.rotation.set(0, p.yaw, 0); o.scale.setScalar(p.h / TALL); o.updateMatrix(); this.im.cup.setMatrixAt(this.n.cup++, o.matrix); }
   end() { for (const k in this.im) { const m = this.im[k]; m.count = this.n[k]; m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; } }
 }

@@ -104,7 +104,7 @@ export class DialogueSystem {
     }
     const idx = bag.pop();
     this._bag.set(pool, bag);
-    return { ...arr[idx] };
+    return { ...arr[idx], pool, idx };      // audio.js: a line that has been recorded is also heard
   }
 
   bark(pool, front = false) {

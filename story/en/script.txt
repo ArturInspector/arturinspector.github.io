@@ -444,6 +444,68 @@ Zhanna: Final payment taken: {inst} som. Debt to "Beka Bakirovich": 0. We're hap
 - TriGIS: The moped lives. You too, I think. The plov, no.
 - Zhanna: The customer asked for no onions. There it lies, no onions. Well done.
 
+== pool:steal_driver
+- Driver: Hey, hey, hey! This is not car sharing, brother!
+- Driver: I washed it yesterday! Yesterday!
+- Driver: Take it! Five years of loan left on it, good luck!
+- Driver: At least give me the papers, my licence is in there!
+- Driver: There is a whole sheep tail in the boot! Give it back!
+- Driver: The gearbox kicks, start in second, you devil!
+- Driver: Check the oil at least, thief!
+- TriGIS: The driver has left. Route rebuilt.
+
+== pool:steal_park
+- TriGIS: Interesting. Does the owner know?
+- TriGIS: Parking is free. So is the car, it seems.
+- TriGIS: The alarm is singing. Sings well. Let's go.
+- Zhanna: Courier, your form says "moped". Where did the car come from?
+- TriGIS: Full tank. The man was preparing. Not for you, but preparing.
+
+== pool:car_fire
+- TriGIS: Smells like shashlik. That is you. Get out.
+- TriGIS: In zero metres leave the vehicle. Now, damn it!
+- TriGIS: The engine is on fire. Do not light a cigarette from it. Run!
+
+== pool:hosp
+- Nurse: He will live. Shoe covers, fifteen som.
+- Nurse: Next! Oh, it is you again.
+- Nurse: Stitched up. There was rice and carrot inside, we left it.
+- Zhanna: Courier, we do not pay sick leave. Is the plov all right?
+- Nurse: Insurance? No? Well, get better somehow.
+
+== pool:taxi_talk
+- Passenger: What did you study? I knew it. Every taxi driver is an engineer.
+- Passenger: Can we have music? Not that eighties one. Fine, that eighties one.
+- Passenger: I usually drive myself. My licence is just... resting.
+- Passenger: There used to be a tree here. And there. Everywhere, really.
+- Passenger: Take your time. But I am late.
+- Passenger: Do you have air conditioning? Ah, the window does not close.
+- Passenger: Tell me honestly: is this your car?
+- Passenger: Last time they did not give me five stars. Me, the customer!
+
+== pool:taxi_fast
+- Passenger: Hey, brother, there is a camera here! And there! And there!
+- Passenger: Bismillah... Bismillah... Could you slow down?
+- Passenger: I said "faster", not "farewell"!
+
+== pool:taxi_hit
+- Passenger: What did we just drive over? Are you sure it was a "what"?
+- Passenger: Minus one star! Minus two!
+- Passenger: I have a cake! Had a cake!
+- Passenger: The seat belt is decorative, yes?
+
+== pool:taxi_bye
+- Passenger: Thanks, brother! Five stars. Well, four.
+- Passenger: Good brakes. I felt them with my face.
+- Passenger: Keep the change. There isn't any, right?
+- Passenger: Alive! I made it! Mum, I made it!
+
+== pool:shop_done
+- Mechanic: Done. The knocking in the engine is a gift.
+- Mechanic: The paint dries for three days. Or it is dry already. Don't touch.
+- Mechanic: Some bolts are left over. So they were extra.
+- Mechanic: If they ask, you were never here. But do leave a review.
+
 == pool:say_hit
 - Passer-by: Are you blind, you sheep?!
 - Passer-by: Aaah! I'll sue! My brother is in court! In the dock!
@@ -495,6 +557,26 @@ Zhanna: Final payment taken: {inst} som. Debt to "Beka Bakirovich": 0. We're hap
 - Sergeant: The petrol is state-owned, but have a conscience!
 - Sergeant: He's going through the yards! Damn, a barrier!
 
+== pool:cop_block
+- Sergeant: Close Chuy! No, not all of it, the mayor is coming through!
+- Sergeant: Set up the road block. Who took the cones? What do you mean "sold"?
+- Sergeant: All posts: a courier. Armed with plov.
+
+== pool:cop_heli
+- Sergeant: Get the helicopter up! We'll write the fuel off as a drill!
+- Pilot: I see a yellow backpack. I repeat, a yellow backpack.
+- Pilot: From up here you are all ants. But this one is cheeky.
+
+== pool:cop_blind
+- Sergeant: Where is he? He was right here!
+- Sergeant: Look in the yards. And behind the shashlik place. Especially behind the shashlik place.
+- Sergeant: Vanished. Check the manhole. There isn't one? Then check twice!
+
+== pool:cop_jail
+- Sergeant: That's it, sportsman. The plov will be state issue now.
+- Sergeant: Hands on the bonnet! On your own bonnet, you ram!
+- Sergeant: Four stars, like a cognac. Let's go and fill in the forms.
+
 == pool:cop_lost
 - Sergeant: Fine, he's gone. Write: it was a lamp post.
 - Sergeant: Lost him. So nothing happened. Shawarma?
@@ -535,3 +617,151 @@ Zhanna: Final payment taken: {inst} som. Debt to "Beka Bakirovich": 0. We're hap
 
 == pool:wed_fail
 - Bride: No ring? Turn around. Mom was right.
+
+# ===== The street: fights, a thief, 103 and 101, kalpaks, food, tricks (fists.js, events.js, rescue.js, treasure.js, snacks.js, stunts.js) =====
+== pool:say_fight
+- Passer-by: Hey! Who are you swinging at? I did three years of wrestling!
+- Passer-by: Hold my coffee. I'll be right back.
+- Passer-by: Come on, then! Just not the face, passport photo tomorrow.
+- Passer-by: I'll play kok-boru with you instead of the goat!
+
+== pool:say_hey
+- Passer-by: What for?! I only went out for bread!
+- Passer-by: People! He's fighting! Film it!
+- Passer-by: Are you normal? I'm telling Mom everything!
+
+== pool:say_ko
+- TriGIS: Knockout. The other party has reached the destination.
+- TriGIS: Down in a straight line. Parked within the markings.
+- TriGIS: Conversation over. The arguments were weighty.
+- TriGIS: He is resting. Do not disturb.
+
+== pool:say_ko2
+- TriGIS: One standing, one lying. Dispute settled.
+- TriGIS: A win on points. The glasses had a point too.
+
+== pool:say_brawl
+- TriGIS: Two men nearby could not share a marshrutka seat. They fight.
+- TriGIS: Attention, a debate without a moderator on the pavement.
+- TriGIS: A men's talk nearby. You can walk around, you can watch.
+
+== pool:say_robbed
+- Passer-by: My bag! Stop him! That one, in black!
+- Passer-by: The bag! My keys, my phone and my samsa are in it!
+- Passer-by: Thief! Somebody catch him! I'm in flip-flops!
+
+== pool:thief_down
+- Thief: All right, all right, I'm down! The bag is over there!
+- Thief: Brother, I thought it was mine! They all look the same!
+- Thief: I used to run better as a kid, honestly.
+
+== pool:say_thanks
+- Passer-by: Oh, rakhmat, dear! May God send you a good wife!
+- Passer-by: He brought it back! Himself! Here, for tea and the marshrutka.
+- Passer-by: The samsa is still here! You're a real human, brother!
+
+== pool:say_kept
+- TriGIS: The bag is with you. Your conscience stayed at the last crossing.
+- TriGIS: You robbed a thief. Technically, you are the second thief.
+
+== pool:amb_call
+- Dispatcher: One-oh-three. Lying? Breathing? Don't touch him, we're coming.
+- Dispatcher: The ambulance has left. No traffic. That's a lie. Wait.
+
+== pool:amb_saved
+- Paramedic: He's breathing! Get up, baike, you still have bills to pay.
+- Paramedic: Alive. No sunflower seeds for now.
+- Paramedic: Done. A plantain leaf and tea with honey, three times a day.
+
+== pool:fire_call
+- Dispatcher: One-oh-one. A car on fire? Our ZIL is older than you, but it will get there.
+- Dispatcher: The firemen have left. No shashlik on the bonnet, please.
+
+== pool:fire_done
+- Fireman: It's out. We washed it too, free of charge.
+- Fireman: It has cooled down. Comes in one colour now: black.
+
+== pool:say_eat
+- TriGIS: Fuel accepted. Life may go on.
+- TriGIS: Tasty? Don't look at the hands. Yours or the vendor's.
+- Vendor: Eat, brother, it's fresh! It was running this morning.
+
+== pool:kalpak
+- TriGIS: A golden kalpak! Somebody lost his head and you found it.
+- TriGIS: Another kalpak. I would not wear it, you will break your neck.
+- Mom: Son, you found gold? Bring it home, we'll save it for the wedding.
+
+== pool:kalpak_all
+- TriGIS: All the golden kalpaks are yours. The city officially owes you.
+
+== pool:say_jump
+- TriGIS: Altitude reached. Fasten your seat belts. Too late.
+- TriGIS: Route recalculated through the air.
+- TriGIS: The suspension asked me to say that it quits.
+- TriGIS: You can drive around the traffic. Or this way.
+
+== pool:say_close
+- Passer-by: Hey, where are you flying to?!
+- Passer-by: Open your eyes!
+- Passer-by: Are you blind?!
+- Passer-by: Slow down, brother!
+- Passer-by: Bought your licence, did you?!
+- Passer-by: Have you lost your mind?!
+- Passer-by: You nearly killed me! No shame?
+- Passer-by: What's the hurry?!
+
+== pool:say_walk
+- Passer-by: This is a pavement, not a motorway!
+- Passer-by: It's a pavement, not a road!
+- Passer-by: People walk here! Shame on you!
+- Passer-by: The road is over there, brother!
+
+== pool:say_horn
+- Passer-by: What are you honking at?!
+- Passer-by: What happened?
+- Passer-by: Honk at yourself!
+- Passer-by: I'm going, I'm going! Can't you see?
+- Passer-by: Bought a horn, forgot the patience.
+- Passer-by: No rush, brother!
+
+== pool:say_witness
+- Passer-by: Somebody's been run over!
+- Passer-by: Oh my God!
+- Passer-by: Call an ambulance!
+- Passer-by: An ambulance! Get an ambulance!
+- Passer-by: I filmed it! I've got it all!
+- Passer-by: Call the police!
+- Passer-by: God save us...
+
+== pool:say_wow
+- Passer-by: Well done!
+- Passer-by: Nice one!
+- Passer-by: Good job!
+- Passer-by: Do it again, I didn't film it!
+- Passer-by: Great! What a line!
+
+== pool:say_cool
+- Passer-by: Wow, what a machine!
+- Passer-by: That's a fine car you have!
+- Passer-by: Brother, give me a ride!
+- Passer-by: How much is one of those? Don't tell me.
+- Passer-by: Let me take a photo for my mum.
+
+== pool:say_wreck
+- Passer-by: Brother, you need a garage!
+- Passer-by: Does it still drive?!
+- Passer-by: You lost a bumper, it's lying back there.
+- Passer-by: Your car looks tired.
+
+== pool:say_bump
+- Passer-by: Careful!
+- Passer-by: Watch your step!
+- Passer-by: Hey, my shoulder!
+- Passer-by: Excuse me, where are you going?
+
+== pool:say_hi
+- Passer-by: Salam aleikum!
+- Passer-by: Salam, brother!
+- Passer-by: How are you?
+- Passer-by: How's it going?
+- Passer-by: Hello!
