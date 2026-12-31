@@ -699,3 +699,69 @@ Zhanna: Final payment taken: {inst} som. Debt to "Beka Bakirovich": 0. We're hap
 - TriGIS: Route recalculated through the air.
 - TriGIS: The suspension asked me to say that it quits.
 - TriGIS: You can drive around the traffic. Or this way.
+
+== pool:say_close
+- Passer-by: Hey, where are you flying to?!
+- Passer-by: Open your eyes!
+- Passer-by: Are you blind?!
+- Passer-by: Slow down, brother!
+- Passer-by: Bought your licence, did you?!
+- Passer-by: Have you lost your mind?!
+- Passer-by: You nearly killed me! No shame?
+- Passer-by: What's the hurry?!
+
+== pool:say_walk
+- Passer-by: This is a pavement, not a motorway!
+- Passer-by: It's a pavement, not a road!
+- Passer-by: People walk here! Shame on you!
+- Passer-by: The road is over there, brother!
+
+== pool:say_horn
+- Passer-by: What are you honking at?!
+- Passer-by: What happened?
+- Passer-by: Honk at yourself!
+- Passer-by: I'm going, I'm going! Can't you see?
+- Passer-by: Bought a horn, forgot the patience.
+- Passer-by: No rush, brother!
+
+== pool:say_witness
+- Passer-by: Somebody's been run over!
+- Passer-by: Oh my God!
+- Passer-by: Call an ambulance!
+- Passer-by: An ambulance! Get an ambulance!
+- Passer-by: I filmed it! I've got it all!
+- Passer-by: Call the police!
+- Passer-by: God save us...
+
+== pool:say_wow
+- Passer-by: Well done!
+- Passer-by: Nice one!
+- Passer-by: Good job!
+- Passer-by: Do it again, I didn't film it!
+- Passer-by: Great! What a line!
+
+== pool:say_cool
+- Passer-by: Wow, what a machine!
+- Passer-by: That's a fine car you have!
+- Passer-by: Brother, give me a ride!
+- Passer-by: How much is one of those? Don't tell me.
+- Passer-by: Let me take a photo for my mum.
+
+== pool:say_wreck
+- Passer-by: Brother, you need a garage!
+- Passer-by: Does it still drive?!
+- Passer-by: You lost a bumper, it's lying back there.
+- Passer-by: Your car looks tired.
+
+== pool:say_bump
+- Passer-by: Careful!
+- Passer-by: Watch your step!
+- Passer-by: Hey, my shoulder!
+- Passer-by: Excuse me, where are you going?
+
+== pool:say_hi
+- Passer-by: Salam aleikum!
+- Passer-by: Salam, brother!
+- Passer-by: How are you?
+- Passer-by: How's it going?
+- Passer-by: Hello!

@@ -27,6 +27,13 @@ export class Police {
 
   get stars() { let n = 0; while (n < 5 && this.heat >= STEP[n]) n++; return n; }
 
+  // One patrol car is put together far from the eyes right after the start, so that its paint and beacons are already on the
+  // video card when the first real one arrives: without it the frame of its arrival stood still.
+  async warm(prime) {
+    const me = this.player.getFocusPosition(), c = this._add({ x: me.x, z: me.z + 3000 }, 0);
+    try { this._lights(c, 0.016); await prime(c.g); } catch (e) { console.warn('police warm', e); } finally { this.roads.remove(c); }
+  }
+
   _add(n, yaw) { const c = dressPolice(this.roads.add(['camry70'], 0xf4f6f8, n.x, n.z, yaw)); c.t = Math.random(); c.plan = 0; return c; }
 
   _car() {

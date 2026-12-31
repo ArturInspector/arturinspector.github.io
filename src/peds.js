@@ -11,6 +11,7 @@ import { SIDEWALK_Y, MANAS_POS, makeRng, lerpAngle } from './config.js';
 import { PedNav } from './pedNav.js';
 import { POSES, POSE_FRAMES, makePoses } from './poses.js';
 import { Held } from './held.js';
+import { bend } from './limbs.js';
 
 // Crowd of the Chuy strip (T-036): a few hundred pedestrians around the camera.
 //  - near (<= NEAR_R, at most NEAR_MAX): real skinned clones, one merged mesh (1 draw) per person, real shadows;
@@ -384,6 +385,7 @@ export class Crowd {
     if (q.act) { const L = this.models.filter((m) => m.clips.pedal && (!q.sex || m.def.sex === q.sex)); if (!L.length) return false; p.m = L[this.rng.int(0, L.length - 1)]; this._dress(p); if (q.h) p.h = q.h * (q.exact ? 1 : 0.96 + this.rng.next() * 0.08); }
     else if (q.kind === 'sit') { const L = this.sitReal.length ? this.sitReal : this.sitModels; if (!L.length) return false; p.m = L[this.rng.int(0, L.length - 1)]; if (p.m.def.rb) { p.hat.w = 0; p.puff = 0; } this._dress(p); }
     p.follow = null; p.e = null; p.bench = q; q.used = 1; p.fixed = Boolean(q.still);
+    if (q.cup) { p.cupT = this.rng.next() * 9; p.over = (s, o) => bend(s, o, (L) => L.sip(this._now + o.cupT)); }      // limbs.js: a cup goes up to the mouth now and then
     if (q.kalpak) p.kalpak = true;
     p.pose = q.pose || null; p.phase = this.rng.next(); if (q.tint) p.top.setHex(q.tint); if (q.dye !== undefined) p.puff = -(p.dye = q.dye);
     p.mode = q.step ? 'act' : q.kind === 'sit' ? 'sit' : 'stand'; p.idleT = 1e9; p.yaw = q.yaw; p.y = q.y ?? SIDEWALK_Y; p.gait = 0; p.v = 0;
@@ -584,6 +586,8 @@ export class Crowd {
     const tex = this._texSampler(this._texMap), inv = sk.boneInverses.map((m) => m.clone().invert()), names = sk.bones.map((b) => b.name.replace(/_/g, ' '));
     const at = (re) => { const i = names.findIndex((x) => re.test(x)); return new THREE.Vector3().setFromMatrixPosition(inv[i]); };
     const arm = {}; for (const c of ['L', 'R']) arm[c] = [at(new RegExp(`${c} ?UpperArm$`)), at(new RegExp(`${c} ?Forearm$`)), at(new RegExp(`${c} ?Hand$`))];
+    const legs = {}; for (const c of ['L', 'R']) legs[c] = [at(new RegExp(`${c} ?Thigh$`)), at(new RegExp(`${c} ?Calf$`))];
+    const bare = new Uint8Array(n), rgb = new Float32Array(n * 3), down = new Float32Array(n);
     const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), zone = new Uint8Array(n), way = new Float32Array(n), L = new Float32Array(n), sum = [0, 0, 0, 0], cnt = [0, 0, 0, 0], skin = [0, 0, 0, 0], p = new THREE.Vector3(), d = new THREE.Vector3();
     for (let i = 0; i < n; i++) {
       let b = 0, w = -1; for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > w) { w = sw.getComponent(i, k); b = si.getComponent(i, k); }
@@ -593,8 +597,22 @@ export class Crowd {
       const a = /(L|R) ?(UpperArm|Forearm)/.exec(name);
       if (a) { const [A, E, H] = arm[a[1]], up = a[2] === 'UpperArm', s0 = up ? A : E, s1 = up ? E : H; p.fromBufferAttribute(g.attributes.position, i); d.copy(s1).sub(s0); way[i] = Math.max(0.01, Math.min(1, p.sub(s0).dot(d) / d.lengthSq())) + (up ? 0 : 1); }
       if (/Hand/.test(name) && isSkin) { skin[0] += R; skin[1] += G; skin[2] += B; skin[3]++; }
-      zone[i] = z; if (!isSkin) { sum[z] += L[i]; cnt[z]++; }
+      zone[i] = z; bare[i] = isSkin ? 1 : 0; rgb[i * 3] = R; rgb[i * 3 + 1] = G; rgb[i * 3 + 2] = B;
+      // how far down the leg: 0 the hip, 1 the knee
+      const leg = /(L|R) ?(Thigh|Calf)/.exec(name), [H0, K0] = legs[leg ? leg[1] : 'L']; p.fromBufferAttribute(g.attributes.position, i); d.copy(K0).sub(H0); down[i] = /Calf/.test(name) ? 1.5 : /Pelvis|Thigh/.test(name) ? p.sub(H0).dot(d) / d.lengthSq() : -1;
     }
+    // The hem of a jacket or a long shirt hangs from the pelvis and the thighs, and by the bone alone it was painted as trousers: a
+    // white jacket went blue below the belt. What the cloth is there is told by its own colour: nearer to the chest or to the shins.
+    if (!def.dress) {
+      const mt = [0, 0, 0, 0], mb = [0, 0, 0, 0];
+      for (let i = 0; i < n; i++) { if (bare[i]) continue; const m = zone[i] === 1 ? mt : zone[i] === 2 && down[i] > 0.55 ? mb : null; if (m) { m[0] += rgb[i * 3]; m[1] += rgb[i * 3 + 1]; m[2] += rgb[i * 3 + 2]; m[3]++; } }
+      if (mt[3] > 20 && mb[3] > 20) {
+        for (let k = 0; k < 3; k++) { mt[k] /= mt[3]; mb[k] /= mb[3]; }
+        const far = (i, m) => Math.hypot(rgb[i * 3] - m[0], rgb[i * 3 + 1] - m[1], rgb[i * 3 + 2] - m[2]);
+        if (Math.hypot(mt[0] - mb[0], mt[1] - mb[1], mt[2] - mb[2]) > 0.05) for (let i = 0; i < n; i++) if (zone[i] === 2 && down[i] >= -0.5 && down[i] < 0.45 && !bare[i] && far(i, mt) < far(i, mb) * 0.6) zone[i] = 1;
+      }
+    }
+    for (let i = 0; i < n; i++) if (!bare[i]) { sum[zone[i]] += L[i]; cnt[zone[i]]++; }
     for (let i = 0; i < n; i++) {
       const z = zone[i]; part.setX(i, z === 1 ? P_TOP : z ? P_BOT : P_KEEP);
       col.setXYZ(i, z && cnt[z] ? cnt[z] / Math.max(sum[z], 1e-4) : 1, z === 3 && def.dress ? 1.2 : way[i], 0);   // boots under a dress: bare legs in summer
@@ -1396,7 +1414,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
         s.mixer.update(0);
         if (p.over) p.over(s, p); else s.limbs?.undo();   // limbs.js: fists, a waving hand, a medic
         if (p.kalpak && CAP_FITS.test(p.m.def.id)) this.kalpaks.put(p);
-        if (act) this.held.put(p);
+        if (act) this.held.put(p); else if (p.bench?.cup && p.over && s.limbs) this.held.cup(p, s.limbs.b.rHand);
         const cast = p.d < SHADOW_R;
         if (s.body.castShadow !== cast) s.body.castShadow = cast;
         if (cast) continue;

@@ -1,4 +1,5 @@
 import { clamp, lerp } from './config.js';
+import { CarVoice, turbo } from './carVoice.js';
 
 // Port of ChuyAudio.gd using Web Audio API:
 // - Hard limiter (DynamicsCompressorNode)
@@ -114,6 +115,12 @@ export class AudioSystem {
       }
       this._lastGear = 0;
       this.rain = 0;
+      // recorded voices of the street come after the start, they are not waited for
+      const vox = []; for (const [k, n] of [['m', 15], ['h', 6], ['g', 6], ['y', 10], ['f', 3]]) for (let i = 1; i <= n; i++) vox.push(`vox_${k}_${i}.ogg`);
+      Promise.all(vox.map((f) => this._loadExtra(f)));
+      // lines of the street that have been recorded by a voice: voice.json lists them as pool_index (story/*/script.txt)
+      fetch('/web-assets/audio_extra/voice.json').then((r) => (r.ok ? r.json() : null)).then((j) => { this.spoken = new Set(j?.clips || []); }).catch(() => {});
+      this.voice = new CarVoice(this, [this.engIdle, this.engDrive, this.engLow, this.engHigh, this.engScooter]);
 
       for (let i = 0; i < N_TRAFFIC; i++) {
         this.traffic.push({
@@ -280,7 +287,8 @@ export class AudioSystem {
   setRain(on) { this.rain = on ? 1.0 : 0.0; }
 
   _onLine(line) {
-    const ch = line.ch || '';
+    const ch = line.ch || '', clip = line.pool ? `v_${line.pool}_${line.idx}` : '';
+    if (clip && this.spoken?.has(clip)) this._loadExtra(`${clip}.ogg`).then(() => this.play(clip, -1));
     if (ch === 'push') this.play('ui_push', -5);
     else if (ch === 'chat') this.play('ui_chat', -5);
     else if (ch === 'voice') this.play('ui_chat', -5, 0.8);
@@ -374,6 +382,13 @@ export class AudioSystem {
       if (player.driving && g > this._lastGear && g > 1 && thr > 0.5) this.play('car_shift', -18, 0.95 + Math.random() * 0.12);
       this._tyres(player.driving ? D.skid : 0, car);
       this._lastGear = g;
+      if (this.voice) {
+        const b = player.bike, ride = player.biking && !player.fallen && b?.moto ? b.ride : null;
+        if (player.driving) this.voice.update(dt, { on: true, thr, rpm, v: car.speed, gear: g, shift: D.shift > 0, red: D.rpm > D.top - 120, sport: S.lsd ? clamp(S.voice, 0.7, 1.3) : 0, quick: Boolean(S.dct), turbo: turbo(S), loose: car.offroad });
+        else if (ride) this.voice.update(dt, { on: true, thr: clamp(ride.pedal, 0, 1), rpm: clamp(ride.rpm / b.spec.red, 0, 1), v: Math.abs(b.speed), gear: ride.gear, shift: false, red: false, sport: b.spec.voice === 'thump' ? 0 : 0.8, quick: true, turbo: false, loose: false });
+        else this.voice.update(dt, { on: false, thr: 0, rpm: 0, v: 0, gear: 1 });
+        this.voice.passing(life.cars, car, player.driving);
+      }
     }
     // what the player rides: the hum of the scooter, or a real engine at the revs of its gearbox (ride.js)
     if (this.engScooter?.src) {

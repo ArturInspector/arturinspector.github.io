@@ -24,9 +24,15 @@ export class Sfx {
     env.connect(out); o.start(t); l.start(t); o.stop(t + end); l.stop(t + end);
   }
 
-  yell(x, z, woman = false) {
-    const k = (woman ? 1.75 : 1) * (0.88 + Math.random() * 0.28), d = 0.6 + Math.random() * 0.6;
-    this._voice(x, z, [[0, 210 * k], [0.12, 330 * k], [d * 0.6, 290 * k], [d, 130 * k]], woman ? [[950, 6, 1.6], [1500, 8, 1.1], [3000, 6, 0.4]] : [[750, 6, 1.6], [1150, 8, 1.1], [2600, 6, 0.4]], 1.1);
+  // Recorded voices (web-assets/audio_extra/vox_*, CREDITS.md): a man or a woman who is hurt, or one who shouts after the car
+  yell(x, z, woman = false, kind = 'hurt') {
+    const r = (n) => 1 + Math.floor(Math.random() * n); let name;
+    for (let i = 0; i < 4; i++) {
+      name = kind === 'shout' ? `vox_y_${r(10)}` : woman ? (Math.random() < 0.65 ? `vox_f_${r(3)}` : `vox_h_${r(6)}`) : Math.random() < 0.6 ? `vox_m_${r(15)}` : Math.random() < 0.5 ? `vox_h_${r(6)}` : `vox_g_${r(6)}`;
+      if (name !== this._vox) break;
+    }
+    this._vox = name;
+    this.audio.play3d(name, x, z, kind === 'shout' ? -5 : -3, (woman && name[4] !== 'f' ? 1.2 : 1) * (0.95 + Math.random() * 0.1));
   }
 
   bleat(x, z) { const k = 0.9 + Math.random() * 0.25; this._voice(x, z, [[0, 250 * k], [0.2, 300 * k], [0.95, 235 * k]], [[620, 5, 1.7], [1750, 7, 1.2], [2700, 6, 0.5]], 1.0, 9, 0.09); }

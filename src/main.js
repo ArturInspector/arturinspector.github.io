@@ -72,6 +72,8 @@ import { Workshop } from './workshop.js';
 import { Taxi } from './taxi.js';
 import { BigMap } from './bigMap.js';
 import { Fists } from './fists.js';
+import { HeroMotion } from './heroMotion.js';
+import { Reactions } from './reactions.js';
 import { StreetEvents } from './events.js';
 import { Rescue } from './rescue.js';
 import { Snacks } from './snacks.js';
@@ -285,7 +287,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let fists = null, events = null, rescue = null, snacks = null, treasure = null, stunts = null, theft = null, blast = null, health = null, workshop = null, taxi = null, bigMap = null, ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
+  let fists = null, events = null, rescue = null, snacks = null, treasure = null, stunts = null, reactions = null, theft = null, blast = null, health = null, workshop = null, taxi = null, bigMap = null, ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -712,7 +714,7 @@ async function boot() {
     } else if (e.code === 'KeyT') {
       recover();
     } else if (e.code === 'KeyH') {
-      if (player.driving) audio.play3d('horn_short', car.position.x, car.position.z, 0, 1.0);
+      if (player.driving) { audio.play3d('horn_short', car.position.x, car.position.z, 0, 1.0); reactions?.horn(); }
       else if (player.biking) audio.playBikeBell();
     } else if (e.code === 'KeyC') {
       if (player.biking) settings.cycle('moto', e.shiftKey ? -1 : 1);
@@ -996,6 +998,7 @@ async function boot() {
   ask = new Ask(); const menus = () => hud.phoneOpen || hud.helpOpen || settings.open;
   police = new Police({ roads, chaos, player, nav, delivery, dialogue, ask, hud, sfx: chaos.sfx, busy: () => menus() || Boolean(ask.on), scene, physics, shared, loader: builder.gltfLoader });
   police.off = () => Boolean(race?.on || health?.out); if (police.heli) police.heli.prime = prime;
+  if (!LITE) setTimeout(() => police.warm(prime), 6000);
   theft = new Theft({ scene, physics, life, loose, player, car, bike, crowd, chaos, audio, hud, story, police, blocked: () => menus() || Boolean(race?.on) || Boolean(player.fallen) || physics.indoors });
   hud.theft = theft;
   blast = new Blast({ scene, shared, physics, life, loose, crowd, chaos, player, car, theft, fx, hud, audio, race: () => race }); blast.sky = () => (shared.uNight.value > 0.5 ? 0.35 : 1.15); blast.night = () => shared.uNight.value > 0.5; blast.warm();
@@ -1023,14 +1026,16 @@ async function boot() {
   }
   // what the street has going on by itself: fights, thieves, 103 and 101, ramps, hidden kalpaks, food
   const calm = () => !race?.on && !wild.job && !taxi.ride && police.stars < 2 && !physics.indoors && !health.out && !player.fallen && !player.led && !dialogue.current;
+  player.motion = new HeroMotion(player);
   fists = new Fists({ player, crowd, chaos, blast, health, physics, audio, dialogue, delivery, car, hud, blocked: () => menus() || pause.open || Boolean(theft.act) || Boolean(race?.on) });
   events = new StreetEvents({ scene, crowd, fists, blast, taxi, chaos, player, physics, hud, delivery, dialogue, audio, police, quiet: calm, off: () => Boolean(race?.on || health.out || physics.indoors) });
   rescue = new Rescue({ scene, loader: builder.gltfLoader, roads, life, nav, crowd, chaos, blast, fx, physics, player, taxi, dialogue, audio, police, night: () => shared.uNight.value > 0.5, prime, off: () => Boolean(race?.on || health.out) });
   snacks = new Snacks({ player, chaos, health, delivery, dialogue, audio, hud, free: () => fists.free && !fists.mad.size });
   treasure = new Treasure({ scene, physics, player, delivery, dialogue, hud, audio, chaos });
   stunts = new Stunts({ scene, physics, player, car, bike, life, chaos, audio, fx, dialogue, hud, race: () => race });
+  reactions = new Reactions({ player, car, bike, crowd, chaos, blast, physics, off: () => Boolean(race?.on || health.out || physics.indoors) });
   hud.tip = () => snacks.hint(); hud.canHit = () => fists.near || Boolean(snacks.at); hud.buying = () => Boolean(snacks.at) && !fists.mad.size;
-  Object.assign(window.__CHUY__.dbg, { fists, events, rescue, snacks, treasure, stunts });
+  Object.assign(window.__CHUY__.dbg, { fists, events, rescue, snacks, treasure, stunts, reactions });
   Object.assign(window.__CHUY__.dbg, { street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race, theft, blast, health, workshop, taxi, bigMap });
   const city = CITY ? new CityLight(renderer, physics.polys, crowns) : null;
   if (city) { cityUniforms.uCity.value.z = 1; window.__CITYU__ = cityUniforms; Object.assign(window.__CHUY__.dbg, { city, cityU: cityUniforms.uCity.value }); }
@@ -1187,7 +1192,7 @@ async function boot() {
       theft.update(dt); health.update(dt, dtReal);
       police.update(dt); workshop.update(dt); taxi.update(dt);
       wild.update(dt); race.update(dt); rideSave(dt);
-      fists.update(dt); events.update(dt); rescue.update(dt); snacks.update(dt); treasure.update(dt); stunts.update(dt);
+      fists.update(dt); events.update(dt); rescue.update(dt); snacks.update(dt); treasure.update(dt); stunts.update(dt); reactions.update(dt);
       for (const u of rescue.units) hud.blips.push({ x: u.c.x, z: u.c.z, c: u.kind === 'ambulance' ? '#ffffff' : '#ff7a3a', big: 1 });
       if (!pause.open && !hud.phoneOpen) ask.update(dt);
       for (const c of police.cops) hud.blips.push({ x: c.x, z: c.z, c: '#4b8cff' });

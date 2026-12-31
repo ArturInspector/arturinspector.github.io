@@ -214,7 +214,8 @@ export class Chaos {
     p.mode = 'down'; p.follow = null; p.over = null; p.stride = false; p.dead = dead; p.lieT = dead ? 22 : 2 + Math.random() * 2.5; p.riseT = 0; p.vis = true;
     this.down.push(p);
     const woman = p.m.def.sex === 'f', at = { x: p.x, y: p.y + 1.1, z: p.z };
-    this.sfx.yell(p.x, p.z, woman); this.sfx.crack('splat', p.x, p.z, 0.6); this.audio.play3d('bump_1', p.x, p.z, 0);
+    this.sfx.yell(p.x, p.z, woman); this.audio.play3d(`bump_${Math.floor(Math.random() * 3)}`, p.x, p.z, -1, 0.85 + Math.random() * 0.25);
+    this.emit('knock', p, spd);
     // shoes fly off, shopping falls out
     const shoe = [0x1b1b1e, 0xf2f0ea, 0x6e2c2c, 0x3b4c6b][Math.floor(Math.random() * 4)];
     if (o.shoes !== false) this.debris.spray('box', 2, { ...at, y: p.y + 0.3 }, { x: vx * 0.8, z: vz * 0.8 }, 2, 6.5, () => [0.1, 0.08, 0.27, shoe]);

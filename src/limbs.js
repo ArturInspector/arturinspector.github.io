@@ -66,6 +66,8 @@ export class Limbs {
       this.fist(s, Math.max(g, my), S?.up && s === d ? 0 : -s * (1 - my), S?.up && s === d ? 0.2 : -0.35 - my, S?.up && s === d ? -1 : -0.2 * (1 - my));
     }
   }
+  // sits with a cup: the hand rests before the chest and comes up to the mouth every nine seconds or so
+  sip(time) { const u = (time % 9) / 9, k = u < 0.07 ? ease(u / 0.07) : u < 0.20 ? 1 : u < 0.27 ? 1 - ease((u - 0.20) / 0.07) : 0, n = this.neck; this.arm(-1, mix(-0.2, -0.09, k), mix(n - 0.3, n - 0.05, k), mix(0.37, 0.19, k), 1, 0.75, -0.6, -0.3); this.turn(this.b.neck, 1, 0, 0, -0.10 * k); }
   // calls for help with one arm over the head
   wave(time, g = 1) { const n = this.neck; this.arm(-1, -0.30 + 0.14 * Math.sin(time * 7), n + 0.46, 0.12, g, 0.9, -0.1, -0.2); this.arm(1, 0.20, n - 0.18, 0.28, g * 0.7); }
   // on both knees, the hands press on a chest before him

@@ -6,6 +6,8 @@ import { tyreOn } from './grip.js';
 // and an automatic or a quick double clutch, front, rear or all wheels that pull, ABS, traction and stability control. What differs from car to
 // car is in carSpecs.js. Flat world: x left, z ahead in the car's frame, SI units.
 const G = 9.81, RPM = 60 / (2 * Math.PI), ETA = 0.9;
+// Tyres hold a hard road half as well again as real ones: a bend at city speed is taken, not ploughed through.
+const ROAD = 1.5;
 
 function torque(curve, rpm) {
   for (let i = 1; i < curve.length; i++) if (rpm < curve[i][0]) {
@@ -40,6 +42,7 @@ export class Drive {
     const f = hubs ? hubs[0][2] : CAR_CFG.wheelbase / 2, b = hubs ? hubs[2][2] : -CAR_CFG.wheelbase / 2, L = f - b;
     this.s = spec; this.L = L; this.Rf = hubs ? hubs[0][3] : CAR_CFG.wheelRadius; this.Rr = hubs ? hubs[2][3] : CAR_CFG.wheelRadius;
     this.CG = b + L * spec.front;                       // the centre of mass, ahead of the middle of the body
+    this.road = ROAD * clamp((1700 / spec.m) ** 0.25, 0.85, 1.05);      // a van of three tonnes does not corner like a coupe
     this.half = hubs ? Math.abs(hubs[0][0]) : CAR_CFG.halfTrack; this.IZ = spec.m * 1.75 * (L / 2.82) ** 2; this.top = spec.tq.at(-1)[0];
   }
 
@@ -61,10 +64,10 @@ export class Drive {
 
     for (let k = 0; k < 4; k++) {
       const { x: a, z: b } = wh[k].basePos, X = car.root.position.x + fz * a + fx * b, Z = car.root.position.z - fx * a + fz * b;
-      const h = wh[k].gy || 0; tyreOn(W[k], car.underfoot ? car.underfoot.at(X, Z, h) : null, h, car.snow, car.wet, iceOk && car.snow > 0.3 ? iceAt(X, Z) : 0, S.off || 0); W[k].mu *= lerp(S.grip, 1, W[k].loose);
+      const h = wh[k].gy || 0; tyreOn(W[k], car.underfoot ? car.underfoot.at(X, Z, h) : null, h, car.snow, car.wet, iceOk && car.snow > 0.3 ? iceAt(X, Z) : 0, S.off || 0); W[k].mu *= lerp(S.grip * this.road, 1, W[k].loose);
       W[k].slide = 0;
     }
-    const mu = (W[0].mu + W[1].mu) / 2, earth = (W[0].loose + W[1].loose + W[2].loose + W[3].loose) / 4, free = S.loose * clamp((mu / S.grip - 0.45) / 0.55, 0.22, 1) + earth * 0.14; this.earth = earth;      // on a wet road the electronics are stricter
+    const mu = (W[0].mu + W[1].mu) / 2, earth = (W[0].loose + W[1].loose + W[2].loose + W[3].loose) / 4, free = S.loose * clamp((mu / (S.grip * this.road) - 0.45) / 0.55, 0.22, 1) + earth * 0.14; this.earth = earth;      // on a wet road the electronics are stricter
 
     // a foot is not a switch
     const go = (p, t, up, dn) => p + clamp(t - p, -dn * dt, up * dt);
@@ -73,10 +76,11 @@ export class Drive {
 
     // Steering. The hands turn the front wheels as far as the tyres can use at this speed, and in a slide the wheel runs
     // back by itself towards where the car is going.
-    const lim = Math.min(CAR_CFG.steerLowRad, Math.atan((L * mu * G) / Math.max(v0 * v0, 1)) + W[0].ap * 0.62);
+    const lim = Math.min(CAR_CFG.steerLowRad, Math.atan((L * mu * G) / Math.max(v0 * v0, 1)) + W[0].ap * 0.8);
     const beta = vf > 2.5 ? Math.atan2(vl - w * L * S.front, vf) : 0, own = Math.sign(beta) * Math.max(0, Math.abs(beta) - 0.09) * 0.85;
     const want = clamp(inp.steer * lim + own, -CAR_CFG.steerLowRad, CAR_CFG.steerLowRad);
-    car.steer += clamp(want - car.steer, -(Math.abs(want) > Math.abs(car.steer) ? 2.4 : 3.4) * dt, (Math.abs(want) > Math.abs(car.steer) ? 2.4 : 3.4) * dt);
+    const quick = (Math.abs(want) > Math.abs(car.steer) ? 3.2 : 3.8) * clamp((1550 / M) ** 0.6, 0.62, 1.15) * dt;      // a heavy car answers the wheel more slowly
+    car.steer += clamp(want - car.steer, -quick, quick);
     const cs = Math.cos(car.steer), sn = Math.sin(car.steer);
 
     // Automatic: high revs under load, 1500 when cruising
@@ -137,7 +141,7 @@ export class Drive {
         let om = (t.om + (h / I) * (Tk + R * Kx * u)) / (1 + (h / I) * R * R * Kx);
         const db = ((h / I) * Tb) / (1 + (h / I) * R * R * Kx); om = Math.abs(om) <= db ? 0 : om - Math.sign(om) * db;
         t.om = om;
-        const lx = clamp(Kx * (om * R - u), -m * t.n, m * t.n), cap = Math.sqrt(Math.max(0, (m * t.n) ** 2 - lx * lx));
+        const lx = clamp(Kx * (om * R - u), -m * t.n, m * t.n), cap = Math.sqrt(Math.max(0, (m * t.n) ** 2 - (f ? 0.5 : 1) * lx * lx));   // the front keeps most of its side grip under power: the car still turns
         const ly = clamp((F / r) * (sy / t.ap) * 0.93, -cap, cap), k1 = (om * R - u) / Math.max(Math.abs(u), 1.6);
         const lock1 = !(inp.hand && !f) && this.brake > 0.05 && Math.abs(vf) > 1.8 && k1 * Math.sign(vf) < -1.25 * t.kp;
         t.abs = clamp(t.abs + (lock1 ? -22 : 9) * h, 0.12, 1);
@@ -147,12 +151,13 @@ export class Drive {
         Fx += X; Fy += Y; Mz += b * Y - a * X;
       }
       // traction control lets the tyres work a little past the peak, no more
-      this.trc = clamp(this.trc + (this.pedal > 0.05 && kap > 1.5 + S.loose * 2.5 + earth * 1.3 + drift * (1 - S.pull) * 9 ? -9 : 3.5) * h, 0.04, 1);
+      this.trc = clamp(this.trc + (this.pedal > 0.05 && kap > (1.5 + S.loose * 2.5) * (1 - 0.4 * Math.abs(inp.steer) * S.pull) + earth * 1.3 + drift * (1 - S.pull) * 9 ? -9 : 3.5) * h, 0.04, 1);
       // stability control brakes single wheels when the tail runs away; the handbrake is a clear wish, so then it waits
       if (inp.hand && v0 > 5) this.slid = true;                            // it stays a slide until the car runs straight again
       if (!this.handT && !this.slid && vf > 5) {
         const ref = clamp((vf * Math.tan(car.steer)) / (L + 0.0028 * L * vf * vf), -(mu * G) / vf, (mu * G) / vf), e = w - ref;
         if (Math.abs(e) > free && w * e > 0) { const T = clamp(-(e - Math.sign(e) * free) * M * 9, -0.45 * mu * M * G, 0.45 * mu * M * G); Mz += T; Fx -= Math.abs(T) * 0.5; }
+        else if (ref * e < 0 && Math.abs(e) > 0.03 && inp.steer) { const T = clamp(-e * M * 6, -0.3 * mu * M * G, 0.3 * mu * M * G); Mz += T; Fx -= Math.abs(T) * 0.12; }   // the nose runs wide: the inner rear wheel is braked and it goes in
       }
       // Holding a slide on three keys needs a good driver, so he is there: steering into the slide keeps it at some 40 degrees, a free wheel lets it
       // run out, steering against it ends it. Beyond the catch the car spins as it should; with the handbrake pulled nobody helps.

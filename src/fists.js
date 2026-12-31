@@ -38,9 +38,10 @@ export class Fists {
   }
 
   _hero() {
-    const P = this.player, e = P._skinEntry; if (!e) return; if (this.g < 0.01 && !this.hit && this.sore < 0.01) { e.limbs?.undo(); return; }
+    const P = this.player, e = P._skinEntry; if (!e) return; const M = P.motion, quiet = this.g < 0.01 && !this.hit && this.sore < 0.01; if (quiet && !M) { e.limbs?.undo(); return; }
     if (e.limbs === undefined) { const r = (e.rag ??= ragBones(e.root, e.def.rig) || 'no'); e.limbs = r === 'no' ? null : new Limbs(r); } if (!e.limbs) return;
-    const { x, y, z } = P.position, h = this.hit; e.limbs.begin(x, y, z, P.yaw).box(this.g, h && { side: h.side, k: h.t / T, up: h.up }, this.sore); e.limbs.end();
+    const { x, y, z } = P.position, h = this.hit, L = e.limbs.begin(x, y, z, P.yaw); M?.bones(L, quiet);                // heroMotion.js: the chest, the head, a jump
+    if (!quiet) L.box(this.g, h && { side: h.side, k: h.t / T, up: h.up }, this.sore); L.end();
   }
 
   // ------------------------------------------------------------------ blows

@@ -123,7 +123,7 @@ export class PlayerCar {
     this.size = { len: I.length, wid: I.width, W: Math.min(0.94, I.width / 2), END: I.length / 2 - 0.02 };
     this.proxy.scale.set(Math.min(1.8, I.width - 0.06), I.height - 0.3, I.length - 0.26); this.proxy.position.set(0, I.height / 2 + 0.05, 0);
     this.shadow.scale.set(0.98 * Math.min(1.08, I.width / 1.84), 1, (0.98 * I.length) / 4.885);
-    const v = this.speed; this.drive.use(S, I.hubs); this.impact.use(I, hero.geos, S.m, this.drive.IZ); this.drive.reset(v); this._sus = null; this.air = this.high = this.vy = this._climb = this._rise = 0; this.dents.parts = o.parts || null; this.dents.sum = o.sum || 0; this.broken = o.broken || null;
+    const v = this.speed; this.drive.use(S, I.hubs); this.impact.use(I, hero.geos, S.m, this.drive.IZ); this.drive.reset(v); this._sus = null; this.air = this.high = this.vy = this._climb = this._rise = 0; this.dents.parts = o.parts || null; this.dents.ahead(2); this.dents.sum = o.sum || 0; this.broken = o.broken || null;
     this.look = o.look || null; this.harm = o.harm || 0; this.dead = o.dead || false;
     this.headSpots.forEach((sp, i) => { if (sp.parent === this.bodyTilt) this._lampAt(sp, i ? 1 : -1); });
   }

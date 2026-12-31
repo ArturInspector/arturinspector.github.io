@@ -40,7 +40,7 @@ export class Stunts {
     if (this.player.driving) this.jumped(d, T);
   }
   jumped(d, T, least = 9) {
-    if (d < least || T < 0.45 || this.race()?.on) return; this.stats.jumps++; const n = Math.round(d); this.stats.best = Math.max(this.stats.best, n); this.chaos.score(`Прыжок: ${n} м`, n * 10, this.player.position); this.dialogue && this.chaos.bark('say_jump', 12);
+    if (d < least || T < 0.45 || this.race()?.on) return; this.stats.jumps++; const n = Math.round(d); this.stats.best = Math.max(this.stats.best, n); this.chaos.score(`Прыжок: ${n} м`, n * 10, this.player.position); this.chaos.emit('stunt', 'jump'); this.dialogue && this.chaos.bark('say_jump', 12);
     if (n > this.best) { if (this.best) this.hud.showToast(`Новый рекорд: ${n} м`, 3); this.best = n; try { localStorage.setItem(KEY, String(n)); } catch { /* ignore */ } }
   }
 
@@ -50,14 +50,14 @@ export class Stunts {
     if (P.biking && !P.fallen && B.ride.air > 0) this.air ??= { x: B.position.x, z: B.position.z, t: 0 }; else if (this.air) { const a = this.air; this.air = null; if (P.biking && !P.fallen) this.jumped(Math.hypot(B.position.x - a.x, B.position.z - a.z), a.t, 6); } if (this.air) this.air.t += dt;
     const V = P.driving ? C : P.biking ? B : null; if (!V) { this.slide = 0; return; } const spd = Math.abs(V.speed);
     if (P.driving && !C.air) {      // sideways
-      const a = spd > 8 ? Math.abs((C.vx * Math.cos(C.yaw) - C.vz * Math.sin(C.yaw)) / spd) : 0, on = a > 0.28 && a < 0.96; if (on) { this.slide += dt; this.gap = 0; } else if (this.slide > 0 && (this.gap += dt) > 0.35) { if (this.slide > 1.5) { this.stats.slides++; this.chaos.score('Боком', Math.round(this.slide * 25), P.position); } this.slide = 0; }
+      const a = spd > 8 ? Math.abs((C.vx * Math.cos(C.yaw) - C.vz * Math.sin(C.yaw)) / spd) : 0, on = a > 0.28 && a < 0.96; if (on) { this.slide += dt; this.gap = 0; } else if (this.slide > 0 && (this.gap += dt) > 0.35) { if (this.slide > 1.5) { this.stats.slides++; this.chaos.score('Боком', Math.round(this.slide * 25), P.position); this.chaos.emit('stunt', 'slide'); } this.slide = 0; }
     }
     // past a moving car without touching it
     if (spd < 13) { this.near.clear(); return; } const s = Math.sin(V.yaw), c = Math.cos(V.yaw), hw = P.driving ? (C.size?.wid || 1.8) / 2 : 0.4;
     for (const q of this.life.cars) {
       if (q.lane < 0 || !q.node.visible) continue; const dx = q.node.position.x - V.position.x, dz = q.node.position.z - V.position.z; if (dx * dx + dz * dz > 100) { this.near.delete(q); continue; }
       const f = dx * s + dz * c, l = Math.abs(dx * c - dz * s) - hw - q.width / 2, was = this.near.get(q); this.near.set(q, f);
-      if (was > 0 && f <= 0 && l > 0 && l < 0.85 && this.hitT <= 0 && !C.air) { const rel = Math.hypot(V.speed * s - Math.sin(q.yaw) * q.v, V.speed * c - Math.cos(q.yaw) * q.v); if (rel > 13) { this.stats.close++; this.chaos.score('Впритирку', 25, P.position); this.chaos.sfx.whoosh?.(q.node.position.x, q.node.position.z); } }
+      if (was > 0 && f <= 0 && l > 0 && l < 0.85 && this.hitT <= 0 && !C.air) { const rel = Math.hypot(V.speed * s - Math.sin(q.yaw) * q.v, V.speed * c - Math.cos(q.yaw) * q.v); if (rel > 13) { this.stats.close++; this.chaos.score('Впритирку', 25, P.position); this.chaos.emit('stunt', 'close'); this.chaos.sfx.whoosh?.(q.node.position.x, q.node.position.z); } }
     }
   }
 }

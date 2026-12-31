@@ -582,7 +582,7 @@ export class PlayerController {
     this.root.position.set(ex, gy + 0.05, ez);
     if (this.avatarYaw) {
       this.avatarYaw.position.set(0, 0, 0);
-      this.avatarYaw.rotation.set(0, this.yaw, 0);
+      this.avatarYaw.rotation.set(0, this.yaw, 0); this.avatarYaw.scale.setScalar(1);
     }
     this.vx = this.vy = this.vz = 0;
     this.root.visible = true;
@@ -617,7 +617,7 @@ export class PlayerController {
     this.root.position.set(ex, gy + 0.04, ez);
     if (this.avatarYaw) {
       this.avatarYaw.position.set(0, 0, 0);
-      this.avatarYaw.rotation.set(0, this.bike.yaw, 0);
+      this.avatarYaw.rotation.set(0, this.bike.yaw, 0); this.avatarYaw.scale.setScalar(1);
     }
     if (this._skinEntry) this._skinEntry.root.position.set(this._skinEntry.baseX, this._skinEntry.baseY, this._skinEntry.baseZ);
     this.vx = this.vy = this.vz = 0;
@@ -764,6 +764,7 @@ export class PlayerController {
     }
     if (this.face != null && this.avatarYaw) { this.yaw = lerpAngle(this.yaw, this.face, 1 - Math.exp(-26 * dt)); this.avatarYaw.rotation.y = this.yaw; }   // fists.js: looks at whom he hits
     if (this.mixer) this.mixer.update(dt);
+    this.motion?.update(dt);          // heroMotion.js: lean, bank, landing
     this.over?.();
     this._updateCamera(dt);
   }
