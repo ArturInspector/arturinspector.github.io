@@ -54,13 +54,13 @@ export class Patrol {
     p.role = null; p.cop = false; p.over = null; p.gun = null; p.stride = false; if (seat) this.audio.play3d('car_door_close', p.x, p.z, -6);
     if (!p.rag) this.taxi._free(p);
   }
-  clear() { for (const m of [...this.men]) this._free(m); this.grab = this.held = this.still = 0; this.givesUp = false; this.player.handsUp = 0; if (this.holding) { this.holding = false; this.player.led = null; } }
+  clear() { if (this.act) { this.act = null; this.player.cuffed = 0; this.player.root.visible = true; } for (const m of [...this.men]) this._free(m); this.grab = this.held = this.still = 0; this.givesUp = false; this.player.handsUp = 0; if (this.holding) { this.holding = false; this.player.led = null; } }
 
   // a blow of his lands on a sergeant (fists.js): that is another matter altogether
   struck(p, ux, uz, strong) {
     const m = p.role; if (!m || this.men.indexOf(m) < 0) return; m.hits++; p.flinch = 1; p.x += ux * 0.2; p.z += uz * 0.2; m.reach = 0; this.grab = 0;
     this.police.chaos.emit('crime', m.hits === 1 ? 3 : 2, { x: p.x, y: p.y + 1, z: p.z }, 'cop'); this.sfx.yell(p.x, p.z, false);
-    if (strong || m.hits >= 3) { const C = this.police.chaos; this._free(m); p.role = null; C.knock(p, ux * 5.2, uz * 5.2, 5.2, { name: 'Сержант в нокауте', pts: 150, crime: 0, pool: 'say_ko', loot: false, shoes: false }); }
+    if (strong || m.hits >= 3) { const C = this.police.chaos; this.men.splice(this.men.indexOf(m), 1); p.role = null; p.cop = false; p.over = null; p.gun = null; p.stride = false; p.fixed = false; p.pose = null; C.knock(p, ux * 5.2, uz * 5.2, 5.2, { name: 'Сержант в нокауте', pts: 150, crime: 0, pool: 'say_ko', loot: false, shoes: false }); }
   }
 
   _walk(p, x, z, stop, v, dt) {
@@ -122,8 +122,41 @@ export class Patrol {
     return false;
   }
 
+  // The arrest (police._jail): the wrists behind the back, to the back door of the patrol car, in, and the car leaves.
+  // `then` runs when it has left. false: nobody is near enough to do it, the old way then.
+  arrest(then) {
+    const P = this.player, d = (m) => Math.hypot(m.p.x - P.position.x, m.p.z - P.position.z), m = this.men.filter((q) => !q.post && q.c).sort((a, b) => d(a) - d(b))[0];
+    if (!m || P.driving || P.biking || P.fallen || d(m) > 7 || Math.hypot(m.c.x - P.position.x, m.c.z - P.position.z) > 40) return false;
+    this.act = { m, c: m.c, t: 0, st: 'cuff', then }; this.holding = false; this.held = this.grab = 0; P.vx = P.vz = 0;
+    P.led = { x: P.position.x, z: P.position.z, yaw: P.yaw }; this.dialogue.bark('cop_jail', true); return true;
+  }
+
+  _arrest(dt) {
+    const A = this.act, P = this.player, { m, c } = A, p = m.p, x = P.position.x, z = P.position.z; A.t += dt;
+    P.handsUp = Math.max(0, (P.handsUp || 0) - dt * 5); P.cuffed = Math.min(1, (P.cuffed || 0) + dt * 2.4);
+    for (const q of this.men) if (q !== m) { q.p.stride = false; q.aim = q.reach = 0; }
+    if (A.st === 'cuff') {
+      // behind him, a hand on each wrist
+      this._walk(p, x - Math.sin(P.yaw) * 0.62, z - Math.cos(P.yaw) * 0.62, 0.12, WALK, dt); p.yaw = Math.atan2(x - p.x, z - p.z); m.reach = Math.min(1, m.reach + dt * 4); m.aim = 0;
+      if (A.t > 0.55 && !A.click) { A.click = true; this.sfx.cuff?.(x, z); }
+      if (A.t > 1.25) { A.st = 'lead'; A.t = 0; }
+    } else if (A.st === 'lead') {
+      // the back door on the side where they stand
+      const s = Math.sin(c.yaw), k = Math.cos(c.yaw), w = (c.wid || 1.84) / 2 + 0.6, side = Math.sign((x - c.x) * k - (z - c.z) * s) || 1;
+      const tx = c.x + k * w * side - s * 0.75, tz = c.z - s * w * side - k * 0.75, dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz) || 1, step = Math.min(d, 0.2);
+      P.led = { x: x + (dx / d) * step, z: z + (dz / d) * step, yaw: Math.atan2(dx, dz) };
+      this._walk(p, x - (dx / d) * 0.62, z - (dz / d) * 0.62, 0.1, WALK * 1.2, dt); m.reach = 1;
+      if (d < 0.5 || A.t > 12) { A.st = 'in'; A.t = 0; this.audio.play3d('car_door_open', c.x, c.z, -5); }
+    } else {
+      P.led = { x, z, yaw: Math.atan2(c.x - x, c.z - z) }; P.vx = P.vz = 0;
+      if (A.t > 0.55 && !A.shut) { A.shut = true; P.root.visible = false; for (const q of [...this.men]) this._free(q, q === m); c.away = 8.5; }      // police.js drives it off
+      if (A.t > 3.1) { const then = A.then; this.act = null; P.led = null; P.cuffed = 0; P.root.visible = true; c.away = 0; then(); }
+    }
+  }
+
   update(dt, n, me, v, sight) {
     this._lines(dt); this.say -= dt;
+    if (this.act) { this._arrest(dt); return; }
     const P = this.player, Po = this.police, drives = P.driving || P.biking, calm = Po.asking || this.health.out || P.fallen || Po.busy();
     if (!n) { if (this.men.length || this.holding) this.clear(); return; }
     // he gives himself up: stands where he is (or sits in a car that stands) and keeps his fists down

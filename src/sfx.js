@@ -96,6 +96,11 @@ export class Sfx {
     n(0, 0.035, 7000, 2600, 1.9, 'highpass'); n(0, 0.16, 3200, 380, 1.7); n(0.05, 0.42, 1300, 240, 0.42, 'bandpass', 0.6); n(0.16, 0.6, 700, 180, 0.2, 'bandpass', 0.5);
     const o = c.createOscillator(), e = c.createGain(); o.frequency.setValueAtTime(190 * k, t); o.frequency.exponentialRampToValueAtTime(52, t + 0.08); e.gain.setValueAtTime(1.3, t); e.gain.exponentialRampToValueAtTime(0.001, t + 0.11); o.connect(e).connect(out); o.start(t); o.stop(t + 0.12);
   }
+  // handcuffs: the ratchet runs over the teeth and locks
+  cuff(x, z) {
+    const c = this.ctx; if (!c) return; const t = c.currentTime, out = this._out(x, z, 0.8, 8);
+    for (let i = 0; i < 9; i++) { const at = (i < 7 ? i * 0.028 : 0.26 + (i - 7) * 0.05), s = this._noise(at + 0.08), f = c.createBiquadFilter(), e = c.createGain(); f.type = 'bandpass'; f.Q.value = 5; f.frequency.value = (i < 7 ? 5200 + i * 260 : 3100) * (0.95 + Math.random() * 0.1); e.gain.setValueAtTime(0.0001, t); e.gain.setValueAtTime(i < 7 ? 0.5 : 1.1, t + at); e.gain.exponentialRampToValueAtTime(0.0008, t + at + (i < 7 ? 0.018 : 0.06)); s.connect(f).connect(e).connect(out); }
+  }
   // a bullet going past the ear; sing: it came off the asphalt
   zip(x, z, sing = false) {
     const c = this.ctx; if (!c) return; const t = c.currentTime, out = this._out(x, z, 0.5, 6), s = this._noise(0.3), f = c.createBiquadFilter(), e = c.createGain();

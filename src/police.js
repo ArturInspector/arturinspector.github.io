@@ -88,13 +88,18 @@ export class Police {
       who: 'Сержант', title: 'Сержант: «Ну что, гонщик?»', note: can ? `Штраф ${fine} сом. Или есть другой вариант.` : `Штраф ${fine} сом. Денег у тебя меньше.`, yes: 'Угостить пловом', no: 'Платить', time: 15,
       done: (plov) => {
         if (!plov) { pay(fine); end('cop_ok'); return; }
-        if (Math.random() < (n === 3 ? 0.4 : 0.6)) { this.hud.showToast('Сержант ест. Ты свободен', 4); end('cop_ok'); } else { pay(fine * 2); end('cop_no'); }
+        if (Math.random() < (n === 3 ? 0.4 : 0.6)) { this.hud.showToast('Сержант ест. Ты свободен', 4); end('cop_ok'); }
+        else if (n === 3 && this.patrol?.afoot) { this.asking = false; this.dialogue.clear(); this.hud.showToast('Сержант плов не ест. Поехали в отдел', 4); this._jail(); }      // three stars and a bribe: handcuffs
+        else { pay(fine * 2); end('cop_no'); }
       },
     });
   }
 
-  _jail() {
-    this.dialogue.bark('cop_jail', true);
+  _jail(led = false) {
+    // first the scene (patrol.js): handcuffs, the back seat, the car leaves. Then the station
+    if (!led && this.patrol?.arrest(() => this._jail(true))) { this.arresting = true; return; }
+    this.arresting = false;
+    if (!led) this.dialogue.bark('cop_jail', true);
     this.health.leave('ЗАДЕРЖАН', () => {
       const me = this.player.getFocusPosition(), h = [...STATIONS].sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0], n = Math.min(3000, this.delivery.money), took = this.theft.giveBack();
       this.health.place(h.x, h.z); if (n) this.delivery.spend(n);
@@ -106,7 +111,7 @@ export class Police {
   _look(me) {
     if (this.heli?.sees(me)) return true;
     if (this.physics.indoors) return false;
-    for (const c of [...this.cops, ...this.blocks]) { const d = Math.hypot(me.x - c.x, me.z - c.z); if (d < 16 || (d < 85 && this.nav._clear([c.x, c.z], [me.x, me.z], 0.2))) return true; }
+    for (const c of [...this.cops, ...this.blocks]) { const d = Math.hypot(me.x - c.x, me.z - c.z); if (d < 30 || (d < 85 && this.nav._clear([c.x, c.z], [me.x, me.z], 0.2))) return true; }      // 30 m: a man in the middle of a square is seen, whatever the flower beds say
     return false;
   }
 
@@ -131,11 +136,12 @@ export class Police {
     for (const c of this.cops) {
       const d = Math.hypot(me.x - c.x, me.z - c.z); near = Math.min(near, d); this._lights(c, dt);
       // the crew is out: the car waits for them
+      if (c.away) { this.roads.drive(c, dt, c.away, [c.x + Math.sin(c.yaw) * 30, c.z + Math.cos(c.yaw) * 30]); continue; }      // patrol.js: he is in the back seat, to the station
       if (this.asking || this.health?.out || pat?.crew(c).length) { this.roads.drive(c, dt, 0, [me.x, me.z]); continue; }
       c.outT = (c.outT || 0) - dt;
-      if (pat && this.sight && c.outT <= 0 && d < (foot ? 16 : 13) && Math.abs(c.v) < 2.6 && (foot || v < 3.2) && !this.player.fallen) c.outT = pat.out(c, 2) ? 2.5 : 4;
+      if (pat && !pat.act && this.sight && c.outT <= 0 && d < (foot ? 16 : 13) && Math.abs(c.v) < 2.6 && (foot || v < 3.2) && !this.player.fallen) c.outT = pat.out(c, 2) ? 2.5 : 4;
       // from two stars the partner shoots from his window on the move
-      if (pat && n >= 2 && this.sight && d < 32 && !pat.givesUp && !this.player.fallen && !this.busy() && (c.gunT = (c.gunT ?? 2) - dt) <= 0) { c.gunT = 1.6 + Math.random() * 1.8; const s = Math.sin(c.yaw), k = Math.cos(c.yaw); pat.fire(c.x - k * 0.95 + s * 0.35, (c.y ?? me.y) + 1.12, c.z + s * 0.95 + k * 0.35, me, v + Math.abs(c.v) * 0.6, 0.55); }
+      if (pat && n >= 2 && this.sight && d < 32 && !pat.givesUp && !pat.act && !this.player.fallen && !this.busy() && (c.gunT = (c.gunT ?? 2) - dt) <= 0) { c.gunT = 1.6 + Math.random() * 1.8; const s = Math.sin(c.yaw), k = Math.cos(c.yaw); pat.fire(c.x - k * 0.95 + s * 0.35, (c.y ?? me.y) + 1.12, c.z + s * 0.95 + k * 0.35, me, v + Math.abs(c.v) * 0.6, 0.55); }
       if (d > 135 && this.sight) { const s = this.roads.spot(me.x, me.z, this.player.getFocusYaw() + (Math.random() < 0.5 ? Math.PI : 0), 85); if (s) { c.x = s.x; c.z = s.z; c.yaw = Math.atan2(me.x - s.x, me.z - s.z); c.v = 8; c.y = undefined; c.plan = 0; } }
       const straight = this.sight && d < 34 && this.nav._clear([c.x, c.z], [me.x, me.z], 0.65);
       if (!straight && ((c.plan -= dt) <= 0 || (c.end && !this.sight))) {
@@ -158,7 +164,7 @@ export class Police {
     if (this.asking || this.health?.out || !this.cops.length) return;
     if ((this.talk -= dt) <= 0) { this.talk = 11 + Math.random() * 6; if (near < 60 && !this.dialogue.busy()) this.dialogue.bark(this.sight ? 'cop_chase' : 'cop_blind'); }
     // nobody could get out (no people to spare): the old way, the sergeant talks from his window
-    this.hold = near < 6.5 && v < 1.6 && !this.player.fallen && !this.busy() && !pat?.afoot && !pat?.holding ? this.hold + dt : 0;
+    this.hold = near < 6.5 && v < 1.6 && !this.player.fallen && !this.busy() && !pat?.afoot && !pat?.holding && !pat?.act ? this.hold + dt : 0;
     if (this.hold > (pat ? 4.5 : n >= 4 ? 1.5 : 0.9)) { this.hold = 0; this.bust(); return; }
     if (!this.sight) this.lost += dt;
     if (this.lost > LOSE[n - 1]) { this.stats.lost++; this.clear(); this.dialogue.bark('cop_lost'); this.chaos.score('Ушёл от милиции', 250 * (n + 1)); }

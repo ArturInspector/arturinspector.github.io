@@ -41,10 +41,11 @@ export class Fists {
   }
 
   _hero() {
-    const P = this.player, e = P._skinEntry; if (!e) return; const M = P.motion, up = P.handsUp || 0, quiet = this.g < 0.01 && !this.hit && this.sore < 0.01 && up < 0.01; if (quiet && !M) { e.limbs?.undo(); return; }
+    const P = this.player, e = P._skinEntry; if (!e) return; const M = P.motion, up = P.handsUp || 0, cuf = P.cuffed || 0, quiet = this.g < 0.01 && !this.hit && this.sore < 0.01 && up < 0.01 && cuf < 0.01; if (quiet && !M) { e.limbs?.undo(); return; }
     if (e.limbs === undefined) { const r = (e.rag ??= ragBones(e.root, e.def.rig) || 'no'); e.limbs = r === 'no' ? null : new Limbs(r); } if (!e.limbs) return;
     const { x, y, z } = P.position, h = this.hit, L = e.limbs.begin(x, y, z, P.yaw); M?.bones(L, quiet);                // heroMotion.js: the chest, the head, a jump
-    if (up > 0.01) { const n = L.neck; L.turn(L.b.spine, 1, 0, 0, -0.05 * up - 0.3 * this.sore); for (const s of [1, -1]) L.arm(s, s * 0.34, n + 0.30, 0.10, up, 0.9, -0.2, -0.3); }      // patrol.js: gives himself up
+    if (cuf > 0.01) { const n = L.neck; L.turn(L.b.spine, 1, 0, 0, 0.16 * cuf); L.turn(L.b.neck, 1, 0, 0, 0.22 * cuf); for (const s of [1, -1]) L.arm(s, s * 0.07, n - 0.62, -0.2, cuf, 0.5, -0.9, -0.9); }      // patrol.js: handcuffed, wrists behind the back, head down
+    else if (up > 0.01) { const n = L.neck; L.turn(L.b.spine, 1, 0, 0, -0.05 * up - 0.3 * this.sore); for (const s of [1, -1]) L.arm(s, s * 0.34, n + 0.30, 0.10, up, 0.9, -0.2, -0.3); }      // patrol.js: gives himself up
     else if (!quiet) L.box(this.g, h && { side: h.side, k: h.t / T, up: h.up, hook: h.hook }, this.sore);
     L.end();
   }
