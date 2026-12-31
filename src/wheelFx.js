@@ -18,6 +18,8 @@ const KIND = {
   mud: { c: [0.085, 0.058, 0.036], a: 0.055, b: 0.12, t: 0.75, o: 0.95, up: -4.4, k: 0.5, hard: 1 },
   turf: { c: [0.10, 0.13, 0.035], a: 0.05, b: 0.10, t: 0.7, o: 0.95, up: -4.2, k: 0.7, hard: 1 },
   breath: { c: [0.86, 0.88, 0.92], a: 0.09, b: 0.75, t: 1.0, o: 0.15, up: 0.5, k: 1.6 },
+  // what a hot pipe spits on the overrun: small, bright, gone in a blink
+  flame: { c: [1.0, 0.56, 0.16], a: 0.10, b: 0.34, t: 0.11, o: 0.95, up: 0.2, k: 5 },
 };
 
 export class WheelFx {

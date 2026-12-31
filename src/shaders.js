@@ -668,9 +668,9 @@ vec2 _cell = floor(_p / vec2(7.0, 4.5));
 vec2 _fc = fract(_p / vec2(7.0, 4.5));
 float _ph = h21(_cell);
 vec2 _lo = h22(_cell) * 0.35;
-vec2 _hi = 0.6 + h22(_cell + 5.0) * 0.4;
+vec2 _hi = 0.5 + h22(_cell + 5.0) * 0.3;      // a patch is a couple of metres, not a whole black lane
 float _pm = step(0.86, _ph) * step(_lo.x, _fc.x) * step(_fc.x, _hi.x) * step(_lo.y, _fc.y) * step(_fc.y, _hi.y);
-_base = mix(_base, _base * (h21(_cell + 3.0) < 0.6 ? 0.66 : 1.28), _pm);   // new patches are black, old ones have gone grey
+_base = mix(_base, _base * (h21(_cell + 3.0) < 0.6 ? 0.76 : 1.2), _pm);   // new patches are black, old ones have gone grey
 float _seam = _pm * (1.0 - smoothstep(0.0, 0.015, min(min(_fc.x - _lo.x, _hi.x - _fc.x), min(_fc.y - _lo.y, _hi.y - _fc.y))));
 _base = mix(_base, vec3(0.06), _seam);
 

@@ -102,6 +102,8 @@ export class Chaos {
         const g = new THREE.Group(); whole.forEach((geo, i) => { const n = new THREE.Mesh(geo, sh.parts[i].material); n.castShadow = true; g.add(n); });
         g.children.forEach((n) => n.scale.copy(scl));
         this.debris.body(g, half.clone().set(0.12, half.y * scl.y, 0.12), mid, rot, v.set(vx * 0.22, 0.6, vz * 0.22), w.set(vz, 0, -vx).normalize().multiplyScalar(kind.tree ? 0.8 : 1.1), 60);
+        // the crown is shaken out: leaves come down over the road
+        if (kind.tree) { const LEAF = [0x4f7a2a, 0x3f6a22, 0x6c8f2f, 0x8a9a34, 0xb39a2e]; this.debris.spray('box', 90, { x: mid.x, y: mid.y + half.y * scl.y * 0.55, z: mid.z }, { x: vx * 0.25, z: vz * 0.25 }, 3.4, 2.4, (i) => [0.045 + (i % 3) * 0.012, 0.004, 0.03 + (i % 2) * 0.012, LEAF[i % 5], 2.2]); }
       } else fly(whole.map((geo, i) => [geo, sh.parts[i].material]), c, half, 2.4 + spd * 0.2);
     }
     const at = { x: mid.x, y: mid.y + 0.2, z: mid.z };

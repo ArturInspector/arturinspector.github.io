@@ -293,7 +293,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let wear = null, goals = null, fists = null, events = null, rescue = null, snacks = null, treasure = null, stunts = null, reactions = null, theft = null, blast = null, health = null, workshop = null, taxi = null, bigMap = null, ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
+  let steamT = 0, wear = null, goals = null, fists = null, events = null, rescue = null, snacks = null, treasure = null, stunts = null, reactions = null, theft = null, blast = null, health = null, workshop = null, taxi = null, bigMap = null, ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -1010,6 +1010,13 @@ async function boot() {
   };
   chaos = new Chaos({ scene, physics, player, bike, car, crowd, life, builder, audio, dialogue, delivery });
   wear = new CarWear({ car, chaos, fx, hud });
+  // the exhaust cracks on the overrun (carVoice.js): a flame at the pipe
+  audio.onPop = (vol) => {
+    if (!player.driving || vol < 0.08) return; const s = Math.sin(car.yaw), c = Math.cos(car.yaw), { W, END } = car.size, side = Math.random() < 0.5 ? 1 : -1;
+    const x = car.position.x - s * (END + 0.05) + c * side * W * 0.55, z = car.position.z - c * (END + 0.05) - s * side * W * 0.55, y = car.position.y + 0.3;
+    for (let i = 0; i < 2; i++) fx.puff('flame', x, y, z, car.vx - s * 2.5, 0.2, car.vz - c * 2.5, 0.7 + vol * 2, 1);
+    fx.sparks(x, y, z, car.vx - s * 3, car.vz - c * 3, 2 + Math.round(vol * 8), 0.5);
+  };
   // tumble.js: the car goes over on its side or roof
   car.onTumble = (what, a, face) => {
     const p = car.root.position;
@@ -1267,7 +1274,9 @@ async function boot() {
       theft.update(dt); health.update(dt, dtReal);
       police.update(dt); workshop.update(dt); taxi.update(dt);
       wild.update(dt); race.update(dt); rideSave(dt);
-      fists.update(dt); wear?.step(dt); goals?.update(dt); events.update(dt); rescue.update(dt); snacks.update(dt); treasure.update(dt); stunts.update(dt); reactions.update(dt);
+      fists.update(dt); wear?.step(dt); goals?.update(dt);
+      // cars of the traffic that took a real blow stand steaming from under the bonnet
+      if ((steamT += dt) > 0.11 && life?.cars) { steamT = 0; const now = life._now, f = player.getFocusPosition(); for (const c of life.cars) { if (!(c.steam > now) || !c.node.visible) continue; const p = c.node.position; if ((p.x - f.x) ** 2 + (p.z - f.z) ** 2 > 8100) continue; const n = c.len * 0.4; fx.puff(Math.random() < 0.2 ? 'engine' : 'steam', p.x + Math.sin(c.yaw) * n, p.y + 0.95, p.z + Math.cos(c.yaw) * n, 0, 1.1, 0, 2.1, 1.7); } } events.update(dt); rescue.update(dt); snacks.update(dt); treasure.update(dt); stunts.update(dt); reactions.update(dt);
       for (const u of rescue.units) hud.blips.push({ x: u.c.x, z: u.c.z, c: u.kind === 'ambulance' ? '#ffffff' : '#ff7a3a', big: 1 });
       if (!pause.open && !hud.phoneOpen) ask.update(dt);
       for (const c of police.cops) hud.blips.push({ x: c.x, z: c.z, c: '#4b8cff' });

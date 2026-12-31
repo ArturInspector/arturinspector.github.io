@@ -26,6 +26,7 @@ export class CarVoice {
 
   // one crack in the pipe, and what the street gives back of it
   pop(vol, at = 0) {
+    this.audio.onPop?.(vol);      // a tongue of flame at the pipe (main.js)
     const c = this.c, t = c.currentTime + at, s = this._burst(0.12, at), lp = c.createBiquadFilter(), pk = c.createBiquadFilter(), g = c.createGain();
     lp.type = 'lowpass'; lp.frequency.value = 900 + Math.random() * 900; pk.type = 'peaking'; pk.frequency.value = 130 + Math.random() * 90; pk.Q.value = 1.4; pk.gain.value = 11;
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.003); g.gain.exponentialRampToValueAtTime(vol * 0.16, t + 0.035); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);

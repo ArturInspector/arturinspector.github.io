@@ -690,7 +690,7 @@ export class StreetLife {
       c.s = s;
       c.v = c.vmax * 0.6;
       c.stuck = 0; c.bez = null; c.res = null; c.nextOf = -1;
-      c.lat = c.latT = c.sig = c.anger = c.wait = c.aSm = c.hazard = 0; c.pass = c.kick = c.fare = null;
+      c.lat = c.latT = c.sig = c.anger = c.wait = c.aSm = c.hazard = 0; c.pass = c.kick = c.fare = null; c.steam = 0;
       c.yaw = Math.atan2(dx, dz);
       this._pose(c, px, pz, dx, dz, true);
       return;
