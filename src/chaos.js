@@ -69,7 +69,7 @@ export class Chaos {
     const px = V.position.x + fx * (nose + spd * dt), pz = V.position.z + fz * (nose + spd * dt);
     if (car) {      // a kerb stone, a low border: the car rolls over it (impact.js, STEP) and only feels it
       let low = null; for (const c of this.breaks.physics.touching(px, pz, 0.8, y, T)) if (!c.lv && c.top <= y + STEP && c.top > y + 0.14) { low = c; break; }
-      if (low && low !== this._low) { car.jarred(-Math.min(9, 2.5 + spd * 0.35), rnd(3)); car.vx *= 0.97; car.vz *= 0.97; this.sfx.punch?.(px, pz, Math.min(1, 0.35 + spd * 0.03)); P.addShake(Math.min(0.2, spd * 0.012)); }
+      if (low && low !== this._low) { car.jarred(-Math.min(9, 2.5 + spd * 0.35), rnd(3)); { const ox = (low.cx ?? low.x) - car.position.x, oz = (low.cz ?? low.z) - car.position.z, left = ox * Math.cos(car.yaw) - oz * Math.sin(car.yaw); if (Math.abs(left) > 0.35) car.tumble?.ramp(spd, Math.sign(left)); } car.vx *= 0.97; car.vz *= 0.97; this.sfx.punch?.(px, pz, Math.min(1, 0.35 + spd * 0.03)); P.addShake(Math.min(0.2, spd * 0.012)); }
       if (low || (this._lowT = (this._lowT || 0) + dt) > 0.4) { this._low = low; this._lowT = 0; }
     }
     for (let k = 0; k < 3; k++) {

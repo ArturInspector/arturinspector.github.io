@@ -1010,6 +1010,21 @@ async function boot() {
   };
   chaos = new Chaos({ scene, physics, player, bike, car, crowd, life, builder, audio, dialogue, delivery });
   wear = new CarWear({ car, chaos, fx, hud });
+  // tumble.js: the car goes over on its side or roof
+  car.onTumble = (what, a, face) => {
+    const p = car.root.position;
+    if (what === 'slam') {
+      if (face === 'wheels') { chaos.sfx.punch(p.x, p.z, clamp(a * 0.2, 0.3, 1)); return; }
+      chaos.sfx.crack('metal', p.x, p.z, clamp(a * 0.25, 0.4, 1)); player.addShake(Math.min(0.3, a * 0.05));
+      fx.sparks(p.x, p.y + 0.15, p.z, car.vx, car.vz, Math.min(30, Math.round(a * 5)), 2);
+      for (let i = 0; i < 3; i++) fx.puff('dust', p.x, p.y + 0.2, p.z, car.vx * 0.3, 0.6, car.vz * 0.3, 1.2, 0.6);
+      wear?.roll(face, a); blast?.hurt(4 + a); if (player.driving) health?.crash(Math.min(13, 4 + a * 1.5));
+    } else if (what === 'scrape') {
+      fx.sparks(p.x + (Math.random() - 0.5) * 1.6, p.y + 0.06, p.z + (Math.random() - 0.5) * 1.6, car.vx * 0.6, car.vz * 0.6, 2, 0.8);
+      if (Math.random() < 0.12) chaos.sfx.crack('metal', p.x, p.z, 0.22);
+    } else if (what === 'done' && player.driving) hud.showToast(a >= 3 ? `Бочка! Оборотов: ${Math.round(a / 3)}` : a ? 'Чуть не перевернулся' : 'На двух колёсах', 2.5);
+    else if (what === 'up' && player.driving) hud.showToast('Перевернулся. Машину поставили на колёса', 2.5);
+  };
   if (FX_CFG.kit) podezd = new Podezd({ builder, physics, player, camera, sfx: chaos.sfx });
   roads = new RoadCars({ scene, physics, nav, life, carLib });
   ask = new Ask(); const menus = () => hud.phoneOpen || hud.helpOpen || settings.open;
