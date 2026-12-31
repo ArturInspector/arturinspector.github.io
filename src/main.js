@@ -637,7 +637,7 @@ async function boot() {
 
   // Input handling
   const keys = new Set();
-  let dragging = false;
+  let dragging = false, guardBtn = false;
   let lastMouseX = 0, lastMouseY = 0;
   let radioRetried = false;
 
@@ -770,6 +770,9 @@ async function boot() {
       hud.stepTab(-1);
     } else if (e.code === 'KeyE' && hud.phoneOpen) {
       hud.stepTab(1);
+    } else if (e.code === 'KeyQ' && !e.repeat && !player.driving && !player.biking) {
+      // Q with a direction key: a step out of the way. Q alone: the guard, held (fists.js)
+      if (keys.has('KeyW') || keys.has('KeyA') || keys.has('KeyS') || keys.has('KeyD') || keys.has('ArrowUp') || keys.has('ArrowLeft') || keys.has('ArrowDown') || keys.has('ArrowRight')) fists?.dodge(player.vx, player.vz);
     } else if (e.code === 'KeyE') {
       if (fists?.mad.size || !snacks?.press()) fists?.press();      // food first: the seller stands right there
     } else if (e.code === 'Enter') {
@@ -818,9 +821,11 @@ async function boot() {
     radio.hold(document.hidden);
   });
 
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());      // the right button is the guard
   canvas.addEventListener('mousedown', (e) => {
     maybeStartRadio();
     if (e.button === 0 && document.pointerLockElement === canvas) fists?.press();      // the mouse is already caught: a blow (fists.js)
+    if (e.button === 2) guardBtn = true;                                                // the right button: the guard
     if (welcomeEl.classList.contains('hidden') && !hud.phoneOpen && !hud.helpOpen) {
       if (!AUTO_START) safePointerLock();
       dragging = true;
@@ -828,7 +833,7 @@ async function boot() {
       lastMouseY = e.clientY;
     }
   });
-  window.addEventListener('mouseup', () => { dragging = false; });
+  window.addEventListener('mouseup', (e) => { dragging = false; if (e.button === 2) guardBtn = false; });
   window.addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas) {
       player.onMouseDelta(e.movementX, e.movementY);
@@ -1059,6 +1064,7 @@ async function boot() {
     return res;
   };
   fists = new Fists({ player, crowd, chaos, blast, health, physics, audio, dialogue, delivery, car, hud, blocked: () => menus() || pause.open || Boolean(theft.act) || Boolean(race?.on) });
+  fists.held = () => keys.has('KeyQ') || guardBtn;
   police.patrol = fists.patrol = new Patrol({ police, crowd, taxi, player, physics, nav, health, sfx: chaos.sfx, audio, fx, blast, scene, dialogue, hud, car, bike, fists });
   events = new StreetEvents({ scene, crowd, fists, blast, taxi, chaos, player, physics, hud, delivery, dialogue, audio, police, quiet: calm, off: () => Boolean(race?.on || health.out || physics.indoors) });
   rescue = new Rescue({ scene, loader: builder.gltfLoader, roads, life, nav, crowd, chaos, blast, fx, physics, player, taxi, dialogue, audio, police, night: () => shared.uNight.value > 0.5, prime, off: () => Boolean(race?.on || health.out) });
