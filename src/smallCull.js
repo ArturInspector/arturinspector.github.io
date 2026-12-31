@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { eye, send } from './field.js';
+import { lod, watchLod } from './lodBias.js';
 
 // Props placed once for the whole map (steps, doors, manholes, drainpipes, lamps, chairs...) used to be drawn everywhere, however
 // far: millions of triangles smaller than a pixel. An instance is skipped when its diameter on screen is under MIN_PX (at 720 lines).
@@ -10,7 +11,7 @@ const K = (720 / 2 / Math.tan(THREE.MathUtils.degToRad(30))) * 2 / MIN_PX;   // 
 export class SmallCull {
   // roots: groups of static props; skip(mesh) -> true for meshes something else already manages
   constructor(roots, skip = () => false) {
-    this.sets = []; this.single = [];
+    this.sets = []; this.single = []; watchLod(this);
     this._x = this._y = this._z = 1e9;
     const m = new THREE.Matrix4(), c = new THREE.Vector3();
     for (const root of roots) root?.updateMatrixWorld(true);
@@ -36,12 +37,16 @@ export class SmallCull {
     });
   }
 
+  rebias() { this._x = 1e9; }
+
+  // lod.k (lodBias.js): on a weak device the smallest size worth drawing grows with it
   update(x, z, _step, y = 2) {
+    const k = lod.k, k2 = k * k;
     const moved = Math.hypot(x - this._x, y - this._y, z - this._z) >= 6, wide = eye.cos < 0, a = eye.yaw - this._yaw;
     if (!moved && wide === this._wide && (wide || Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.15)) return;
     if (moved) { this._x = x; this._y = y; this._z = z; }
     this._yaw = eye.yaw; this._wide = wide;
-    if (moved) for (const e of this.single) e.o.visible = Math.hypot(e.p.x - x, e.p.y - y, e.p.z - z) < e.d;
+    if (moved) for (const e of this.single) e.o.visible = Math.hypot(e.p.x - x, e.p.y - y, e.p.z - z) < e.d * k;
     for (const s of this.sets) {
       if (!moved && !s.heavy) continue;
       const view = s.heavy && !wide, near = Math.max(s.near, s.r + 6) ** 2;
@@ -49,7 +54,7 @@ export class SmallCull {
       let n = 0, sig = 0;
       for (let i = 0; i < s.n; i++) {
         const a = i * 4, dx = at[a] - x, dy = at[a + 1] - y, dz = at[a + 2] - z;
-        if (dx * dx + dy * dy + dz * dz > at[a + 3]) continue;
+        if (dx * dx + dy * dy + dz * dz > at[a + 3] * k2) continue;
         if (view) { const d = dx * dx + dz * dz; if (d > near && dx * eye.dx + dz * eye.dz < eye.cos * Math.sqrt(d) - s.r) continue; }
         const f = i * 16, t = n * 16;
         for (let k = 0; k < 16; k++) out[t + k] = src[f + k];
