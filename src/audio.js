@@ -1,5 +1,6 @@
 import { clamp, lerp } from './config.js';
 import { CarVoice, turbo } from './carVoice.js';
+import { LANG } from './i18n.js';
 
 // Port of ChuyAudio.gd using Web Audio API:
 // - Hard limiter (DynamicsCompressorNode)
@@ -288,7 +289,8 @@ export class AudioSystem {
 
   _onLine(line) {
     const ch = line.ch || '', clip = line.pool ? `v_${line.pool}_${line.idx}` : '';
-    if (clip && this.spoken?.has(clip)) this._loadExtra(`${clip}.ogg`).then(() => this.play(clip, -1));
+    // the recordings are Russian and Kyrgyz: in English the line stays a caption
+    if (clip && LANG === 'ru' && this.spoken?.has(clip)) this._loadExtra(`${clip}.ogg`).then(() => this.play(clip, -1));
     if (ch === 'push') this.play('ui_push', -5);
     else if (ch === 'chat') this.play('ui_chat', -5);
     else if (ch === 'voice') this.play('ui_chat', -5, 0.8);

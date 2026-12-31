@@ -150,3 +150,9 @@ Downloaded 2026-12-24 as glb, unchanged; clothes are recoloured at runtime.
 | vox_h_1 … vox_h_6 | Hurt Sound Effects | EZduzziteh | CC0 | https://opengameart.org/content/hurt-sound-effects |
 | vox_g_1 … vox_g_6, vox_y_1 … vox_y_10 | Male Grunt/Yelling sounds | HaelDB | CC0 | https://opengameart.org/content/male-gruntyelling-sounds |
 | vox_f_1 … vox_f_3 | Female screams (только файлы 1–3, исходники с Freesound: tcrocker68 «Girl_Two_Screams», «Girl_Scream»; pushkin «pandoramachineannalisaloefflerscreams_03») | собрал congusbongus | CC0 | https://opengameart.org/content/female-screams |
+
+## audio_extra/v_say_*: реплики прохожих (озвучка)
+
+48 коротких реплик на русском и кыргызском из `story/ru/script.txt` (наборы `say_close`, `say_walk`, `say_horn`, `say_witness`, `say_wow`, `say_cool`, `say_wreck`, `say_bump`, `say_hi`). Имя файла: `v_<набор>_<номер строки в наборе>`. Список для игры лежит в `voice.json`.
+
+Тексты написаны для этой игры. Голос синтезирован в ElevenLabs (модель Eleven v3, платный аккаунт, коммерческое использование разрешено условиями сервиса), голоса из общей библиотеки: Fedor, Srilanser, Allesia K, Nataliya Mikhaleva. Обрезаны по тишине, выровнены по громкости, моно, ogg и mp3. Звучат только в русской версии, в английской остаётся подпись.
