@@ -27,7 +27,7 @@ export class Blast {
       vertexShader: /* glsl */ `attribute vec4 aP; attribute vec4 aF; varying vec4 vF; varying vec2 vQ; varying float vN;
         void main() { vF = aF; vQ = position.xy; float s = aF.w; vec4 mv = modelViewMatrix * vec4(aP.xyz, 1.0);
           float c = cos(s * 6.3), n = sin(s * 6.3); vec2 q = aF.z > 0.5 ? mat2(c, -n, n, c) * position.xy : vec2(position.x * 0.62, position.y * 1.15 + 0.8);
-          mv.xy += q * aP.w; vN = smoothstep(0.4, 2.4, -mv.z); gl_Position = projectionMatrix * mv; }`,
+          mv.xy += q * aP.w; vN = smoothstep(0.4, aF.z > 0.5 ? 5.5 : 2.4, -mv.z); gl_Position = projectionMatrix * mv; }`,
       // aF: age 0..1, heat at birth, kind (0 a tongue of flame, 1 a rolling ball that cools down into soot), seed
       fragmentShader: /* glsl */ `varying vec4 vF; varying vec2 vQ; varying float vN; uniform float uT; uniform vec3 uL; ${NOISE}
         void main() {
@@ -80,11 +80,11 @@ export class Blast {
 
   // a car on fire at (x, y, z), its nose along yaw. k: how badly 0..1
   _flames(dt, x, y, z, yaw, k, vx = 0, vz = 0) {
-    const s = Math.sin(yaw), c = Math.cos(yaw); this.acc += dt * (22 + 22 * k) * (LITE ? 0.5 : 1);
+    const s = Math.sin(yaw), c = Math.cos(yaw); this.acc += dt * (20 + 18 * k) * (LITE ? 0.5 : 1);
     while (this.acc > 1) {
       this.acc -= 1; const l = Math.random() < 0.72 ? 1.35 + rnd(0.5) : rnd(1.4), w = rnd(0.62), px = x + s * l + c * w, pz = z + c * l - s * w, h = l > 0.8 ? 0.72 : 1.0;
-      this.put(0, px, y + h, pz, vx * 0.5 + rnd(0.2), 0.7 + Math.random() * 0.9, vz * 0.5 + rnd(0.2), 0.4 + 0.3 * k, 0.5 + (0.35 + Math.random() * 0.45) * k, 0.4 + Math.random() * 0.45, 0.75 + 0.3 * k, 1.2, 0.6);
-      if (Math.random() < 0.34) this.put(1, px, y + h + 0.8, pz, vx * 0.4 + rnd(0.35) + 0.5, 2.2 + Math.random() * 1.2, vz * 0.4 + rnd(0.35), 0.4, 1.9 + k * 1.4, 3.4 + Math.random() * 1.8, 0.28, 1.0, 0.35);
+      this.put(0, px, y + h, pz, vx * 0.5 + rnd(0.2), 0.7 + Math.random() * 0.9, vz * 0.5 + rnd(0.2), 0.24 + 0.16 * k, 0.3 + (0.2 + Math.random() * 0.25) * k, 0.4 + Math.random() * 0.4, 0.75 + 0.3 * k, 1.2, 0.6);
+      if (Math.random() < 0.26) this.put(1, px, y + h + 0.5, pz, vx * 0.4 + rnd(0.35) + 0.5, 2.4 + Math.random() * 1.2, vz * 0.4 + rnd(0.35), 0.22, 0.8 + k * 0.6, 1.8 + Math.random() * 1.0, 0.28, 1.0, 0.35);
     }
   }
 
@@ -125,9 +125,9 @@ export class Blast {
   // ------------------------------------------------------------------ the blast
   boom(x, y, z, { own = true, chain = 0 } = {}) {
     const n = LITE ? 0.5 : 1, D = this.chaos.debris, me = this.player.getFocusPosition(), far = Math.hypot(me.x - x, me.z - z); this.stats.booms++;
-    this.put(1, x, y + 1.2, z, 0, 0, 0, 2.2, 5.5, 0.34, 2.4, 0, 0);
-    for (let i = 0; i < 18 * n; i++) { const a = Math.random() * 6.28, r = Math.random(), v = 2 + r * 6; this.put(1, x + Math.cos(a) * 0.6, y + 0.8 + Math.random() * 0.6, z + Math.sin(a) * 0.6, Math.cos(a) * v, 2.5 + Math.random() * 6.5, Math.sin(a) * v, 0.9, 2.4 + Math.random() * 1.5, 1.2 + Math.random() * 0.9, 1.5, 1.2, 2.2); }
-    for (let i = 0; i < 16 * n; i++) this.put(1, x + rnd(1.2), y + 1.5 + i * 0.16, z + rnd(1.2), rnd(1.1), 3.2 + Math.random() * 3.2, rnd(1.1), 1.2, 3.6 + Math.random() * 1.6, 3.2 + Math.random() * 2.4, 0.5, 0.7, 0.55);
+    this.put(1, x, y + 1.2, z, 0, 0, 0, 1.6, 3.8, 0.34, 2.4, 0, 0);
+    for (let i = 0; i < 18 * n; i++) { const a = Math.random() * 6.28, r = Math.random(), v = 2 + r * 6; this.put(1, x + Math.cos(a) * 0.6, y + 0.8 + Math.random() * 0.6, z + Math.sin(a) * 0.6, Math.cos(a) * v, 2.5 + Math.random() * 6.5, Math.sin(a) * v, 0.6, 1.6 + Math.random() * 1.0, 1.1 + Math.random() * 0.8, 1.5, 1.2, 2.2); }
+    for (let i = 0; i < 16 * n; i++) this.put(1, x + rnd(1.2), y + 1.5 + i * 0.16, z + rnd(1.2), rnd(1.1), 3.2 + Math.random() * 3.2, rnd(1.1), 0.8, 2.3 + Math.random() * 1.0, 2.4 + Math.random() * 1.6, 0.5, 0.7, 0.55);
     for (let i = 0; i < 22 * n; i++) { const a = i * 0.29; this.fx.puff('dust', x + Math.cos(a), y + 0.25, z + Math.sin(a), Math.cos(a) * 13, 0.4, Math.sin(a) * 13, 2.2, 0.9); }
     this.fx.sparks(x, y + 0.9, z, 0, 0, 60 * n, 9);
     D.spray('box', Math.round(70 * n), { x, y: y + 0.9, z }, { x: 0, z: 0 }, 11, 9, (i) => [0.05 + (i % 5) * 0.05, 0.012, 0.06 + (i % 4) * 0.06, [0x0c0b0a, 0x2a2623, 0x15120f, 0x6b6660, 0x3a1d10][i % 5]]);
@@ -158,8 +158,8 @@ export class Blast {
     if (this.scared?.size) for (const p of this.scared) if ((p.panic -= dt) <= 0) { p.speed = p.calm || 1.3; if (p.pose === 'run') p.pose = null; if (!p.fight && !p.role) p.over = null; this.scared.delete(p); }
     // steam and smoke of the one he drives: the engine first
     if (!C.dead && C.harm > 40 && C.harm < 100 && P.driving) {
-      const s = Math.sin(C.yaw), c = Math.cos(C.yaw), k = (C.harm - 40) / 60; this.puffT = (this.puffT || 0) + dt * (5 + 16 * k);
-      while (this.puffT > 1) { this.puffT -= 1; const l = C.size.END - 0.75, x = C.position.x + s * l + rnd(0.3), z = C.position.z + c * l - rnd(0.3); if (C.harm < 65) this.fx.puff('steam', x, C.position.y + 0.95, z, C.vx * 0.55, 0.9, C.vz * 0.55, 1.1, 0.4 + k); else this.put(1, x, C.position.y + 1.0, z, C.vx * 0.5 + rnd(0.2), 1.3, C.vz * 0.5 + rnd(0.2), 0.25, 1.1 + k * 0.8, 1.6 + k, 0, 0.8, 0.5); }
+      const s = Math.sin(C.yaw), c = Math.cos(C.yaw), k = (C.harm - 40) / 60; this.puffT = (this.puffT || 0) + dt * (4 + 8 * k);
+      while (this.puffT > 1) { this.puffT -= 1; const l = C.size.END - 0.75, x = C.position.x + s * l + rnd(0.3), z = C.position.z + c * l - rnd(0.3); if (C.harm < 65) this.fx.puff('steam', x, C.position.y + 0.95, z, C.vx * 0.55, 0.9, C.vz * 0.55, 0.9, 0.4 + k); else this.put(1, x, C.position.y + 1.0, z, C.vx * 0.5 + rnd(0.2), 1.4, C.vz * 0.5 + rnd(0.2), 0.14, 0.5 + k * 0.35, 1.0 + k * 0.6, 0, 0.8, 0.5); }
     }
     for (let i = this.burning.length - 1; i >= 0; i--) {
       const b = this.burning[i], w = this._where(b); if (!b.wet) b.t += dt;

@@ -5,10 +5,12 @@ import { ragBones } from './ragdoll.js';
 // Arms, legs and back bent on top of whatever clip is playing: fists up, a blow, a blow taken, a hand waving, a medic on his knees.
 // Metres from the ground under the person: l to his left, u up, f ahead.
 const KEYS = ['spine', 'neck', 'lArm', 'lFore', 'rArm', 'rFore', 'lUpLeg', 'lLeg', 'lFoot', 'rUpLeg', 'rLeg', 'rFoot'];
-const V = () => new THREE.Vector3(), a = V(), b = V(), t = V(), pole = V(), ax = V(), q = new THREE.Quaternion(), q1 = new THREE.Quaternion();
+const V = () => new THREE.Vector3(), a = V(), b = V(), t = V(), pole = V(), ax = V(), q = new THREE.Quaternion(), q1 = new THREE.Quaternion(), qL = new THREE.Quaternion(), qR = new THREE.Quaternion();
 const mix = (x, y, k) => x + (y - x) * k, ease = (k) => k * k * (3 - 2 * k);
-// how far out the fist is, 0..1, for the share k of the blow: out fast, back slowly
-export const swing = (k) => (k < 0.3 ? 1 - (1 - k / 0.3) ** 3 : k < 0.42 ? 1 : 1 - ease(Math.min(1, (k - 0.42) / 0.58)));
+// A blow, by the share k of its time. First the fist goes back and the weight onto the back foot (wind), then it is thrown: out
+// fast, held for a moment where it lands, back slowly (swing).
+export const wind = (k) => (k < 0.2 ? Math.sin((k / 0.2) * Math.PI) : 0);
+export const swing = (k) => (k < 0.1 ? 0 : k < 0.3 ? 1 - (1 - (k - 0.1) / 0.2) ** 3 : k < 0.44 ? 1 : 1 - ease(Math.min(1, (k - 0.44) / 0.56)));
 
 export class Limbs {
   constructor(bones) {
@@ -56,14 +58,34 @@ export class Limbs {
   }
   get neck() { return this.b.neck.getWorldPosition(a).y - this.y; }
 
-  // g: fists up 0..1; S: { side, k 0..1, up: from below }; hurt: 1 at the moment he is hit, then less
-  box(g, S, hurt = 0) {
-    const n = this.neck, k = S ? swing(S.k) : 0, d = S?.side || 1, B = this.b;
-    this.turn(B.spine, 0, 1, 0, -d * 0.62 * k); this.turn(B.spine, 1, 0, 0, 0.10 * g + 0.16 * k - 0.42 * hurt); this.turn(B.neck, 1, 0, 0, -0.5 * hurt + 0.10 * g);
+  // The whole body throws it: the hips go forward and down, the other foot takes a step, the chest turns behind the fist and the
+  // head stays on the man. w: back before the blow 0..1, k: how far out it is 0..1, d: the hand, deep: how much of a step
+  _drive(w, k, d, deep = 1) {
+    const B = this.b, H = B.hips, e = k - 0.45 * w; if (Math.abs(e) < 0.01 && w < 0.01) return;
+    const P = [1, -1].map((s) => { const F = s > 0 ? B.lFoot : B.rFoot; F.getWorldPosition(a); const dx = a.x - this.x, dz = a.z - this.z; return [dx * this.c - dz * this.s, a.y - this.y, dx * this.s + dz * this.c, F, F.getWorldQuaternion(s > 0 ? qL : qR)]; });
+    H.getWorldPosition(b); this.dir(t, -d * 0.03 * k, -0.05 * k * deep - 0.03 * w, (0.13 * k - 0.05 * w) * deep); b.add(t); H.position.copy(H.parent.worldToLocal(b)); H.updateMatrixWorld(true);
     for (const s of [1, -1]) {
-      const my = S && s === d ? k : 0, low = S?.up ? Math.max(0, 1 - Math.abs(S.k - 0.12) / 0.16) * 0.42 : 0;
-      this.arm(s, s * mix(0.155, 0.02, my), n + mix(-0.10 - (s > 0 ? 0 : 0.03), S?.up ? 0.14 : 0.05, my) - low, mix(s > 0 ? 0.32 : 0.26, 0.70, my), Math.max(g, my), 0.7, -0.85, -0.2);
-      this.fist(s, Math.max(g, my), S?.up && s === d ? 0 : -s * (1 - my), S?.up && s === d ? 0.2 : -0.35 - my, S?.up && s === d ? -1 : -0.2 * (1 - my));
+      const [l, u, f, F, was] = P[s > 0 ? 0 : 1], step = s === -d ? k * deep : 0;          // the foot under the other shoulder steps in
+      this.leg(s, l + s * 0.03 * step, u + 0.05 * Math.sin(Math.min(1, step) * Math.PI) * (k < 1 ? 1 : 0), f + 0.2 * step - (s === d ? 0.04 * k : 0), 1, [0.14 * s, 0.25, 1]);
+      F.getWorldQuaternion(q1); spin(F, q.copy(was).multiply(q1.invert()));
+    }
+  }
+
+  // g: fists up 0..1; S: { side, k 0..1, up: from below, hook: round from the side, feet: false for one who walks }; hurt: 1 at the moment he is hit, then less
+  box(g, S, hurt = 0) {
+    const k = S ? swing(S.k) : 0, w = S ? wind(S.k) : 0, d = S?.side || 1, B = this.b, hook = S?.hook ? 1 : 0, up = S?.up ? 1 : 0;
+    if (S && S.feet !== false) this._drive(w, k, d, up ? 0.7 : 1);
+    const n = this.neck, turn = -d * ((0.74 + 0.22 * hook) * k - 0.26 * w);
+    this.turn(B.spine, 0, 1, 0, turn); this.turn(B.spine, 1, 0, 0, 0.10 * g + 0.2 * k - 0.07 * w * (up ? -2 : 1) - 0.42 * hurt); this.turn(B.spine, 0, 0, 1, -d * 0.09 * k * (hook || up ? -1 : 1));
+    this.turn(B.neck, 0, 1, 0, -turn * 0.6); this.turn(B.neck, 1, 0, 0, -0.5 * hurt + 0.12 * g);
+    for (const s of [1, -1]) {
+      const my = S && s === d ? k : 0, back = S && s === d ? w : 0, G = Math.max(g, my, back);
+      // from the guard: back a little, then to where it lands
+      let l = s * mix(0.155, 0.02, my) + s * 0.05 * back, u = n + mix(-0.10 - (s > 0 ? 0 : 0.03), 0.05, my) - 0.05 * back, f = mix(s > 0 ? 0.32 : 0.26, 0.74, my) - 0.12 * back, out = 0.7, down = -0.85;
+      if (my + back > 0 && hook) { const arc = Math.sin(Math.min(1, my) * Math.PI); l = s * mix(0.30, -0.10, my) + s * 0.16 * back + s * 0.16 * arc; u = n + 0.02 + 0.03 * my; f = mix(0.24, 0.50, my) + 0.10 * arc - 0.08 * back; out = 1; down = -0.05; }         // the elbow high, the fist round
+      if (my + back > 0 && up) { l = s * mix(0.17, 0.03, my); u = n + mix(-0.12, 0.16, my) - 0.36 * back; f = mix(0.28, 0.62, my) - 0.04 * back; }                                                                                       // down by the hip, then up under the chin
+      this.arm(s, l, u, f, G, out, down, -0.2);
+      this.fist(s, G, up && s === d ? 0 : hook && s === d ? 0 : -s * (1 - my), up && s === d ? 0.2 : hook && s === d ? -1 : -0.35 - my, up && s === d ? -1 : hook && s === d ? 0 : -0.2 * (1 - my));
     }
   }
   // sits with a cup: the hand rests before the chest and comes up to the mouth every nine seconds or so

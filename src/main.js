@@ -2,7 +2,7 @@ import { installEarlyPictures, uploadPictures } from './pictures.js';
 import { startCover } from './cover.js';
 import { prepareShops } from './shops.js';
 import { prepareRazzakova } from './razzakova.js';
-import { SIDEWALK_Y, clamp } from './config.js';
+import { SIDEWALK_Y, clamp, lerpAngle } from './config.js';
 import { thinZebras } from './streetPaint.js';
 import { Overhead } from './overhead.js';
 import * as THREE from 'three';
@@ -27,6 +27,7 @@ import { StreetAir } from './streetAir.js';
 import { Podezd } from './podezd.js';
 import { Ask } from './ask.js';
 import { Police, STATIONS } from './police.js';
+import { Patrol } from './patrol.js';
 import { RoadCars } from './roadCars.js';
 import { WildJobs } from './wild.js';
 import { Race } from './race.js';
@@ -251,7 +252,7 @@ async function boot() {
   life.resolveDynamic = (x, z, r, vx = 0, vz = 0, isVehicle = false, y = 0, m = undefined) => {
     const res = lifeResolve(x, z, r, vx, vz, isVehicle, y, m);
     if (roads && y > -1.2) roads.resolve(res, x, z, r, vx, vz);
-    return isVehicle ? crowd.react(res, x, z, r, vx, vz, y) : res;
+    return isVehicle ? crowd.react(res, x, z, r, vx, vz, y, isVehicle === 'soft') : res;
   };
   // the player's car meets others by its outline and its weight (impact.js); people as before
   const lifeBodies = life.bodies.bind(life), lifePeople = life.walkers.bind(life), loose = life.loose = car.loose = new Loose(physics);
@@ -1027,7 +1028,31 @@ async function boot() {
   // what the street has going on by itself: fights, thieves, 103 and 101, ramps, hidden kalpaks, food
   const calm = () => !race?.on && !wild.job && !taxi.ride && police.stars < 2 && !physics.indoors && !health.out && !player.fallen && !player.led && !dialogue.current;
   player.motion = new HeroMotion(player);
+  // On foot a car is a wall that moves: he is pushed out of the traffic and of the patrol cars, of his own car and moped left at the kerb.
+  // One that comes at him fast knocks him down.
+  const outOf = (res, cx, cz, yaw, hl, hw, r, vx, vz) => {
+    const dx = res.x - cx, dz = res.z - cz; if (dx * dx + dz * dz > (hl + r + 0.5) ** 2) return;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), lo = dx * fx + dz * fz, la = dx * fz - dz * fx, L = hl + r, W = hw + r; if (Math.abs(lo) >= L || Math.abs(la) >= W) return;
+    const side = W - Math.abs(la) < L - Math.abs(lo), k = side ? Math.sign(la || 1) : Math.sign(lo || 1), nx = side ? fz * k : fx * k, nz = side ? -fx * k : fz * k, pen = side ? W - Math.abs(la) : L - Math.abs(lo);
+    res.x += nx * pen; res.z += nz * pen; res.nx = nx; res.nz = nz; res.hit = true; res.impact = Math.max(res.impact || 0, vx * nx + vz * nz);
+  };
+  player.solid = (x, z, r, y) => {
+    // each by its true outline. For other cars the traffic is three circles in a row: a man could stand half inside a door and
+    // walk through the middle of a bus between two of them
+    const res = { hit: false, x, z, nx: 0, nz: 0, impact: 0 };
+    for (const c of life.cars) {
+      if (c.lane < 0 || !c.node.visible || Math.abs(c.y - y) > 3.3) continue; const n = c.node.position; if ((x - n.x) ** 2 + (z - n.z) ** 2 > (c.len / 2 + 2) ** 2) continue;
+      const was = res.x + res.z; outOf(res, n.x, n.z, c.yaw, c.len / 2, c.width / 2, r, Math.sin(c.yaw) * c.v, Math.cos(c.yaw) * c.v);
+      if (res.x + res.z !== was) { if (!(c.touchT > life._now)) { c.wait = Math.max(c.wait, 0.8); c.v *= 0.2; } c.touchT = life._now + 6; }       // the driver stops for him, once per touch
+    }
+    if (roads && y > -1.2) for (const c of roads.cars) outOf(res, c.x, c.z, c.yaw, c.len / 2, (c.wid || 1.84) / 2, r, Math.sin(c.yaw) * c.v, Math.cos(c.yaw) * c.v);
+    if (!player.driving && car.size && Math.abs(car.position.y - y) < 2.5) outOf(res, car.position.x, car.position.z, car.yaw, car.size.len / 2, car.size.wid / 2, r, car.vx, car.vz);
+    if (!player.biking && Math.abs(bike.position.y - y) < 2.5) outOf(res, bike.position.x, bike.position.z, bike.yaw, 0.85, 0.3, r, Math.sin(bike.yaw) * bike.speed, Math.cos(bike.yaw) * bike.speed);
+    if (res.hit && res.impact > 4.2 && !player.fallen && !player.led && !health.out) { const v = res.impact; health.hurt((v - 3) * 4.5); chaos.fling(res.nx * v * 0.75, 2 + v * 0.14, res.nz * v * 0.75); audio.play3d('bump_1', x, z, -4); }
+    return res;
+  };
   fists = new Fists({ player, crowd, chaos, blast, health, physics, audio, dialogue, delivery, car, hud, blocked: () => menus() || pause.open || Boolean(theft.act) || Boolean(race?.on) });
+  police.patrol = fists.patrol = new Patrol({ police, crowd, taxi, player, physics, nav, health, sfx: chaos.sfx, audio, fx, blast, scene, dialogue, hud, car, bike, fists });
   events = new StreetEvents({ scene, crowd, fists, blast, taxi, chaos, player, physics, hud, delivery, dialogue, audio, police, quiet: calm, off: () => Boolean(race?.on || health.out || physics.indoors) });
   rescue = new Rescue({ scene, loader: builder.gltfLoader, roads, life, nav, crowd, chaos, blast, fx, physics, player, taxi, dialogue, audio, police, night: () => shared.uNight.value > 0.5, prime, off: () => Boolean(race?.on || health.out) });
   snacks = new Snacks({ player, chaos, health, delivery, dialogue, audio, hud, free: () => fists.free && !fists.mad.size });
@@ -1133,6 +1158,21 @@ async function boot() {
     if (LITE && params.get('thrift') !== '0') { window.__CHUY__.dbg.shadows = new ShadowCache(renderer, scene, look.sun); look.shadowGrid = GRID; look.shadowEveryFrame = true; }   // ?thrift=0 = all shadows anew every other frame, far cars and people think every frame
   }
 
+  // The physics goes sixty times a second whatever the screen does. What is drawn is put between its last two steps: on a screen
+  // of 120 Hz every second frame had no step at all, the camera went on, and the car shook against the picture the more the faster it went.
+  const SM = [car, bike, player].map((o) => ({ o, a: new THREE.Vector3(), b: new THREE.Vector3(), v: new THREE.Vector3(), ya: 0, yb: 0, yv: 0, on: false }));
+  const turned = (s, y) => { const o = s.o; if (o === player) return; o.yaw = y; o.root.rotation.y = y; if (o === bike && player.biking && !player.fallen && player.avatarYaw) player.avatarYaw.rotation.y = y; };      // the hero turns his figure himself
+  const smooth = {
+    back() { for (const s of SM) { if (!s.on) continue; s.on = false; if (s.o.position.equals(s.v)) s.o.position.copy(s.b); if (s.o === player || s.o.yaw === s.yv) turned(s, s.yb); } },      // what somebody has moved meanwhile stays where he put it
+    keep() { for (const s of SM) { s.a.copy(s.o.position); s.ya = s.o.yaw; } },
+    blend(k) {
+      for (const s of SM) {
+        const o = s.o; s.b.copy(o.position); s.yb = o.yaw; if (!(k < 1) || s.a.distanceToSquared(s.b) > 9) continue;
+        o.position.copy(s.v.lerpVectors(s.a, s.b, k)); s.on = true; s.yv = lerpAngle(s.ya, s.yb, k); turned(s, s.yv);
+      }
+    },
+  };
+  if (params.get('smooth') !== '0') player.camLate = true;      // ?smooth=0 = as before, for comparison
   let last = performance.now();
   let physAccum = 0;
   let nightTick = 0, pausedMs = 0, pausedDraw = 0;
@@ -1155,7 +1195,9 @@ async function boot() {
     // Fixed-timestep physics accumulator (stable car/bike/character feel across framerates!)
     physAccum += dt;
     let steps = 0;
+    smooth.back();
     while (physAccum >= FIXED_DT && steps < 6) {
+      smooth.keep();
       chaos.step(FIXED_DT);
       const K = race?.on ? race.hands() : keys;
       car.update(FIXED_DT, K);
@@ -1166,7 +1208,7 @@ async function boot() {
     }
     if (toDoor && podezd && welcomeEl.classList.contains('hidden')) { podezd.arrive(PLACES.podezd); toDoor = false; }
     podezd?.update(dt);
-    if (steps === 0) player._updateCamera(dt);
+    if (player.camLate) { smooth.blend(Math.min(1, physAccum / FIXED_DT)); player._updateCamera(dt, true); } else if (steps === 0) player._updateCamera(dt);
 
     car.rideLights(player.biking ? bike.tilt : null, !player.biking && !player.driving);
     bike.lamps(player.biking && shared.uNight.value > 0.35, bike.ride.brake > 0.1 || bike.ride.rear > 0.1);

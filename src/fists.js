@@ -32,16 +32,21 @@ export class Fists {
   press() {
     if (!this.free) return false; if (this.hit && this.hit.t < T * 0.62) return true;
     const P = this.player, p = this._aim(); this.row = this.rowT > 0 ? this.row + 1 : 1; this.rowT = 1.1; this.up = 3.2;
-    this.hit = { t: 0, side: this.row % 2 ? 1 : -1, up: this.row % 3 === 0, p, done: false };
-    if (p) { const dx = p.x - P.position.x, dz = p.z - P.position.z, d = Math.hypot(dx, dz) || 1, v = clamp((d - 0.85) * 7.5, 0, 6.5); P.face = Math.atan2(dx, dz); P.vx = dx / d * v; P.vz = dz / d * v; } else P.face = P.yaw;
+    // a jab with the left, a cross with the right, then the one that puts him down: a hook and an uppercut in turn
+    const end = this.row % 3 === 0, hook = end && this.row % 6 === 3;
+    this.hit = { t: 0, side: end ? (hook ? 1 : -1) : this.row % 3 === 1 ? 1 : -1, up: end && !hook, hook, strong: end, p, done: false, stop: 0 };
+    if (p) { const dx = p.x - P.position.x, dz = p.z - P.position.z, d = Math.hypot(dx, dz) || 1, v = clamp((d - 0.95) * 7.5, 0, 6.5); P.face = Math.atan2(dx, dz); P.vx = dx / d * v; P.vz = dz / d * v; }
+    else { P.face = P.yaw; if (Math.hypot(P.vx, P.vz) < 2.2) { P.vx += Math.sin(P.yaw) * 1.5; P.vz += Math.cos(P.yaw) * 1.5; } }       // into the air: a step behind the fist all the same
     this.chaos.sfx.whoosh?.(P.position.x, P.position.z); return true;
   }
 
   _hero() {
-    const P = this.player, e = P._skinEntry; if (!e) return; const M = P.motion, quiet = this.g < 0.01 && !this.hit && this.sore < 0.01; if (quiet && !M) { e.limbs?.undo(); return; }
+    const P = this.player, e = P._skinEntry; if (!e) return; const M = P.motion, up = P.handsUp || 0, quiet = this.g < 0.01 && !this.hit && this.sore < 0.01 && up < 0.01; if (quiet && !M) { e.limbs?.undo(); return; }
     if (e.limbs === undefined) { const r = (e.rag ??= ragBones(e.root, e.def.rig) || 'no'); e.limbs = r === 'no' ? null : new Limbs(r); } if (!e.limbs) return;
     const { x, y, z } = P.position, h = this.hit, L = e.limbs.begin(x, y, z, P.yaw); M?.bones(L, quiet);                // heroMotion.js: the chest, the head, a jump
-    if (!quiet) L.box(this.g, h && { side: h.side, k: h.t / T, up: h.up }, this.sore); L.end();
+    if (up > 0.01) { const n = L.neck; L.turn(L.b.spine, 1, 0, 0, -0.05 * up - 0.3 * this.sore); for (const s of [1, -1]) L.arm(s, s * 0.34, n + 0.30, 0.10, up, 0.9, -0.2, -0.3); }      // patrol.js: gives himself up
+    else if (!quiet) L.box(this.g, h && { side: h.side, k: h.t / T, up: h.up, hook: h.hook }, this.sore);
+    L.end();
   }
 
   // ------------------------------------------------------------------ blows
@@ -50,6 +55,7 @@ export class Fists {
   // his blow on p, along (ux, uz)
   _land(p, ux, uz, strong) {
     const C = this.chaos; this.stats.blows++; this.player.addShake(0.12); p.hits = (p.hitT > 0 ? p.hits || 0 : 0) + 1; p.hitT = 9; this._thud(p, strong ? 1.2 : 1);
+    if (p.cop) { this.patrol?.struck(p, ux, uz, strong); this._gather(p.x, p.z); return; }       // patrol.js: a sergeant is not a passer-by
     if (p.thief || strong || p.hits >= 3 || p.mode === 'sit' || p.mode === 'act') {
       this._calm(p); this.stats.ko++; const loot = Math.random() < 0.55 && !p.thief ? 10 + Math.floor(Math.random() * 6) * 10 : 0;
       if (C.knock(p, ux * 5.2, uz * 5.2, 5.2, { name: p.thief ? 'Вор пойман' : 'Нокаут', pts: p.thief ? 200 : 70, crime: p.thief ? 0 : 0.45, pool: p.thief ? 'thief_down' : 'say_ko', loot: false, shoes: false })) { C.slowCd = 0; C.slow(0.28, 0.35); }
@@ -71,7 +77,7 @@ export class Fists {
   angry(p, foe) {
     if (p.rag || p.gear) return; if (p.bench) { p.bench.used = 0; p.bench = null; } this.film.delete(p);
     Object.assign(p, { fixed: false, pose: null, follow: null, mode: 'fight', panic: 0, hop: null, fight: { foe, cd: 0.5 + Math.random() * 0.5, hit: null, side: 1, t: 0, g: 0, v: 0 } });
-    p.over = (s, q) => { const F = q.fight; bend(s, q, (L) => L.box(F ? F.g : 0, F?.hit && { side: F.hit.side, k: F.hit.t / T, up: F.hit.up }, q.flinch || 0)); };
+    p.over = (s, q) => { const F = q.fight; bend(s, q, (L) => L.box(F ? F.g : 0, F?.hit && { side: F.hit.side, k: F.hit.t / T, up: F.hit.up, hook: F.hit.hook, feet: !q.stride }, q.flinch || 0)); };
     this.mad.add(p);
   }
   _calm(p) {
@@ -96,7 +102,7 @@ export class Fists {
     const want = P.fallen && hero ? 2.2 : 1.02, v = p.flinch > 0.25 ? 0 : d > want + 0.12 ? Math.min(d > 3 ? 4.6 : 2.4, (d - want) * 3.4) : d < want - 0.25 ? -0.8 : 0; F.v += (v - F.v) * Math.min(1, dt * 9);
     const w = this.physics.resolveCircle(p.x + dx / d * F.v * dt, p.z + dz / d * F.v * dt, 0.32, p.y), c = this.crowd._resolveCars(w.x, w.z, 0.4, p.y); p.x = c.x; p.z = c.z; p.y += (this.physics.surface(p.x, p.z, p.y) - p.y) * Math.min(1, dt * 14);
     p.yaw = lerpAngle(p.yaw, Math.atan2(dx, dz), Math.min(1, dt * 9)); p.stride = Math.abs(F.v) > 0.3; p.phase = (p.phase + dt * (p.stride ? F.v / 1.45 : 0.25) + 1) % 1; F.g += ((d < 5 ? 1 : 0.2) - F.g) * Math.min(1, dt * 6); F.cd -= dt;
-    if (!F.hit && F.cd <= 0 && d < REACH && !(p.flinch > 0.3) && !(hero && P.fallen)) { F.side = -F.side; F.hit = { t: 0, side: F.side, up: Math.random() < 0.2, done: false }; F.cd = 0.75 + Math.random() * (hero ? 1.25 : 0.7); }
+    if (!F.hit && F.cd <= 0 && d < REACH && !(p.flinch > 0.3) && !(hero && P.fallen)) { F.side = -F.side; { const r = Math.random(); F.hit = { t: 0, side: F.side, up: r < 0.2, hook: r > 0.72, done: false }; } F.cd = 0.75 + Math.random() * (hero ? 1.25 : 0.7); }
     if (!F.hit) return; F.hit.t += dt; if (F.hit.t > T) { F.hit = null; return; }
     if (F.hit.done || F.hit.t < T * 0.28) return; F.hit.done = true; if (d > REACH + 0.1) return; const ux = dx / d, uz = dz / d; this._thud(p, 0.9);
     if (hero) { this.stats.taken++; this.sore = 1; this.up = 3; P.vx += ux * 2.6; P.vz += uz * 2.6; P.addShake(0.3); this.health.hurt(6 + Math.random() * 5); return; }
@@ -108,8 +114,9 @@ export class Fists {
     this.now = (this.now || 0) + dt; const P = this.player, h = this.hit; this.rowT -= dt; this.up -= dt; this.sore = Math.max(0, this.sore - dt * 3.2);
     this.g += ((this.free && (this.up > 0 || [...this.mad].some((p) => p.fight?.foe === 'hero' && p.d < 12)) ? 1 : 0) - this.g) * Math.min(1, dt * 7);
     if (h) {
-      h.t += dt; const p = h.p; if (p && h.t < T * 0.5) P.face = Math.atan2(p.x - P.position.x, p.z - P.position.z);
-      if (!h.done && h.t > T * 0.27) { h.done = true; const q = p && !p.rag ? p : null; if (q) { const dx = q.x - P.position.x, dz = q.z - P.position.z, d = Math.hypot(dx, dz) || 1; if (d < REACH + 0.15) this._land(q, dx / d, dz / d, h.up); } }
+      // where it lands it stands still for a blink: the blow is felt
+      if (h.stop > 0) h.stop -= dt; else h.t += dt; const p = h.p; if (p && h.t < T * 0.5) P.face = Math.atan2(p.x - P.position.x, p.z - P.position.z);
+      if (!h.done && h.t > T * 0.27) { h.done = true; const q = p && !p.rag ? p : null; if (q) { const dx = q.x - P.position.x, dz = q.z - P.position.z, d = Math.hypot(dx, dz) || 1; if (d < REACH + 0.15) { h.stop = h.strong ? 0.085 : 0.05; P.vx *= 0.3; P.vz *= 0.3; this._land(q, dx / d, dz / d, h.strong); } } }
       if (h.t > T) { this.hit = null; P.face = null; }
     }
     for (const p of [...this.mad]) if (p.mode !== 'fight' || !p.fight || p.rag) { this.mad.delete(p); p.fight = null; p.stride = false; if (!p.rag && p.over) p.over = null; } else this._fighter(p, dt);

@@ -542,7 +542,10 @@ export class PlayerController {
       next.reset().setEffectiveWeight(1.0).play();
       if (prev) prev.stop();
     } else {
-      next.reset().fadeIn(0.22).play();
+      // heroMotion.js: between a walk and a run the same foot goes on leading, nothing starts from its first frame
+      const gait = (n) => n === 'walk' || n === 'run';
+      if (prev && gait(name) && gait(this.curAnim) && this.motion?.sync(this.curAnim, name, prev, next.reset())) next.fadeIn(0.2).play();
+      else next.reset().fadeIn(0.22).play();
       if (prev) prev.fadeOut(0.22);
     }
     this.curAnim = name;
@@ -717,6 +720,12 @@ export class PlayerController {
     let nz = this.root.position.z + this.vz * dt;
     const col = this.physics.resolveCircle(nx, nz, PLAYER_CFG.radius, this.root.position.y);
     nx = col.x; nz = col.z;
+    // nothing with wheels is walked through (main.js): the traffic, patrol cars, his own car and moped at the kerb
+    const car = this.solid?.(nx, nz, PLAYER_CFG.radius, this.root.position.y);
+    if (car?.hit) {
+      const w = this.physics.resolveCircle(car.x, car.z, PLAYER_CFG.radius, this.root.position.y); nx = w.x; nz = w.z;
+      const vn = this.vx * car.nx + this.vz * car.nz; if (vn < 0) { this.vx -= vn * car.nx; this.vz -= vn * car.nz; }
+    }
 
     const targetGround = this.physics.surface(nx, nz, this.root.position.y);
     if (this.onFloor) {
@@ -769,8 +778,9 @@ export class PlayerController {
     this._updateCamera(dt);
   }
 
-  _updateCamera(dt) {
-    if (this.shotLock) return;
+  // late: the call of the frame (main.js), after what is drawn has been put between the last two steps of the physics
+  _updateCamera(dt, late = false) {
+    if (this.shotLock || (this.camLate && !late)) return;
     const now = performance.now();
     const sinY = Math.sin(this.camYaw), cosY = Math.cos(this.camYaw);
     let tgtX, tgtY, tgtZ, pitch, targetDist, targetFov, dampRate;
@@ -781,7 +791,8 @@ export class PlayerController {
         // half way between where the car points and where it goes: a slide is seen from the side
         const c = this.car, vf = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw), vl = c.vx * Math.cos(c.yaw) - c.vz * Math.sin(c.yaw);
         const off = vf > 4 ? clamp(Math.atan2(vl, vf), -0.9, 0.9) * 0.6 : 0;
-        this.camYaw = lerpAngle(this.camYaw, c.yaw + off + Math.PI, 1 - Math.exp(-(3.0 + Math.min(1.4, spd * 0.05)) * dt));
+        // it comes round behind the car a little later than the car turns: the turn is seen, the car shows its side in a bend
+        this.camYaw = lerpAngle(this.camYaw, c.yaw + off + Math.PI, 1 - Math.exp(-(2.5 + Math.min(0.9, spd * 0.03)) * dt));
       }
       // GTA V style low heroic chase framing: Camry anchors lower third, horizon at upper 35-40%
       const ahead = clamp(spd * 0.14, 0.0, 2.2);
@@ -819,16 +830,21 @@ export class PlayerController {
       dampRate = 12.0;
     }
 
-    if (!this._pivInit) {
+    const T = this._pivTgt ??= new THREE.Vector3();
+    if (!this._pivInit || !(dt > 0)) {
       this._pivPos.set(tgtX, tgtY, tgtZ);
       this._springCur = targetDist;
       this._pivInit = true;
     } else {
-      const pk = 1 - Math.exp(-dampRate * dt);
-      this._pivPos.x = lerp(this._pivPos.x, tgtX, pk);
-      this._pivPos.y = lerp(this._pivPos.y, tgtY, pk);
-      this._pivPos.z = lerp(this._pivPos.z, tgtZ, pk);
+      // The pivot trails what it follows by speed / dampRate metres, whatever the length of the frame: a plain step towards
+      // the target trailed by half a frame more or less, and at 120 km/h uneven frames shook the car against the picture.
+      const g = Math.exp(-dampRate * dt), P = this._pivPos, most = this.driving ? 1.6 : 1.2;
+      for (const k of ['x', 'y', 'z']) {
+        const to = k === 'x' ? tgtX : k === 'y' ? tgtY : tgtZ, lag = -clamp((to - T[k]) / dt, -200, 200) / dampRate;
+        P[k] = to + clamp(lag + (P[k] - T[k] - lag) * g, -most, most);
+      }
     }
+    T.set(tgtX, tgtY, tgtZ);
 
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const dirX = Math.sin(this.camYaw) * cp;

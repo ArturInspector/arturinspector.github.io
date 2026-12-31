@@ -6,8 +6,9 @@ import { tyreOn } from './grip.js';
 // and an automatic or a quick double clutch, front, rear or all wheels that pull, ABS, traction and stability control. What differs from car to
 // car is in carSpecs.js. Flat world: x left, z ahead in the car's frame, SI units.
 const G = 9.81, RPM = 60 / (2 * Math.PI), ETA = 0.9;
-// Tyres hold a hard road half as well again as real ones: a bend at city speed is taken, not ploughed through.
-const ROAD = 1.5;
+// Tyres hold a hard road almost twice as well as real ones, the engine pulls an eighth harder, the brakes bite a third harder and the body
+// is lighter to turn: the car answers every key at once and clearly, like in the games people know, and a bend at city speed is taken, not ploughed through.
+const ROAD = 1.85, PUNCH = 1.12, BITE = 1.32, SPIN = 1.45;
 
 function torque(curve, rpm) {
   for (let i = 1; i < curve.length; i++) if (rpm < curve[i][0]) {
@@ -43,7 +44,7 @@ export class Drive {
     this.s = spec; this.L = L; this.Rf = hubs ? hubs[0][3] : CAR_CFG.wheelRadius; this.Rr = hubs ? hubs[2][3] : CAR_CFG.wheelRadius;
     this.CG = b + L * spec.front;                       // the centre of mass, ahead of the middle of the body
     this.road = ROAD * clamp((1700 / spec.m) ** 0.25, 0.85, 1.05);      // a van of three tonnes does not corner like a coupe
-    this.half = hubs ? Math.abs(hubs[0][0]) : CAR_CFG.halfTrack; this.IZ = spec.m * 1.75 * (L / 2.82) ** 2; this.top = spec.tq.at(-1)[0];
+    this.half = hubs ? Math.abs(hubs[0][0]) : CAR_CFG.halfTrack; this.IZ = spec.m * SPIN * (L / 2.82) ** 2; this.top = spec.tq.at(-1)[0];
   }
 
   // set down at a speed (m/s) with the wheels already rolling
@@ -108,7 +109,7 @@ export class Drive {
       const cut = this.shift > 0 ? (S.dct ? 0.25 : 0.55) : 1, over = vf > S.vmax / 3.6 || (this.gear < 0 && vf < -CAR_CFG.vReverseMax) ? 0 : 1;
       let thr = this.pedal * this.trc * cut * over;
       if (this.rpm < 760) thr = Math.max(thr, (760 - this.rpm) / 160);
-      const Te = torque(S.tq, this.rpm) * Math.min(1, thr) - (1 - Math.min(1, thr)) * (this.rpm > 760 ? 12 + this.rpm * 0.0065 : 0);
+      const Te = torque(S.tq, this.rpm) * PUNCH * Math.min(1, thr) - (1 - Math.min(1, thr)) * (this.rpm > 760 ? 12 + this.rpm * 0.0065 : 0);
       const sr = clamp(nt / Math.max(this.rpm, 300), -1, 1.6), q = (S.dct ? 7.5e-5 : 4.3e-5) * lock * (S.tq[S.tq.length >> 1][1] / 243) * this.rpm * this.rpm;
       let Tp = sr < 1 ? q * (1 - Math.max(0, sr) ** 4) : -q * Math.min(0.6, (sr - 1) * 2);
       // a clutch never pulls harder than it takes to bring both sides to one speed (light wheels on a short gear would ring like a bell)
@@ -134,7 +135,7 @@ export class Drive {
         const sx = (t.om * R - u) / d, sy = -s / d, r = Math.max(1e-3, Math.hypot(sx / t.kp, sy / t.ap));
         const F = m * t.n * Math.sin(t.C * Math.atan(t.B * r));
         const Kx = F / r / t.kp / d;                                         // force per m/s of slip: the implicit step below stays calm
-        let Tb = this.brake * (f ? S.brake[0] : S.brake[1]) * t.abs;
+        let Tb = this.brake * (f ? S.brake[0] : S.brake[1]) * BITE * t.abs;
         if (inp.hand && !f) Tb = Math.max(Tb, 1900);
         Tb += t.rr * (1 + t.loose * v0 * 0.025) * t.n * R;
         t.K = Kx; const I = 1.3 + 0.35 * (f ? S.pull > 0 : S.pull < 1);
@@ -155,7 +156,7 @@ export class Drive {
       // stability control brakes single wheels when the tail runs away; the handbrake is a clear wish, so then it waits
       if (inp.hand && v0 > 5) this.slid = true;                            // it stays a slide until the car runs straight again
       if (!this.handT && !this.slid && vf > 5) {
-        const ref = clamp((vf * Math.tan(car.steer)) / (L + 0.0028 * L * vf * vf), -(mu * G) / vf, (mu * G) / vf), e = w - ref;
+        const ref = clamp((vf * Math.tan(car.steer)) / (L + 0.0020 * L * vf * vf), -(mu * G) / vf, (mu * G) / vf), e = w - ref;
         if (Math.abs(e) > free && w * e > 0) { const T = clamp(-(e - Math.sign(e) * free) * M * 9, -0.45 * mu * M * G, 0.45 * mu * M * G); Mz += T; Fx -= Math.abs(T) * 0.5; }
         else if (ref * e < 0 && Math.abs(e) > 0.03 && inp.steer) { const T = clamp(-e * M * 6, -0.3 * mu * M * G, 0.3 * mu * M * G); Mz += T; Fx -= Math.abs(T) * 0.12; }   // the nose runs wide: the inner rear wheel is braked and it goes in
       }

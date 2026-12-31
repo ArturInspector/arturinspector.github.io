@@ -11,8 +11,9 @@ const KIND = {
   dust: { c: [0.50, 0.41, 0.30], a: 0.30, b: 1.7, t: 1.15, o: 0.26, up: 0.25, k: 2.2 },
   water: { c: [0.74, 0.79, 0.84], a: 0.16, b: 0.95, t: 0.6, o: 0.34, up: -1.4, k: 1.4 },
   snow: { c: [0.92, 0.95, 1.0], a: 0.16, b: 1.2, t: 0.85, o: 0.36, up: -0.9, k: 1.5 },
-  engine: { c: [0.13, 0.13, 0.14], a: 0.24, b: 2.1, t: 2.3, o: 0.5, up: 1.4, k: 0.9 },
-  steam: { c: [0.92, 0.94, 0.97], a: 0.16, b: 1.5, t: 1.6, o: 0.42, up: 1.2, k: 1.1 },
+  // the two from under the bonnet are kept small and thin: they blow back over the roof into the camera
+  engine: { c: [0.13, 0.13, 0.14], a: 0.14, b: 0.95, t: 1.5, o: 0.34, up: 1.5, k: 0.9 },
+  steam: { c: [0.92, 0.94, 0.97], a: 0.12, b: 0.8, t: 1.2, o: 0.28, up: 1.3, k: 1.1 },
   // wet earth in lumps, flat and heavy; torn grass
   mud: { c: [0.085, 0.058, 0.036], a: 0.055, b: 0.12, t: 0.75, o: 0.95, up: -4.4, k: 0.5, hard: 1 },
   turf: { c: [0.10, 0.13, 0.035], a: 0.05, b: 0.10, t: 0.7, o: 0.95, up: -4.2, k: 0.7, hard: 1 },
@@ -28,7 +29,7 @@ export class WheelFx {
     const m = lifted(new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: { uH: { value: 720 }, uL: { value: new THREE.Color(1, 1, 1) } },
       vertexShader: /* glsl */ `attribute vec4 aC; attribute vec2 aS; varying vec4 vC; varying float vR; varying vec3 vG; uniform float uH;
-        void main() { vC = aC; vR = aS.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = min(620.0, aS.x * uH * projectionMatrix[1][1] / max(0.4, -mv.z)); vC.a *= smoothstep(0.5, 2.2, -mv.z); vG = vec3(position.y, aS.x * viewMatrix[1][1], aS.x); gl_Position = projectionMatrix * mv; }`,
+        void main() { vC = aC; vR = aS.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = min(440.0, aS.x * uH * projectionMatrix[1][1] / max(0.4, -mv.z)); vC.a *= smoothstep(0.8, 3.6, -mv.z); vG = vec3(position.y, aS.x * viewMatrix[1][1], aS.x); gl_Position = projectionMatrix * mv; }`,
       // a puff: soft ball with a few lumps, lit from above
       fragmentShader: /* glsl */ `varying vec4 vC; varying float vR; varying vec3 vG; uniform vec3 uL;
         void main() {
@@ -142,7 +143,7 @@ export class WheelFx {
       this._brakes(dt, c);
       // a beaten radiator steams, a wrecked engine smokes black
       const hurt = c.harm > 40 ? 0 : c.dents?.sum || 0;        // worse than that: blast.js
-      if (hurt > 5) for (let i = this._n('eng', Math.min(24, 6 + (hurt - 4) * 1.8), dt); i > 0; i--) this.puff(hurt > 11 ? 'engine' : 'steam', P.x + fx * 1.45 + rnd(0.3), P.y + 0.95, P.z + fz * 1.45 + rnd(0.3), c.vx * 0.55, 0.9, c.vz * 0.55, 1.1, clamp((hurt - 4) / 8, 0.35, 1));
+      if (hurt > 5) for (let i = this._n('eng', Math.min(11, 4 + (hurt - 4) * 0.9), dt); i > 0; i--) this.puff(hurt > 11 ? 'engine' : 'steam', P.x + fx * 1.45 + rnd(0.3), P.y + 0.95, P.z + fz * 1.45 + rnd(0.3), c.vx * 0.55, 0.9, c.vz * 0.55, 0.9, clamp((hurt - 4) / 8, 0.35, 1));
       if (c.rub && c.rub.v > 2.5) for (let i = this._n('rub', 9 * c.rub.v, dt); i > 0; i--) this.sparks(c.rub.x, P.y + 0.35 + Math.random() * 0.35, c.rub.z, c.vx, c.vz, 1, 1.2);
       if ((c.snow > 0.1 || (this.shared.uSmog?.value || 0) > 0.25) && c.speed < 9) for (let i = this._n('ex', 11, dt); i > 0; i--) this.puff('breath', P.x - fz * 0.46 - fx * 2.38, P.y + 0.3, P.z + fx * 0.46 - fz * 2.38, -fx * 0.8 + c.vx * 0.5, 0.3, -fz * 0.8 + c.vz * 0.5);
     }

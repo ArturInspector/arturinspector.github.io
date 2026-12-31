@@ -151,7 +151,7 @@ export class Rescue {
       p0.set(x + dx * a + r1 * 0.8 * j, y + vy * tt - 4.9 * tt * tt + r2 * r1 * 0.9 * j, z + dz * a + r2 * 0.8 * j); d0.set(dx / T, vy - 9.8 * tt, dz / T).normalize(); q0.setFromUnitVectors(UP, d0); W.setMatrixAt(i, m4.compose(p0, q0, s0.set(g, g ? g + 0.55 - 0.25 * a : 0, g ? 0.8 - 0.56 * a : 0)));
     }
     W.instanceMatrix.needsUpdate = true; if (u.t < T + 0.3) return;
-    b.wet = Math.min(1, (b.wet || 0) + dt / 5.5); this.mist = (this.mist || 0) + dt * (LITE ? 12 : 26); while (this.mist > 1) { this.mist -= 1; this.fx.puff('steam', w.x + rnd(1.3), w.y + 0.6 + Math.random() * 0.8, w.z + rnd(1.3), rnd(0.8), 1.2 + Math.random(), rnd(0.8), 1.5, 0.8); }
+    b.wet = Math.min(1, (b.wet || 0) + dt / 5.5); this.mist = (this.mist || 0) + dt * (LITE ? 12 : 26); while (this.mist > 1) { this.mist -= 1; this.fx.puff('steam', w.x + rnd(1.3), w.y + 0.6 + Math.random() * 0.8, w.z + rnd(1.3), rnd(0.8), 1.2 + Math.random(), rnd(0.8), 2.6, 1.1); }
   }
 }
 

@@ -101,7 +101,7 @@ export class RoadCars {
     this.self = c;
     for (const o of [h, -h]) {
       const px = x + fx * o, pz = z + fz * o;
-      const w = this.physics.resolveCircle(px, pz, 0.85, 0), l = c.pass > 0 ? w : this.life.resolveDynamic(w.x, w.z, 0.9, fx * c.v, fz * c.v, o > 0, 0);
+      const w = this.physics.resolveCircle(px, pz, 0.85, 0), l = c.pass > 0 ? w : this.life.resolveDynamic(w.x, w.z, 0.9, fx * c.v, fz * c.v, o > 0 ? 'soft' : false, 0);       // 'soft': people step aside, nobody is thrown and blamed on him
       const ex = l.x - px, ez = l.z - pz;
       if (ex || ez) { x += ex * 0.8; z += ez * 0.8; const s = (Math.cos(c.yaw) * ex - Math.sin(c.yaw) * ez) * Math.sign(o); c.yaw += clamp(s * 0.12, -0.04, 0.04); }
     }

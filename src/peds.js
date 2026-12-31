@@ -1414,7 +1414,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
         s.mixer.update(0);
         if (p.over) p.over(s, p); else s.limbs?.undo();   // limbs.js: fists, a waving hand, a medic
         if (p.kalpak && CAP_FITS.test(p.m.def.id)) this.kalpaks.put(p);
-        if (act) this.held.put(p); else if (p.bench?.cup && p.over && s.limbs) this.held.cup(p, s.limbs.b.rHand);
+        if (act) this.held.put(p); else if (p.bench?.cup && p.over && s.limbs) this.held.cup(p, s.limbs.b.rHand); else if (p.gun && s.limbs) this.held.gun(p, s.limbs.b.rHand);
         const cast = p.d < SHADOW_R;
         if (s.body.castShadow !== cast) s.body.castShadow = cast;
         if (cast) continue;
@@ -1550,7 +1550,8 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
   }
 
   // vehicle near people: they jump aside; returns the result of life.resolveDynamic, updated with a hit
-  react(res, x, z, r, vx, vz, y = 0) {
+  // soft: a patrol car, an ambulance: people get out of its way, it throws nobody (that was counted as his crime)
+  react(res, x, z, r, vx, vz, y = 0, soft = false) {
     const spd = Math.hypot(vx, vz);
     if (spd < 0.3) return res;
     const ux = vx / spd, uz = vz / spd;
@@ -1559,7 +1560,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       const dx = p.x - x, dz = p.z - z, d2 = dx * dx + dz * dz;
       if (d2 > 7 * 7) continue;
       const d = Math.sqrt(d2) || 0.01, ahead = dx * ux + dz * uz, side = dx * -uz + dz * ux;
-      if (this.chaos && spd > 2.8) {
+      if (this.chaos && spd > 2.8 && !soft) {
         // the first touch throws him: nobody is pushed along by the bumper
         if (d < r + 0.55 || (ahead > 0 && ahead < r + 0.75 && Math.abs(side) < r * 0.75)) { if (this.chaos.knock(p, vx, vz, spd)) res.knocked = (res.knocked || 0) + 1; continue; }
         // some see it coming and jump clear once, in good time; the others stare at the headlight

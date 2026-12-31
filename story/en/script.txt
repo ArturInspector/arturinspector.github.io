@@ -557,6 +557,26 @@ Zhanna: Final payment taken: {inst} som. Debt to "Beka Bakirovich": 0. We're hap
 - Sergeant: The petrol is state-owned, but have a conscience!
 - Sergeant: He's going through the yards! Damn, a barrier!
 
+== pool:cop_out
+- Sergeant: Freeze! Papers and hands, in any order!
+- Sergeant: Don't move! I got out of the car, that is rare!
+- Sergeant: Citizen, stand still. I run badly, but I hold a grudge.
+
+== pool:cop_pull
+- Sergeant: Out of the car! Unbuckle first, hero!
+- Sergeant: Door open, hands where I see them, don't hide the plov!
+- Sergeant: Get out, we have arrived. Last stop.
+
+== pool:cop_grab
+- Sergeant: Got you, athlete. Hands up, higher!
+- Sergeant: That's it, you've run enough. Breathe and don't twitch.
+- Sergeant: Stand still. Now we talk.
+
+== pool:cop_shoot
+- Sergeant: Stop or I shoot! I am already shooting!
+- Sergeant: Warning shot! The rest are warning shots too!
+- Sergeant: Fire! We'll write off the bullets later!
+
 == pool:cop_block
 - Sergeant: Close Chuy! No, not all of it, the mayor is coming through!
 - Sergeant: Set up the road block. Who took the cones? What do you mean "sold"?

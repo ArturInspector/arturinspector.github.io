@@ -114,7 +114,7 @@ export class PlayerCar {
   }
 
   // everything that makes it this very car: the body with its dents, the wheels, the paint, what is broken
-  pack() { return { name: this.model, color: this.color, hero: this.hero, paint: this.paint, wheels: this.wheels, parts: this.dents.parts, sum: this.dents.sum, broken: this.broken, look: this.look, harm: this.harm, dead: this.dead }; }
+  pack() { return { name: this.model, color: this.color, hero: this.hero, paint: this.paint, wheels: this.wheels, parts: this.dents.parts, sum: this.dents.sum, broken: this.broken, bent: this.bent, look: this.look, harm: this.harm, dead: this.dead }; }
   unpack(o) {
     const { hero } = o, I = hero.info, S = SPECS[o.name];
     this.hero = hero; this.model = o.name; this.spec = S; this.paint = o.paint; if (o.color !== undefined) this.color = o.color;
@@ -123,7 +123,7 @@ export class PlayerCar {
     this.size = { len: I.length, wid: I.width, W: Math.min(0.94, I.width / 2), END: I.length / 2 - 0.02 };
     this.proxy.scale.set(Math.min(1.8, I.width - 0.06), I.height - 0.3, I.length - 0.26); this.proxy.position.set(0, I.height / 2 + 0.05, 0);
     this.shadow.scale.set(0.98 * Math.min(1.08, I.width / 1.84), 1, (0.98 * I.length) / 4.885);
-    const v = this.speed; this.drive.use(S, I.hubs); this.impact.use(I, hero.geos, S.m, this.drive.IZ); this.drive.reset(v); this._sus = null; this.air = this.high = this.vy = this._climb = this._rise = 0; this.dents.parts = o.parts || null; this.dents.ahead(2); this.dents.sum = o.sum || 0; this.broken = o.broken || null;
+    const v = this.speed; this.drive.use(S, I.hubs); this.impact.use(I, hero.geos, S.m, this.drive.IZ); this.drive.reset(v); this._sus = null; this.air = this.high = this.vy = this._climb = this._rise = 0; this.dents.parts = o.parts || null; this.dents.ahead(2); this.dents.sum = o.sum || 0; this.dents.crushed = 0; this.broken = o.broken || null; this.bent = o.bent || null;
     this.look = o.look || null; this.harm = o.harm || 0; this.dead = o.dead || false;
     this.headSpots.forEach((sp, i) => { if (sp.parent === this.bodyTilt) this._lampAt(sp, i ? 1 : -1); });
   }
@@ -145,7 +145,7 @@ export class PlayerCar {
   // as good as new: the sheet metal, the lamps, the engine
   mend() {
     if (this.dead && this.hero) for (const o of [...this.hero.body.children, ...this.wheels.map((w) => w.pivot)]) { o.visible = true; o.traverse((m) => { if (m.userData.was) { m.material = m.userData.was; m.userData.was = null; } }); }      // was burnt out (blast.js)
-    this.dents.mend(); this.broken = null; this.look = null; this.hero?.dirty(0.3); this.harm = 0; this.dead = false; }
+    this.dents.mend(); this.broken = null; this.bent = null; this.look = null; this.hero?.dirty(0.3); this.harm = 0; this.dead = false; }
 
   // v m/s: with the wheels and the gearbox already at that speed
   reset(v = 0) { this.drive.reset(v); this._rev = false; }
@@ -288,6 +288,8 @@ export class PlayerCar {
     const dent = this.dents.hit(lx, lz, nx, nz, took + v * 0.12);
     if (dent) {
       if (took > 5 && dent.ahead > 1.4) { const b = this.broken ??= [0, 0]; if (dent.left > -0.35) b[1] = 1; if (dent.left < 0.35) b[0] = 1; }   // a hard blow on a front corner puts its lamp out
+      // after a real crash the body sits crooked on its springs
+      if (dent.hard > 0.2) { const b = this.bent ??= { p: 0, r: 0 }; if (Math.abs(dent.ahead) > 1) b.p = clamp(b.p + Math.sign(dent.ahead) * dent.hard * 0.024, -0.036, 0.036); if (Math.abs(dent.left) > 0.4) b.r = clamp(b.r - Math.sign(dent.left) * dent.hard * 0.03, -0.05, 0.05); }
       this.onDent?.(dent, took);
     }
     if (rub > 2.5 || !dent) this.rub = { x, z, v: Math.max(rub, v) };
@@ -345,8 +347,8 @@ export class PlayerCar {
     const lights = (this.lightsOn || this.shared.uNight.value > 0.35) && !this._parked;
     this.hero?.light(lights ? 1 : 0, lamp > 0.1 ? 1 : lights ? 0.28 : 0, 0, 0);
 
-    this.bodyTilt.rotation.x = this._sus.p;
-    this.bodyTilt.rotation.z = this._sus.r;
+    this.bodyTilt.rotation.x = this._sus.p + (this.bent?.p || 0);
+    this.bodyTilt.rotation.z = this._sus.r + (this.bent?.r || 0);
     this.bodyTilt.position.y = this._sus.y - this.root.position.y;
 
     // Wheel spin & steer
