@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { primeLater } from './prime.js';
 import { shadowOnly } from './instanceLod.js';
+import { lod, watchLod } from './lodBias.js';
 
 // Only the part in use goes to the video card, not the whole buffer
 export function send(at, n) { at.clearUpdateRanges(); at.addUpdateRange(0, n); at.needsUpdate = true; }
@@ -24,7 +25,7 @@ export function fieldEye(camera) {
 export class Field {
   constructor(holder, name, mats, levels, { colors = null, tintAll = false, step = 5, view = false } = {}) {
     Object.assign(this, { name, view, mats, colors, step, n: mats.length / 16, _x: 1e9, _z: 1e9 });
-    this.R = Math.max(...levels.map((l) => l.maxDist));
+    this.R0 = Math.max(...levels.map((l) => l.maxDist)); this.R = this.R0 * Math.max(1, lod.far, lod.k);
     this.grid = new Map();
     for (let i = 0; i < this.n; i++) {
       const k = Math.floor(mats[i * 16 + 12] / CELL) * 10007 + Math.floor(mats[i * 16 + 14] / CELL);
@@ -32,11 +33,11 @@ export class Field {
       if (a) a.push(i); else this.grid.set(k, [i]);
     }
     this.levels = levels.map((l, li) => ({
-      lim: l.maxDist * l.maxDist, pick: [], seen: [],
+      max: l.maxDist, lim: (l.maxDist * (li === levels.length - 1 ? lod.far : lod.k)) ** 2, pick: [], seen: [],
       parts: [...l.parts, ...(l.shade ? [l.shade] : [])].map((p) => ({ ...p, cap: 0, mesh: null, name: `${name}_L${li}`, cast: Boolean(l.castShadow) && p.cast !== false,
         tint: Boolean(colors && (tintAll || p.material?.userData?.isCarPaint)) })),
     }));
-    this.holder = holder;
+    this.holder = holder; watchLod(this);
     for (const l of this.levels) for (const p of l.parts) primeLater(() => { if (p.mesh) return null; this._grow(p, 1); return p.mesh; });
   }
 
@@ -54,6 +55,8 @@ export class Field {
     p.mesh = m;
     this.holder.add(m);
   }
+
+  rebias() { const L = this.levels; L.forEach((l, i) => { l.lim = (l.max * (i === L.length - 1 ? lod.far : lod.k)) ** 2; }); this.R = this.R0 * Math.max(1, lod.far, lod.k); this._x = 1e9; }
 
   update(x, z) {
     const V = this.view, wide = eye.cos < 0;

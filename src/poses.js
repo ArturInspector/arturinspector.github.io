@@ -15,12 +15,12 @@ const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 
 // turns the bone so that what looked along `from` looks along `to` (both in the world)
 function turn(bone, from, to) { spin(bone, q0.setFromUnitVectors(from.normalize(), to.normalize())); }
-function spin(bone, q) {
+export function spin(bone, q) {
   bone.parent.getWorldQuaternion(q1).invert(); bone.getWorldQuaternion(q2);
   bone.quaternion.copy(q1.multiply(q).multiply(q2)); bone.updateMatrixWorld(true);
 }
 // upper bone A, lower B, end C goes to `t`; the joint between them points along `pole`
-function reach(A, B, C, t, pole) {
+export function reach(A, B, C, t, pole) {
   A.getWorldPosition(a); B.getWorldPosition(b); C.getWorldPosition(c);
   const l1 = a.distanceTo(b), l2 = b.distanceTo(c), D = THREE.MathUtils.clamp(a.distanceTo(t), Math.abs(l1 - l2) + 0.01, (l1 + l2) * 0.998);
   d.subVectors(t, a).normalize(); const k = (l1 * l1 + D * D - l2 * l2) / (2 * l1 * D), h = Math.sqrt(Math.max(0, 1 - k * k));

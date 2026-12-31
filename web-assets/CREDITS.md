@@ -81,6 +81,35 @@ Downloaded 2026-12-24 as glb, unchanged; clothes are recoloured at runtime.
 
 Фото, по которым сверялись формы (Wikimedia Commons, CC BY-SA 4.0, и `assets/refs*`), в ассеты не входят: ни одного пикселя.
 
+## fleet: легковые и внедорожники (Sketchfab, CC BY 4.0)
+Изменено во всех: форма упрощена и разложена на три уровня детализации, текстуры запечены в цвет вершин, родные номера сняты (в игре стоят кыргызские), часть деталей перекрашена. Знаки марок на кузове местами остались.
+
+| Файл | Машина | Автор | Источник |
+|---|---|---|---|
+| fleet/huracan*.glb.gz | Lamborghini Huracán | jkazulyblanco | https://sketchfab.com/3d-models/lamborghini-huracan-dc5d8c922ada44cc87d4bd4f7d147929 |
+| fleet/w212*.glb.gz | Mercedes-Benz E-Class W212 | Peter_D | https://sketchfab.com/3d-models/mercedes-e-class-w212-119c5e10733142b197aa53b86f6aeb04 |
+| fleet/amggt*.glb.gz | Mercedes-Benz AMG GT | Yan Carvalho | https://sketchfab.com/3d-models/mercedes-benz-amg-gt-661dcab94455463784651a3ebc63cfb9 |
+| fleet/m2*.glb.gz | BMW M2 | Manuel Contento | https://sketchfab.com/3d-models/bmw-m2-394feedd0a0742c595917c7b0f6edcad |
+| fleet/e46*.glb.gz | BMW M3 E46 | MMC Works | https://sketchfab.com/3d-models/bmw-m3-e46-f1b00ff37d504629b10031da32bc7497 |
+| fleet/tucson*.glb.gz | Hyundai Tucson 2015 | razor24 | https://sketchfab.com/3d-models/2015-hyundai-tucson-7674a3bd168a451daf73fc0a33d39589 |
+| fleet/q7*.glb.gz | Audi Q7 2015 | razor24 | https://sketchfab.com/3d-models/2015-audi-q7-65917c52e0b24f1289126128600ed7aa |
+| fleet/nexia*.glb.gz | Daewoo Nexia / Cielo | sMoKi | https://sketchfab.com/3d-models/daewoo-nexiacielo-90006f59fd594d2b95f1469f651491f1 |
+| fleet/vaz2104*.glb.gz | ВАЗ-2104 | sMoKi | https://sketchfab.com/3d-models/vaz-2104-free-ba563a31b4754a66a5f0e7f893145922 |
+| fleet/damas*.glb.gz | Chevrolet Damas | own.guest | https://sketchfab.com/3d-models/chevrolet-damas-70f8556e4b3840e7b975f0e000b54757 |
+| fleet/w124*.glb.gz | Mercedes-Benz E-Class W124 | OverLord | https://sketchfab.com/3d-models/mercedes-benz-e-class-w124-unfinished-4b468dbe4b6d4ca994bc7066b90781e2 |
+| fleet/r34*.glb.gz | Nissan Skyline R34 GT-R | Lexyc16 | https://sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c |
+| fleet/audia4*.glb.gz | Audi A4 B5 Avant | Tomaso | https://sketchfab.com/3d-models/audi-a4-b55-avant-2f6aea1435bd4ad093146c019c8e0fb6 |
+| fleet/x6m*.glb.gz | BMW X6 M (F16) | Savelliy 07 | https://sketchfab.com/3d-models/bmw-x6m-f16-d73b65eab02d4107b7e56b3e0c84aae9 |
+| fleet/g63*.glb.gz | Mercedes-Benz G-класс | Lexyc16 | https://sketchfab.com/3d-models/mercedes-benz-g-class-w263-1a2a52b16cad4e618af347461817895c |
+| fleet/m3gtr*.glb.gz | BMW M3 GTR (E46) | memoov | https://sketchfab.com/3d-models/bmw-m3-need-for-speed-most-wanted-b6a04764e3ea42cc9021327fdccd45ab |
+| fleet/veneno*.glb.gz | Lamborghini Veneno | IPfuentes | https://sketchfab.com/3d-models/lamborghini-veneno-2013-3d-model-13e3590d9cc440f28d03bc02512f37e4 |
+| fleet/p1*.glb.gz | McLaren P1 GTR | ALIEEEN | https://sketchfab.com/3d-models/free-mclaren-p1-gtr-d805bec04cf5407fa7c036c20c726d39 |
+| fleet/p930*.glb.gz | Porsche 911 Turbo (930), 1975 | Lionsharp Studios | https://sketchfab.com/3d-models/free-1975-porsche-911-930-turbo-8568d9d14a994b9cae59499f0dbed21e |
+| fleet/mustang*.glb.gz | Ford Mustang | memoov | https://sketchfab.com/3d-models/razor-s-mustang-b11721c333d34d0b838c0c2cc5acf977 |
+| fleet/mo_ybr*.glb.gz | Yamaha YBR 125 (мотоцикл) | Peter Tilley | https://sketchfab.com/3d-models/125cc-naked-motorcycle-c8c2a4c00c464c99969b1fc7503b14d2 |
+| fleet/mo_fz09*.glb.gz | Yamaha MT-09 (мотоцикл) | Jamie Hamel-Smith | https://sketchfab.com/3d-models/three-cylinder-naked-street-bike-0897a975845647919728095d117a6255 |
+| fleet/mo_panigale*.glb.gz | Ducati Panigale V4 (мотоцикл) | ROY | https://sketchfab.com/3d-models/ducati-panigale-v4-47f87e3d70f644289e34cbff91255d0c |
+
 ## fleet: маршрутка
 | Файл | Что | Происхождение | Лицензия |
 |---|---|---|---|
@@ -97,3 +126,39 @@ Downloaded 2026-12-24 as glb, unchanged; clothes are recoloured at runtime.
 
 ## Code
 - `src/fade.js` (soft swap of houses): idea and parts of the shader from [almaty-3d](https://github.com/tokkozhin/almaty-3d), MIT License, Copyright (c) 2026 tokkozhin (text: LICENSE-almaty-3d.txt).
+
+## air: вертолёт (Sketchfab, CC BY 4.0)
+
+| Файл | Модель | Автор | Лицензия | Источник |
+|---|---|---|---|---|
+| air/mi8.glb | Russian Transport Heli, перекрашен и упрощён для веба | SpatialNeglect (jeandiz) | CC BY 4.0 | https://sketchfab.com/3d-models/russian-transport-heli-ab981d28f7124a489cd1b1992b2e467b |
+
+## rescue: скорая и пожарная (Sketchfab, CC BY 4.0)
+
+| Файл | Модель | Автор | Лицензия | Источник |
+|---|---|---|---|---|
+| rescue/ambulance* | GAZ-3221 Ambulance R.2, упрощена для веба, номер перерисован | Yo.Ri (grox777) | CC BY 4.0 | https://sketchfab.com/3d-models/3221-gaz-3221-ambulance-r2-f3daf79ea4e843c8a159e8ead7af6e74 |
+| rescue/firetruck* | Zil 131 AC 40, упрощена для веба | Phobos (1majaxed) | CC BY 4.0 | https://sketchfab.com/3d-models/zil-131-ac-40-aac70737c4f5478ebf9e14387a123214 |
+
+## audio_extra/vox_*: голоса прохожих (OpenGameArt, CC0)
+
+Живые записи вместо синтезатора: вскрики и окрики. Обрезаны по тишине, выровнены по громкости, моно, ogg и mp3.
+
+| Файлы | Набор | Автор | Лицензия | Источник |
+|---|---|---|---|---|
+| vox_m_1 … vox_m_15 | 15 vocal male strain/hurt/pain/jump sounds | qubodup | CC0 | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds |
+| vox_h_1 … vox_h_6 | Hurt Sound Effects | EZduzziteh | CC0 | https://opengameart.org/content/hurt-sound-effects |
+| vox_g_1 … vox_g_6, vox_y_1 … vox_y_10 | Male Grunt/Yelling sounds | HaelDB | CC0 | https://opengameart.org/content/male-gruntyelling-sounds |
+| vox_f_1 … vox_f_3 | Female screams (только файлы 1–3, исходники с Freesound: tcrocker68 «Girl_Two_Screams», «Girl_Scream»; pushkin «pandoramachineannalisaloefflerscreams_03») | собрал congusbongus | CC0 | https://opengameart.org/content/female-screams |
+
+## audio_extra/v_say_*: реплики прохожих (озвучка)
+
+48 коротких реплик на русском и кыргызском из `story/ru/script.txt` (наборы `say_close`, `say_walk`, `say_horn`, `say_witness`, `say_wow`, `say_cool`, `say_wreck`, `say_bump`, `say_hi`). Имя файла: `v_<набор>_<номер строки в наборе>`. Список для игры лежит в `voice.json`.
+
+Тексты написаны для этой игры. Голос синтезирован в ElevenLabs (модель Eleven v3, платный аккаунт, коммерческое использование разрешено условиями сервиса), голоса из общей библиотеки: Fedor, Srilanser, Allesia K, Nataliya Mikhaleva. Обрезаны по тишине, выровнены по громкости, моно, ogg и mp3. Звучат только в русской версии, в английской остаётся подпись.
+
+## loading/*: рисованные кадры заставки
+
+24 кадра «место Бишкека и человек спереди» для экрана загрузки (`src/cover.js`): широкий `<имя>.webp` 1920×1080 и вертикальный `<имя>_tall.webp` 810×1440, вырезанный из той же картинки.
+
+Сделаны для этой игры в ChatGPT (генерация изображений OpenAI, платная подписка; по условиям сервиса права на результат у пользователя). Места нарисованы по словесному описанию и по снимкам из самой игры, чужие фотографии не использовались. Все люди выдуманные, настоящих лиц, имён, логотипов и надписей нет. Стиль свой: тушь и плоская заливка.
