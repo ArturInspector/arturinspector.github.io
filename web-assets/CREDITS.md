@@ -132,3 +132,10 @@ Downloaded 2026-12-24 as glb, unchanged; clothes are recoloured at runtime.
 | Файл | Модель | Автор | Лицензия | Источник |
 |---|---|---|---|---|
 | air/mi8.glb | Russian Transport Heli, перекрашен и упрощён для веба | SpatialNeglect (jeandiz) | CC BY 4.0 | https://sketchfab.com/3d-models/russian-transport-heli-ab981d28f7124a489cd1b1992b2e467b |
+
+## rescue: скорая и пожарная (Sketchfab, CC BY 4.0)
+
+| Файл | Модель | Автор | Лицензия | Источник |
+|---|---|---|---|---|
+| rescue/ambulance* | GAZ-3221 Ambulance R.2, упрощена для веба, номер перерисован | Yo.Ri (grox777) | CC BY 4.0 | https://sketchfab.com/3d-models/3221-gaz-3221-ambulance-r2-f3daf79ea4e843c8a159e8ead7af6e74 |
+| rescue/firetruck* | Zil 131 AC 40, упрощена для веба | Phobos (1majaxed) | CC BY 4.0 | https://sketchfab.com/3d-models/zil-131-ac-40-aac70737c4f5478ebf9e14387a123214 |

@@ -1216,7 +1216,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
 
   _spawn(p, cx, cz, initial) {
     if (p.rag) this.chaos.release(p);
-    this.riders?.drop(p); p.pose = null; p.follow = null;
+    this.riders?.drop(p); p.pose = null; p.follow = null; p.over = p.role = p.fight = null; p.stride = p.thief = p.bold = false; p.panic = 0;
     if (p.near) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
     if (p.bench) { p.bench.used = 0; p.bench = null; }
     p.fixed = false;
@@ -1375,7 +1375,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       drawn++;
       const x = p.x, z = p.z;   // already resolved against walls and cars in _place
       const sc = p.h;
-      const tw = p.mode === 'walk' || (p.gait && p.mode === 'act') ? 1 : 0;
+      const tw = p.mode === 'walk' || p.stride || (p.gait && p.mode === 'act') ? 1 : 0;
       p.walkW += (tw - p.walkW) * Math.min(1, dt * 6);
       if (p.gear) this.riders.put(p);
       if (p.near) {
@@ -1394,6 +1394,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
         if (A.idle) { A.idle.setEffectiveWeight((1 - p.walkW) * (1 - sitW)); A.idle.time = p.phase * A.idle.getClip().duration; }
         if (A.sit) { A.sit.setEffectiveWeight(act ? 0 : sitW); A.sit.time = A.sit.getClip().duration * 0.5; }
         s.mixer.update(0);
+        if (p.over) p.over(s, p); else s.limbs?.undo();   // limbs.js: fists, a waving hand, a medic
         if (p.kalpak && CAP_FITS.test(p.m.def.id)) this.kalpaks.put(p);
         if (act) this.held.put(p);
         const cast = p.d < SHADOW_R;
@@ -1496,7 +1497,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       if (t > 1 || t < 0) {
         const n = t > 1 ? e.b : e.a;
         let ne = this.nav.next(e, n, this.rng);
-        if (ne !== e && ne.road && !this._clearToCross(ne)) {
+        if (ne !== e && ne.road && !p.bold && !this._clearToCross(ne)) {
           // wait at the kerb; after ~8 s give up and turn back
           p.waitT += 0.5;
           if (p.waitT > 8) ne = e;
@@ -1517,7 +1518,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       p.t = t < 0 ? 0 : t > 1 ? 1 : t;
     }
     if (p.gear) { p.phase = (p.phase + dt * p.cad * (p.pauseT > 0 ? 0 : p.ease ?? 1)) % 1; this.riders.walk(p, dt); }
-    else if (p.pauseT <= 0) p.phase = (p.phase + dt * p.speed / (1.45 * p.h / 1.72)) % 1;
+    else if (p.pauseT <= 0) p.phase = (p.phase + dt * p.speed / ((p.pose === 'run' ? 2.4 : 1.45) * p.h / 1.72)) % 1;
     // keep right of the way, inside this edge's free width, eased round corners
     const sg = p.fwd ? 1 : -1;
     const wR = sg > 0 ? e.wPos : e.wNeg, wL = sg > 0 ? e.wNeg : e.wPos;

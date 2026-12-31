@@ -74,7 +74,8 @@ export class Impact {
     if (!h) return 0;
     N.length = 0; if (P.y > -1.6) loose?.around(P.x, P.z, h.R, N);
     for (const b of N) b.box.off = true;                                   // they give way: no walls here
-    life?.bodies(P.x, P.z, h.R, P.y, N);
+    const over = c.high > 1.15 ? N.splice(0) : null;                       // in the air: above their roofs (stunts)
+    if (!over) life?.bodies(P.x, P.z, h.R, P.y, N);
     const wall = physics.resolveCircle(P.x, P.z, h.R, P.y).hit;
     if (wall || N.length) for (let turn = 0; turn < 2; turn++) {
       const s = Math.sin(c.yaw), k = Math.cos(c.yaw); H.length = 0;
@@ -86,7 +87,7 @@ export class Impact {
       if (!H.length) break;
       for (const t of H) hard = Math.max(hard, this._hit(t, physics));
     }
-    for (const b of N) if (b.box) b.box.off = false;
+    for (const b of over || N) if (b.box) b.box.off = false;
     return hard;
   }
 

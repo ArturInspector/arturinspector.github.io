@@ -762,7 +762,9 @@ export class PlayerController {
         this._play('idle');
       }
     }
+    if (this.face != null && this.avatarYaw) { this.yaw = lerpAngle(this.yaw, this.face, 1 - Math.exp(-26 * dt)); this.avatarYaw.rotation.y = this.yaw; }   // fists.js: looks at whom he hits
     if (this.mixer) this.mixer.update(dt);
+    this.over?.();
     this._updateCamera(dt);
   }
 

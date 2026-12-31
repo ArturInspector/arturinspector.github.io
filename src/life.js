@@ -1078,6 +1078,7 @@ export class StreetLife {
           }
         }
       }
+      if (c.yieldT > 0) { c.yieldT -= dt; side = c.yieldTo; }      // a siren behind: to the side (rescue.js)
       if (c.wait > 0) { c.wait -= dt; a = -c.dec * 2.0; }
       a = clamp(a, -9.0, c.acc);
       a = c.aSm = clamp(a, c.aSm - 45 * dt, c.aSm + 9 * dt);   // the foot needs time too
@@ -1116,8 +1117,9 @@ export class StreetLife {
       }
       const latT = side || c.latT;
       const latStep = dt * (c.pass || Math.abs(latT) > 0 ? Math.min(c.v * 0.6, 2.2) : Math.min(c.v * 0.28, 1.6));   // no sideways sliding on the spot
-      if (Math.abs(c.lat - latT) <= latStep) c.lat = latT;
-      else c.lat -= Math.sign(c.lat - latT) * latStep;
+      const latS = c.yieldT > 0 ? Math.max(latStep, dt * 0.7) : latStep;
+      if (Math.abs(c.lat - latT) <= latS) c.lat = latT;
+      else c.lat -= Math.sign(c.lat - latT) * latS;
       if (!c.bus && !c.exotic && !c.far) { c.dive = lerp(c.dive || 0, clamp(-a * 0.007, -0.016, 0.034), Math.min(1, dt * 6)); }
 
       if (c.bez) {

@@ -25,6 +25,9 @@ export class RoadCars {
     return c;
   }
 
+  // a body made elsewhere (rescue.js): { g, len, wid, hgt, kg }
+  adopt(o, x, z, yaw) { const c = { ...o, e: { fleet: { info: { kg: o.kg } } }, x, z, yaw, v: 0, path: [], i: 0, stuck: 0, back: 0, jams: 0 }; this.scene.add(c.g); this.cars.push(c); this.pose(c, 1); return c; }
+
   remove(c) { const i = this.cars.indexOf(c); if (i >= 0) this.cars.splice(i, 1); this.scene.remove(c.g); }
 
   pose(c, dt) {

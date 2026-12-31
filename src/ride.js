@@ -93,7 +93,8 @@ export class Ride {
       if (ny <= g) { ny = g; if (S.vy < -0.8) { S.vz += S.vy * 0.8; this.jolt = Math.max(this.jolt, -S.vy * 0.05); } S.vy = 0; }
     } else { ny = lerp(y, g, 1 - Math.exp(-24 * dt)); S.vy = clamp((ny - y) / dt, -1, 0.17 * Math.abs(speed)); }
     this.air = ny > Math.max(S.f, S.r) + 0.05 ? this.air + dt : 0;
-    const road = this.air ? S.p : -(S.f - S.r) / L;
+    // a wheel that has run off an edge hangs a hand's breadth below the frame and tips nothing over (the lip of a ramp)
+    const road = this.air ? S.p : -(Math.max(S.f, y - 0.2) - Math.max(S.r, y - 0.2)) / L;
     // squat, dive; with everything open the front gets light, with everything shut the rear
     const nose = clamp(-this.ax * 0.0058, -0.034, 0.055), lift = this.air ? 0 : clamp((-this.ax - 8.2) * 0.07, 0, 0.085) - clamp((this.ax - M.wheelie[0]) * M.wheelie[1], 0, M.wheelie[2]);
     this.lift = lerp(this.lift, lift, 1 - Math.exp(-7 * dt));

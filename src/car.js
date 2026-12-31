@@ -123,7 +123,7 @@ export class PlayerCar {
     this.size = { len: I.length, wid: I.width, W: Math.min(0.94, I.width / 2), END: I.length / 2 - 0.02 };
     this.proxy.scale.set(Math.min(1.8, I.width - 0.06), I.height - 0.3, I.length - 0.26); this.proxy.position.set(0, I.height / 2 + 0.05, 0);
     this.shadow.scale.set(0.98 * Math.min(1.08, I.width / 1.84), 1, (0.98 * I.length) / 4.885);
-    const v = this.speed; this.drive.use(S, I.hubs); this.impact.use(I, hero.geos, S.m, this.drive.IZ); this.drive.reset(v); this._sus = null; this.dents.parts = o.parts || null; this.dents.sum = o.sum || 0; this.broken = o.broken || null;
+    const v = this.speed; this.drive.use(S, I.hubs); this.impact.use(I, hero.geos, S.m, this.drive.IZ); this.drive.reset(v); this._sus = null; this.air = this.high = this.vy = this._climb = this._rise = 0; this.dents.parts = o.parts || null; this.dents.sum = o.sum || 0; this.broken = o.broken || null;
     this.look = o.look || null; this.harm = o.harm || 0; this.dead = o.dead || false;
     this.headSpots.forEach((sp, i) => { if (sp.parent === this.bodyTilt) this._lampAt(sp, i ? 1 : -1); });
   }
@@ -136,7 +136,7 @@ export class PlayerCar {
     this.root.position.set(x, gy, z);
     this.yaw = yaw;
     this.root.rotation.y = yaw;
-    this._sus = null;
+    this._sus = null; this.air = this.high = this.vy = this._climb = this._rise = 0;
     this.vx = this.vz = this.angVel = this.speed = this.steer = 0;
     this.mend();
     this.reset();
@@ -228,6 +228,28 @@ export class PlayerCar {
     return mean;
   }
 
+  // ---- in the air. What was going up goes on up; the tyres hold nothing until they are down again (stunts.js)
+  _ground(dt, pos, gy) {
+    const v = (gy - (this._gy ?? gy)) / Math.max(dt, 1e-3); this._gy = gy;
+    const up = this._climb || 0;
+    if (this._sus && this.speed > 5 && pos.y - gy > (up > 1 && v < -4 ? 0.08 : 0.3)) {      // the edge of something: the ground is gone from under the front wheels, what was climbing goes on up
+      this.vy = clamp(Math.max(up, this._rise || 0), -1, this.speed * 0.5); this._rise = 0; this.air = 1e-4; this.high = 0; this._from = [pos.x, pos.z]; this.onFly?.(); return;
+    }
+    this._climb = lerp(up, v, 1 - Math.exp(-26 * dt)); this._rise = Math.max(this._climb, (this._rise || 0) - 30 * dt); pos.y = lerp(pos.y, gy, 1 - Math.exp(-(16 + 12 * Math.min(4, Math.max(0, up))) * dt));
+  }
+  _coast(dt, fx, fz) { this.yaw += this.angVel * dt; for (const w of this.drive.w) { w.slide = 0; w.loose = 0; w.mud = w.soil = 0; } this.drive.ax = this.drive.ay = 0; this.drive.skid = 0; return this.vx * fx + this.vz * fz; }
+  _fly(dt, pos, fx, fz, rx, rz) {
+    const ph = this.physics, s = this._sus; let g = -1e9, mean = 0, n = 0; this.air += dt; this.vy -= 9.81 * dt; pos.y += this.vy * dt;
+    // every wheel hangs on its spring, tilted with the body
+    for (const w of this.wheels) { const { x: a, z: b } = w.basePos, h = ph.surface(pos.x + rx * a + fx * b, pos.z + rz * a + fz * b, pos.y); g = Math.max(g, h); mean += h; n++; w.gy = pos.y - 0.10 - s.p * b; }
+    mean = n ? mean / n : ph.groundHeight(pos.x, pos.z, pos.y); if (!n) g = mean; this.high = pos.y - mean;
+    const spd = Math.max(4, Math.hypot(this.vx, this.vz)); s.p += (-Math.atan2(this.vy, spd) * 0.55 - s.p) * (1 - Math.exp(-2.1 * dt)); s.r *= Math.exp(-0.8 * dt); s.vp = s.vr = s.vy = 0; s.y = pos.y + 0.03; this.jolt = 0;
+    if (this.shadow) this.shadow.position.y = 0.025 - this.high;
+    if (this.vy > 0 || pos.y > (g + mean) / 2) return pos.y;
+    const v = -this.vy, T = this.air, d = Math.hypot(pos.x - this._from[0], pos.z - this._from[1]); pos.y = mean; this._gy = mean; this._climb = 0; this.air = 0; this.high = 0; if (this.shadow) this.shadow.position.y = 0.025; for (const w of this.wheels) w.gy = undefined;
+    s.y = mean + 0.05; s.vy = -Math.min(4.5, v) * 0.9; this.jolt = v * 0.10; this.vx *= 1 - Math.min(0.12, v * 0.012); this.vz *= 1 - Math.min(0.12, v * 0.012); this.onLand?.(v, T, d); return mean;
+  }
+
   // Wheels against kerbs. Climbing 15 cm takes about 0.7 of what the wheel carries for a quarter of a metre: from a standstill the
   // engine needs full throttle, a rolling car loses speed, a fast one takes a blow. Sideways the rim hits it and the kerb holds.
   // Returns the hardest blow of this step, m/s.
@@ -291,14 +313,14 @@ export class PlayerCar {
     inp.brk = stop || foot ? 1 : idle ? 0.4 : 0; inp.hand = hand; inp.dir = back ? -1 : 1; inp.steer = steerIn;
     const lamp = stop || foot ? 1 : 0;
     const slope = this.active && (gas || this.speed > 0.4) ? grade(here.x, here.z, fx, fz) : 0;
-    const newVFwd = this.drive.step(this, dt, inp, slope + Math.min(0.05, (this.jolt || 0) * 0.4) * clamp(vWas, -1, 1), !this.physics.relief || this.physics.relief(here.x, here.z) === null);
+    const newVFwd = this.air ? this._coast(dt, fx, fz) : this.drive.step(this, dt, inp, slope + Math.min(0.05, (this.jolt || 0) * 0.4) * clamp(vWas, -1, 1), !this.physics.relief || this.physics.relief(here.x, here.z) === null);
     this.engineForce = gas ? this.drive.torque * 12 : 0;
 
     const nfx = Math.sin(this.yaw), nfz = Math.cos(this.yaw);
     const nrx = nfz, nrz = -nfx;
 
     // Step + contacts, by the outline of this very car (impact.js): a corner hit turns it, a graze only rubs, a lighter one is thrown aside
-    const pos = this.root.position; let impactAmt = this._kerbs(dt);
+    const pos = this.root.position; let impactAmt = this.air ? 0 : this._kerbs(dt);
     this.rub = null; this.dents.step(dt);
     const H = this.impact.hull, bits = Math.max(1, Math.ceil((this.speed * dt) / 0.5));     // at 300 km/h a frame is two metres long: no wall is skipped
     for (let i = 0; i < bits; i++) {
@@ -306,7 +328,7 @@ export class PlayerCar {
       pos.z += (this.vz * dt) / bits;
       impactAmt = Math.max(impactAmt, this.impact.solve(this.physics, this.life, this.loose));
     }
-    if (this.life?.walkers && H && this.speed > 0.3) for (const o of [H.f - H.w, 0, H.b + H.w]) {
+    if (this.life?.walkers && H && this.speed > 0.3 && !(this.high > 1.4)) for (const o of [H.f - H.w, 0, H.b + H.w]) {
       const d = this.life.walkers(pos.x + Math.sin(this.yaw) * o, pos.z + Math.cos(this.yaw) * o, H.w, this.vx, this.vz, pos.y);
       if (d.hit) impactAmt = Math.max(impactAmt, d.impact);
       if (d.knocked) { const k = (this.spec.m / (this.spec.m + 70)) ** d.knocked; this.vx *= k; this.vz *= k; }
@@ -314,9 +336,9 @@ export class PlayerCar {
     if (impactAmt > 2.2) {
       this._onImpact.forEach((fn) => fn(impactAmt));
     }
-    const gy = this._suspension(dt, pos.x, pos.z, nfx, nfz, nrx, nrz);
+    const gy = this.air ? this._fly(dt, pos, nfx, nfz, nrx, nrz) : this._suspension(dt, pos.x, pos.z, nfx, nfz, nrx, nrz);
     this.offroad = this.drive.earth > 0.35;              // on grass or earth
-    pos.y = lerp(pos.y, gy, 1 - Math.exp(-16 * dt));
+    if (!this.air) this._ground(dt, pos, gy);
     this.root.rotation.y = this.yaw;
 
     this.speed = Math.hypot(this.vx, this.vz);
@@ -334,7 +356,7 @@ export class PlayerCar {
       w.pivot.rotation.order = 'YXZ';
       w.pivot.rotation.y = w.front ? this.steer : 0;
       w.pivot.rotation.x = this._spin[i];
-      w.pivot.position.y = w.basePos.y + clamp(w.gy - this.root.position.y, -0.16, 0.16);
+      w.pivot.position.y = w.basePos.y + clamp(w.gy - this.root.position.y, this.air ? -0.9 : -0.16, this.air ? 0.9 : 0.16);
     }
 
     // rubber: dark on dry asphalt, faint in the wet, a scrape through snow

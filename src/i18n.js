@@ -18,6 +18,12 @@ export const SPEAKERS = { Beka: 'Бека', Taalay: 'Таалай', Mom: 'Апа
 
 const D = {
   'Нет': 'No',
+  // драка, вор, скорая и пожарная, калпаки, еда, трюки
+  'Нокаут': 'Knockout', 'Купить': 'Buy', 'Вор пойман': 'Thief caught', 'Откачали': 'Brought back', 'Потушили': 'Put out', 'Народный герой': "People's hero", 'Боком': 'Sideways', 'Впритирку': 'Close shave', 'Удар': 'Punch',
+  'Держи вора!': 'Stop the thief!', 'Он вырвал сумку': 'He snatched a bag', 'Догони вора': 'Catch the thief', 'Подбери сумку': 'Pick up the bag', 'Верни сумку': 'Return the bag', 'Верни сумку. Или не возвращай': 'Return the bag. Or do not', 'Вор ушёл дворами': 'The thief got away through the yards', 'Сумку унесла собака': 'A dog took the bag',
+  'Золотой калпак': 'Golden kalpak', 'Все калпаки твои': 'All the kalpaks are yours', 'из': 'of', 'купить': 'buy', 'Не хватает денег': 'Not enough money', 'Здоровье': 'Health',
+  'персики': 'peaches', 'абрикосы': 'apricots', 'арбуз': 'a watermelon', 'стакан максыма': 'a cup of maksym', 'стакан чалапа': 'a cup of chalap', 'жарму': 'a cup of zharma', 'самсу': 'a samsa', 'лепёшку': 'a flatbread', 'кофе': 'a coffee', 'сникерс': 'a Snickers', 'мороженое': 'an ice cream', 'пирожок': 'a pirozhok', 'семечки': 'sunflower seeds', 'курут': 'kurut', 'варёную кукурузу': 'boiled corn',
+  'или левая кнопка мыши — удар,': 'or left click to throw a punch,', 'у лотка — купить еду': 'by a stall to buy food',
   // угон, огонь, розыск, мастерская, такси, карта
   'сесть в': 'get into the', 'угнать': 'steal the', 'маршрутку': 'marshrutka', 'Маршрутка': 'Marshrutka',
   'Машина сменила хозяина': 'The car has a new owner', 'Нашёл бесхозную': 'Found one with no owner', 'Нашёл бесхозный': 'Found one with no owner', 'Машина горит! Выпрыгивай': 'The car is on fire! Jump out',
@@ -158,6 +164,7 @@ const D = {
 };
 const CYR = /[А-Яа-яЁёӨөҮүҢң«]/;
 const P = [
+  [/^Прыжок: (\d+) м$/, (m) => `Jump: ${m[1]} m`], [/^Новый рекорд: (\d+) м$/, (m) => `New record: ${m[1]} m`], [/^Сумка осталась у тебя\. Внутри (\d+) сом$/, (m) => `You kept the bag. ${m[1]} som inside`],
   [/^(\d)-е место$/, (m) => `${m[1]}${['st', 'nd', 'rd'][m[1] - 1] || 'th'} place`],
   [/^Штраф (\d+) сом\. Или есть другой вариант\.$/, (m) => `A ${m[1]} som fine. Or there is another way.`], [/^Штраф (\d+) сом\. Денег у тебя меньше\.$/, (m) => `A ${m[1]} som fine. You don't have that much.`],
   [/^(.+): заштопали\. Минус (\d+) сом$/, (m) => `${t(m[1])}: stitched up. Minus ${m[2]} som`], [/^(.+): заштопали в долг$/, (m) => `${t(m[1])}: stitched up on credit`],

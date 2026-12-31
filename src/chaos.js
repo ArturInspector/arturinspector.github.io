@@ -211,13 +211,13 @@ export class Chaos {
     S.u.uTop.value.copy(p.top); S.u.uBot.value.copy(p.bot); S.u.uHat.value.copy(p.hat); S.u.uPuff.value = p.puff;
     const rag = p.rag = new Ragdoll(S.holder, bones, this.physics), dead = spd > 9.5 && Math.random() < 0.75;
     rag.throw(vx * 0.72 + rnd(0.8), 1.9 + spd * 0.24, vz * 0.72 + rnd(0.8), { legs: 1.35, head: 0.45, mess: 1.6 });
-    p.mode = 'down'; p.follow = null; p.dead = dead; p.lieT = dead ? 22 : 2 + Math.random() * 2.5; p.riseT = 0; p.vis = true;
+    p.mode = 'down'; p.follow = null; p.over = null; p.stride = false; p.dead = dead; p.lieT = dead ? 22 : 2 + Math.random() * 2.5; p.riseT = 0; p.vis = true;
     this.down.push(p);
     const woman = p.m.def.sex === 'f', at = { x: p.x, y: p.y + 1.1, z: p.z };
     this.sfx.yell(p.x, p.z, woman); this.sfx.crack('splat', p.x, p.z, 0.6); this.audio.play3d('bump_1', p.x, p.z, 0);
     // shoes fly off, shopping falls out
     const shoe = [0x1b1b1e, 0xf2f0ea, 0x6e2c2c, 0x3b4c6b][Math.floor(Math.random() * 4)];
-    this.debris.spray('box', 2, { ...at, y: p.y + 0.3 }, { x: vx * 0.8, z: vz * 0.8 }, 2, 6.5, () => [0.1, 0.08, 0.27, shoe]);
+    if (o.shoes !== false) this.debris.spray('box', 2, { ...at, y: p.y + 0.3 }, { x: vx * 0.8, z: vz * 0.8 }, 2, 6.5, () => [0.1, 0.08, 0.27, shoe]);
     if (o.loot !== false && Math.random() < 0.6) this.debris.spray('ball', 9, at, { x: vx * 0.5, z: vz * 0.5 }, 1.6, 3, (i) => FILL.fruit(i * 5 + 1).slice(1));
     if (Math.random() < 0.3) this.debris.bills(at, { x: vx * 0.4, z: vz * 0.4 }, 7);
     this.stats.hits++;

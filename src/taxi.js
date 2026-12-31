@@ -25,7 +25,7 @@ export class Taxi {
     if (this.btn) this.btn.textContent = t('Таксовать');
   }
 
-  _free(p) { p.fixed = false; p.idleT = 0; p.pose = null; const me = this.player.getFocusPosition(); if (!p.rag) this.crowd._spawn(p, me.x, me.z, false); }
+  _free(p) { p.stride = false; p.fixed = false; p.idleT = 0; p.pose = null; const me = this.player.getFocusPosition(); if (!p.rag) this.crowd._spawn(p, me.x, me.z, false); }
   _goal(label, x, z, y = 0) { const gy = this.physics.groundHeight(x, z, y); this.guide.goal = { label, pos: [x, gy, z] }; this.ring.at(x, gy, z); }
   _show(text, k) { this.txt.textContent = text; this.bar.parentNode.classList.toggle('hidden', k === null); if (k !== null) this.bar.style.width = `${Math.round(Math.max(0, Math.min(1, k)) * 100)}%`; this.box.classList.remove('hidden'); }
 
@@ -75,8 +75,8 @@ export class Taxi {
       }
       // to the back door on his side
       const s = Math.sin(C.yaw), c = Math.cos(C.yaw), side = (p.x - me.x) * c - (p.z - me.z) * s > 0 ? 1 : -1, w = C.size.wid / 2 + 0.35, tx = me.x + c * w * side - s * 0.75, tz = me.z - s * w * side - c * 0.75, l = Math.hypot(tx - r.from.x, tz - r.from.z);
-      if (!P.driving || Math.abs(C.speed) > 2.5) { r.walk = undefined; p.bx = p.x; p.bz = p.z; return; }
-      r.walk += dt * 1.9; const k = Math.min(1, r.walk / Math.max(0.3, l)); p.x = p.bx = r.from.x + (tx - r.from.x) * k; p.z = p.bz = r.from.z + (tz - r.from.z) * k; p.y = this.physics.surface(p.x, p.z, p.y + 0.2); p.yaw = Math.atan2(tx - r.from.x, tz - r.from.z); p.gait = 1; p.v = 1.9; p.phase = (p.phase + dt * 1.15) % 1;
+      if (!P.driving || Math.abs(C.speed) > 2.5) { p.stride = false; r.walk = undefined; p.bx = p.x; p.bz = p.z; return; }
+      r.walk += dt * 1.9; const k = Math.min(1, r.walk / Math.max(0.3, l)); p.x = p.bx = r.from.x + (tx - r.from.x) * k; p.z = p.bz = r.from.z + (tz - r.from.z) * k; p.y = this.physics.surface(p.x, p.z, p.y + 0.2); p.yaw = Math.atan2(tx - r.from.x, tz - r.from.z); p.stride = k < 1; p.v = 1.9; p.phase = (p.phase + dt * 1.15) % 1;
       if (k >= 1) { this.audio.play3d('car_door_close', me.x, me.z, -4); this._free(p); this._go(); }
       return;
     }

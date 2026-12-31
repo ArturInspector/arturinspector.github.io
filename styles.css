@@ -194,7 +194,7 @@ body:not(.playing) #touch > :not(#touch-rotate), body.phone-open #touch { displa
 .tb small { font-size: 12px; font-weight: 600; line-height: 1.1; }
 .tb.big { grid-column: 2; }
 .tb.down { background: rgba(255, 255, 255, 0.4); }
-body:not(.talking) .tb.next, body.riding .tb.run, body:not(.riding) .tb.brake, body:not(.riding) .tb.horn, body:not(.can-f) .tb.seat { display: none; }
+body:not(.talking) .tb.next, body.riding .tb.run, body:not(.riding) .tb.brake, body:not(.riding) .tb.horn, body:not(.can-f) .tb.seat, body:not(.can-e) .tb.hit, body.can-buy .tb.hit .w-hit, body:not(.can-buy) .tb.hit .w-buy { display: none; }
 body.riding .seat-on, body:not(.riding) .seat-off { display: none; }
 #touch-rotate { display: none; }
 @keyframes rot-hint { 80% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
@@ -307,7 +307,7 @@ body.touch #job-box { left: var(--l); top: 44px; bottom: auto; transform: none; 
 .rb-top b { font-size: 46px; color: var(--yellow); }
 #race-board ol { margin-top: 6px; list-style: none; font-size: 14px; font-weight: 600; }
 #race-board li.me { color: var(--yellow); }
-body:not(.racing) #race-board, body.racing :is(#target-pin, #chaos-sum, #chaos-pop, #stars, #radio-now, #hint-box, .tb.seat, .tb.main, .tb.next) { display: none; }
+body:not(.racing) #race-board, body.racing :is(#target-pin, #chaos-sum, #chaos-pop, #stars, #radio-now, #hint-box, .tb.seat, .tb.hit, .tb.main, .tb.next) { display: none; }
 #race-count { position: fixed; left: 50%; top: 30%; transform: translate(-50%, -50%); font: 800 min(38vh, 200px)/1 var(--big); text-shadow: 0 4px 30px rgba(0, 0, 0, 0.55); }
 #race-count.go { animation: racecount 0.9s cubic-bezier(0.2, 0.9, 0.3, 1) both; } #race-count.start { color: var(--yellow); font-size: min(26vh, 150px); }
 @keyframes racecount { from { transform: translate(-50%, -50%) scale(1.5); opacity: 0; } 25% { opacity: 1; } }

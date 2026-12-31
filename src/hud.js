@@ -434,11 +434,14 @@ export class HudSystem {
     } else {
       this._setHidden('speed-box', true);
       const dBike = bike ? Math.hypot(me.x - bike.position.x, me.z - bike.position.z) : Infinity;
-      const dCar = car.dead ? 1e9 : Math.hypot(me.x - car.position.x, me.z - car.position.z), hint = this.theft?.hint();
+      const dCar = car.dead ? 1e9 : Math.hypot(me.x - car.position.x, me.z - car.position.z), hint = this.theft?.hint(), tip = this.tip?.();
       if (story._hintStep === 'first') this._setHidden('lbl-prompt', true);   // the plov first, then the moped
       else if (this.theft?.act) this._setHidden('lbl-prompt', true);
       else if (hint) {      // somebody else's car is nearer (theft.js)
         this._setText('lbl-prompt', MOBILE ? hint.replace('F — ', '').replace(/^./, (q) => q.toUpperCase()) : hint);
+        this._setHidden('lbl-prompt', false);
+      } else if (tip) {     // a stall with food at hand (snacks.js)
+        this._setText('lbl-prompt', MOBILE ? tip.replace('E — ', '').replace(/^./, (q) => q.toUpperCase()) : tip);
         this._setHidden('lbl-prompt', false);
       } else if (dBike < 2.8 && dBike <= dCar) {
         this._setText('lbl-prompt', MOBILE ? 'Нажми «Сесть»' : 'F — сесть на мопед');
@@ -452,6 +455,8 @@ export class HudSystem {
     }
 
     this._setBody('can-f', player.driving || player.biking || !$('lbl-prompt').classList.contains('hidden'));
+    this._setBody('can-e', !player.driving && !player.biking && Boolean(this.canHit?.()));
+    this._setBody('can-buy', Boolean(this.buying?.()));      // the same button, another word on it
 
     // Layer 3 phone updates (only when phone is open!)
     if (this.phoneOpen) {

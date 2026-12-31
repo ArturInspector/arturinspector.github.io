@@ -150,21 +150,22 @@ export class Blast {
   }
 
   // those who saw it leave, and quickly
-  _flee(p, ux, uz, sec) { if (p.bench || p.mode === 'down' || p.gear || !p.e) return; p.mode = 'walk'; p.pauseT = 0; p.follow = null; p.idleT = 0; const e = p.e; p.fwd = (e.b.x - e.a.x) * ux + (e.b.z - e.a.z) * uz > 0; if (!(p.panic > 0)) p.calm = p.speed; p.panic = sec; p.speed = 3.1 + Math.random() * 0.7; (this.scared ??= new Set()).add(p); }
+  _flee(p, ux, uz, sec) { if (p.bench || p.mode === 'down' || p.gear || !p.e) return; p.mode = 'walk'; p.pauseT = 0; p.follow = null; p.idleT = 0; const e = p.e; p.fwd = (e.b.x - e.a.x) * ux + (e.b.z - e.a.z) * uz > 0; if (!(p.panic > 0)) p.calm = p.speed; p.panic = sec; p.speed = 3.1 + Math.random() * 0.7; p.pose = 'run'; (this.scared ??= new Set()).add(p); }
 
   // ------------------------------------------------------------------ once a frame
   update(dt) {
     const C = this.car, P = this.player;
-    if (this.scared?.size) for (const p of this.scared) if ((p.panic -= dt) <= 0) { p.speed = p.calm || 1.3; this.scared.delete(p); }
+    if (this.scared?.size) for (const p of this.scared) if ((p.panic -= dt) <= 0) { p.speed = p.calm || 1.3; if (p.pose === 'run') p.pose = null; if (!p.fight && !p.role) p.over = null; this.scared.delete(p); }
     // steam and smoke of the one he drives: the engine first
     if (!C.dead && C.harm > 40 && C.harm < 100 && P.driving) {
       const s = Math.sin(C.yaw), c = Math.cos(C.yaw), k = (C.harm - 40) / 60; this.puffT = (this.puffT || 0) + dt * (5 + 16 * k);
       while (this.puffT > 1) { this.puffT -= 1; const l = C.size.END - 0.75, x = C.position.x + s * l + rnd(0.3), z = C.position.z + c * l - rnd(0.3); if (C.harm < 65) this.fx.puff('steam', x, C.position.y + 0.95, z, C.vx * 0.55, 0.9, C.vz * 0.55, 1.1, 0.4 + k); else this.put(1, x, C.position.y + 1.0, z, C.vx * 0.5 + rnd(0.2), 1.3, C.vz * 0.5 + rnd(0.2), 0.25, 1.1 + k * 0.8, 1.6 + k, 0, 0.8, 0.5); }
     }
     for (let i = this.burning.length - 1; i >= 0; i--) {
-      const b = this.burning[i], w = this._where(b); b.t += dt;
+      const b = this.burning[i], w = this._where(b); if (!b.wet) b.t += dt;
       if (!w || (b.kind === 'car' && !b.done && w.mine && C.harm < 100)) { b.sound?.stop(); this.burning.splice(i, 1); continue; }     // mended, or gone with its driver
-      const k = b.done ? clamp(1 - (b.t - b.T) / 26, 0, 1) * 0.8 : clamp(0.3 + b.t / Math.max(1, b.T), 0, 1), me = P.getFocusPosition(), d = Math.hypot(w.x - me.x, w.z - me.z);
+      if (b.wet >= 1) { if (b.kind === 'car' && !b.done && w.mine) C.harm = 92; if (b.glow) b.glow.t = 0; b.sound?.stop(); this.burning.splice(i, 1); continue; }     // put out (rescue.js)
+      const last = b.long ? 70 : 26, k = (b.done ? clamp(1 - (b.t - b.T) / last, 0, 1) * 0.8 : clamp(0.3 + b.t / Math.max(1, b.T), 0, 1)) * (1 - (b.wet || 0) * 0.9), me = P.getFocusPosition(), d = Math.hypot(w.x - me.x, w.z - me.z);
       if (d < 220) this._flames(dt, w.x, w.y, w.z, w.yaw, k, w.vx, w.vz);
       b.sound?.at(w.x, w.z, k); b.glow ??= this.spot(w.x, w.y + 0.05, w.z, 7, 0, 999); Object.assign(b.glow, { x: w.x, y: w.y + 0.05, z: w.z, glow: (3 + Math.sin(b.t * 23) * 0.7 + Math.sin(b.t * 37) * 0.5) * k * (this.night() ? 1.5 : 0.45), t: 1, T: 1, keep: 1, scorch: 0 });
       if (!b.done && b.t > b.T) {
@@ -172,7 +173,7 @@ export class Blast {
         if (inside) { P.exitCar(); this.onInside?.(w); }
         this.boom(w.x, w.y, w.z, { own: b.own !== false, chain: b.chain || 0 });
       }
-      if (b.done && b.t > b.T + 26) { b.glow.t = 0; b.sound?.stop(); this.burning.splice(i, 1); }
+      if (b.done && b.t > b.T + last) { b.glow.t = 0; b.sound?.stop(); this.burning.splice(i, 1); }
       // too near to somebody else's fire
       if (!P.driving && d < 2.3 && !P.fallen) this.onScorch?.(dt * 14);
     }
