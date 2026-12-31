@@ -23,7 +23,7 @@ const D = {
   'Держи вора!': 'Stop the thief!', 'Он вырвал сумку': 'He snatched a bag', 'Догони вора': 'Catch the thief', 'Подбери сумку': 'Pick up the bag', 'Верни сумку': 'Return the bag', 'Верни сумку. Или не возвращай': 'Return the bag. Or do not', 'Вор ушёл дворами': 'The thief got away through the yards', 'Сумку унесла собака': 'A dog took the bag',
   'Золотой калпак': 'Golden kalpak', 'Все калпаки твои': 'All the kalpaks are yours', 'из': 'of', 'купить': 'buy', 'Не хватает денег': 'Not enough money', 'Здоровье': 'Health',
   'персики': 'peaches', 'абрикосы': 'apricots', 'арбуз': 'a watermelon', 'стакан максыма': 'a cup of maksym', 'стакан чалапа': 'a cup of chalap', 'жарму': 'a cup of zharma', 'самсу': 'a samsa', 'лепёшку': 'a flatbread', 'кофе': 'a coffee', 'сникерс': 'a Snickers', 'мороженое': 'an ice cream', 'пирожок': 'a pirozhok', 'семечки': 'sunflower seeds', 'курут': 'kurut', 'варёную кукурузу': 'boiled corn',
-  'или левая кнопка мыши — удар,': 'or left click to throw a punch,', 'у лотка — купить еду': 'by a stall to buy food',
+  'или левая кнопка мыши — удар,': 'or left click to throw a punch,', 'или правая кнопка мыши — блок,': 'or right click to cover up,', 'с клавишей направления — уклон от удара': 'with a direction key to slip a punch', 'у лотка — купить еду': 'by a stall to buy food',
   // угон, огонь, розыск, мастерская, такси, карта
   'сесть в': 'get into the', 'угнать': 'steal the', 'маршрутку': 'marshrutka', 'Маршрутка': 'Marshrutka',
   'Машина сменила хозяина': 'The car has a new owner', 'Нашёл бесхозную': 'Found one with no owner', 'Нашёл бесхозный': 'Found one with no owner', 'Машина горит! Выпрыгивай': 'The car is on fire! Jump out',

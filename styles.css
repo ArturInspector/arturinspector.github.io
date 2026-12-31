@@ -70,6 +70,10 @@ body:not(.working):not(.guided) #order-strip { visibility: hidden; }
 body:not(.working) #toast-box { top: auto; bottom: 64px; }
 #wallet-box { position: fixed; left: var(--l); top: 12px; text-shadow: var(--sh); }
 #lbl-wallet { font: 800 22px/1.1 var(--big); }
+#lbl-goal { position: fixed; left: var(--l); top: 12px; max-width: min(46vw, 420px); font-size: 13px; line-height: 1.25; color: var(--dim); text-shadow: var(--sh); pointer-events: none; }
+#lbl-goal b { color: #fff; font-weight: 700; margin-right: 4px; }
+body.working #lbl-goal { top: 62px; }
+body.cam #lbl-goal, body.menu #lbl-goal { display: none; }
 .debt-mini { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #top-center { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: 50vw; min-height: 36px; padding: 0 14px; border-radius: 18px; background: var(--glass); white-space: nowrap; }
 #order-strip { display: flex; align-items: center; gap: 8px; min-width: 0; }
