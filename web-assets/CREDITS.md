@@ -99,6 +99,16 @@ Downloaded 2026-12-24 as glb, unchanged; clothes are recoloured at runtime.
 | fleet/w124*.glb.gz | Mercedes-Benz E-Class W124 | OverLord | https://sketchfab.com/3d-models/mercedes-benz-e-class-w124-unfinished-4b468dbe4b6d4ca994bc7066b90781e2 |
 | fleet/r34*.glb.gz | Nissan Skyline R34 GT-R | Lexyc16 | https://sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c |
 | fleet/audia4*.glb.gz | Audi A4 B5 Avant | Tomaso | https://sketchfab.com/3d-models/audi-a4-b55-avant-2f6aea1435bd4ad093146c019c8e0fb6 |
+| fleet/x6m*.glb.gz | BMW X6 M (F16) | Savelliy 07 | https://sketchfab.com/3d-models/bmw-x6m-f16-d73b65eab02d4107b7e56b3e0c84aae9 |
+| fleet/g63*.glb.gz | Mercedes-Benz G-класс | Lexyc16 | https://sketchfab.com/3d-models/mercedes-benz-g-class-w263-1a2a52b16cad4e618af347461817895c |
+| fleet/m3gtr*.glb.gz | BMW M3 GTR (E46) | memoov | https://sketchfab.com/3d-models/bmw-m3-need-for-speed-most-wanted-b6a04764e3ea42cc9021327fdccd45ab |
+| fleet/veneno*.glb.gz | Lamborghini Veneno | IPfuentes | https://sketchfab.com/3d-models/lamborghini-veneno-2013-3d-model-13e3590d9cc440f28d03bc02512f37e4 |
+| fleet/p1*.glb.gz | McLaren P1 GTR | ALIEEEN | https://sketchfab.com/3d-models/free-mclaren-p1-gtr-d805bec04cf5407fa7c036c20c726d39 |
+| fleet/p930*.glb.gz | Porsche 911 Turbo (930), 1975 | Lionsharp Studios | https://sketchfab.com/3d-models/free-1975-porsche-911-930-turbo-8568d9d14a994b9cae59499f0dbed21e |
+| fleet/mustang*.glb.gz | Ford Mustang | memoov | https://sketchfab.com/3d-models/razor-s-mustang-b11721c333d34d0b838c0c2cc5acf977 |
+| fleet/mo_ybr*.glb.gz | Yamaha YBR 125 (мотоцикл) | Peter Tilley | https://sketchfab.com/3d-models/125cc-naked-motorcycle-c8c2a4c00c464c99969b1fc7503b14d2 |
+| fleet/mo_fz09*.glb.gz | Yamaha MT-09 (мотоцикл) | Jamie Hamel-Smith | https://sketchfab.com/3d-models/three-cylinder-naked-street-bike-0897a975845647919728095d117a6255 |
+| fleet/mo_panigale*.glb.gz | Ducati Panigale V4 (мотоцикл) | ROY | https://sketchfab.com/3d-models/ducati-panigale-v4-47f87e3d70f644289e34cbff91255d0c |
 
 ## fleet: маршрутка
 | Файл | Что | Происхождение | Лицензия |

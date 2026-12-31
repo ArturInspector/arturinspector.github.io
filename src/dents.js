@@ -27,15 +27,13 @@ export class Dents {
     return this.parts.length > 0;
   }
 
-  // the blow: metres ahead of the middle, the way it pushes (nx, nz of the world), closing speed in m/s
-  hit(at, nx, nz, speed) {
+  // the blow: where it came, metres to the left and ahead of the middle, the way it pushes (nx, nz of the world), how hard, m/s
+  hit(lx, lz, nx, nz, speed) {
     if (speed < 2.6 || (this.t > 0 && speed < this.last * 1.3)) return null;
     if (!this.parts && !this._take()) return null;
     this.t = 0.18; this.last = speed;
     const { W, END } = this.car.size, c = Math.cos(this.car.yaw), s = Math.sin(this.car.yaw), dx = c * nx - s * nz, dz = s * nx + c * nz;
-    // where that way in crosses the outline of the body
-    const k = Math.min(Math.abs(dx) > 0.05 ? W / Math.abs(dx) : 9, Math.abs(dz) > 0.05 ? Math.max(0.1, END - Math.sign(-dz) * at) / Math.abs(dz) : 9);
-    const x = clamp(-dx * k, -W, W), z = clamp(at - dz * k, -END, END), y = 0.42 + Math.random() * 0.25;
+    const x = clamp(lx, -W, W), z = clamp(lz, -END, END), y = 0.42 + Math.random() * 0.25;
     const r = clamp(0.38 + speed * 0.045, 0.45, 0.95), deep = clamp((speed - 1.8) * 0.017, 0.015, DEEP) * clamp(1.25 - this.sum * 0.08, 0.35, 1);
     this.sum += deep * 10;
     for (const { o, p0 } of this.parts) {

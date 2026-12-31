@@ -142,6 +142,21 @@ float _fl =`);
   }));
 }
 
+// a car in two colours: the green of its vertices says where the second one lies, the edge between them stays sharp at any distance
+let _two = null;
+function twoPaint(shared, second) {
+  if (!_two) {
+    const m = createCarpaintMaterial(null, null, true, shared), at = m.userData.second = { value: new THREE.Vector3() }; m.vertexColors = true; m.side = THREE.FrontSide;
+    _two = patch(m, 'paint2', true, (sh) => {
+      paintEdit(sh); sh.uniforms.uSecond = at;
+      sh.vertexShader = sh.vertexShader.replace('varying float vAO;', 'varying float vAO;\nvarying float vTwo;').replace('vAO = color.r;', 'vAO = color.r; vTwo = color.g;');
+      sh.fragmentShader = sh.fragmentShader.replace('varying float vAO;', 'varying float vAO;\nvarying float vTwo;\nuniform vec3 uSecond;').replace('float _fl =', '{ float _w = max(fwidth(vTwo), 0.02); _pbase = mix(_pbase, uSecond, smoothstep(0.5 - _w, 0.5 + _w, vTwo)); }\nfloat _fl =');
+    });
+  }
+  _two.userData.second.value.set(...second);
+  return _two;
+}
+
 const _mats = new Map();
 let _plateTex = null, _signTex = null;
 function materials(shared, lit) {
@@ -268,7 +283,7 @@ function signs() {
 
 export async function loadFleet(loader, shared) {
   const db = await (await fetch(`${URL}fleet.json`)).json();
-  return new Map(await Promise.all(Object.entries(db).filter(([, i]) => !LITE || i.phone !== false).map(async ([name, info]) => {      // a phone keeps fewer kinds in memory
+  return new Map(await Promise.all(Object.entries(db).filter(([, i]) => i.load !== false && (!LITE || i.phone !== false)).map(async ([name, info]) => {      // a phone keeps fewer kinds in memory
     const g = await loader.loadAsync(`${URL}${name}.glb`), G = {};
     g.scene.traverse((o) => { if (o.isMesh) G[o.name] = floats(o.geometry); });
     const plate = plates(info.plate, G.L0_paint, G.L0_trim), sign = info.sign && signs(), man = info.seat && driver(info.seat), lit = materials(shared, true), still = materials(shared, false);
@@ -373,16 +388,54 @@ export async function heroParts(loader, name) {
   return [['paint', G.H_paint], ['trim', mergeGeometries([G.H_trim, driver(info.seat)])], ['glass', G.H_glass], ['plate', plates(info.plate, G.H_paint, G.H_trim)]].map(([key, geometry]) => ({ key, geometry, material: m[key] })).concat({ wheel: true, geometry: G.H_wheel, material: m.trim });
 }
 
-export async function heroCar(loader, shared, name, paint, look) {
+// A motorcycle: the body, what turns with the handlebar (about `stem`), two wheels. Made of the same paint, metal and glass as the cars.
+export async function heroBike(loader, shared, id, paint, look, low = false) {
+  const [db, gl] = await Promise.all([fetch(`${URL}bikes.json`).then((r) => r.json()), loader.loadAsync(`${URL}mo_${id}${low ? '_l' : ''}.glb`)]), info = db[id], mats = materials(shared, true), lits = [], painted = [], coats = [], P = { B: new THREE.Group(), S: new THREE.Group(), F: new THREE.Group(), R: new THREE.Group() }, geos = {};
+  gl.scene.traverse((o) => {
+    const m = /^[HL]_([BSFR])_(paint|trim|glass)$/.exec(o.name); if (!o.isMesh || !m) return;
+    const g = floats(o.geometry), l = new THREE.InstancedBufferAttribute(new Float32Array(4), 4); if (m[1] === 'S') g.translate(...info.stem);    // mud goes by the height above the road
+    const im = new THREE.InstancedMesh(g, mats[m[2]], 1); im.setMatrixAt(0, _w.identity());
+    const coat = new THREE.InstancedBufferAttribute(new Float32Array(look), 4); coats.push(coat); g.setAttribute('aCar', coat); g.setAttribute('aLit', l); lits.push(l);
+    if (m[2] === 'paint') { im.setColorAt(0, paint); painted.push(im); }
+    im.frustumCulled = false; im.castShadow = m[2] !== 'glass'; im.receiveShadow = true; im.name = `Moto_${o.name}`; geos[o.name.slice(2)] = g;
+    if (m[1] === 'S') im.position.set(-info.stem[0], -info.stem[1], -info.stem[2]);
+    P[m[1]].add(im);
+  });
+  P.S.position.set(...info.stem); P.F.position.set(0, info.front[0] - info.stem[1], info.front[1] - info.stem[2]); P.R.position.set(0, info.rear[0], info.rear[1]); P.S.add(P.F);
+  return { body: P.B, bars: P.S, wheels: [P.F, P.R], info, geos, recolor: (c) => { for (const im of painted) { im.setColorAt(0, c); im.instanceColor.needsUpdate = true; } }, dirty: (k) => { for (const a of coats) { a.array[0] = k; a.needsUpdate = true; } }, light: lamps(lits) };
+}
+// the light version for the street: paint, metal and glass in one piece each, the bars turned to the lock
+export async function motoParts(loader, shared, id, merge) {
+  const [db, gl] = await Promise.all([fetch(`${URL}bikes.json`).then((r) => r.json()), loader.loadAsync(`${URL}mo_${id}_l.glb`)]), info = db[id], got = { paint: [], trim: [], glass: [] }, m = new THREE.Matrix4(), t = new THREE.Matrix4();
+  const k = info.rake * Math.PI / 180, turn = new THREE.Matrix4().makeTranslation(...info.stem).multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(0, Math.cos(k), -Math.sin(k)), 0.5)).multiply(t.makeTranslation(-info.stem[0], -info.stem[1], -info.stem[2]));
+  gl.scene.traverse((o) => {
+    const p = /^[HL]_([BSFR])_(paint|trim|glass)$/.exec(o.name); if (!o.isMesh || !p) return;
+    const g = floats(o.geometry); if (p[1] === 'S') g.translate(...info.stem); else if (p[1] === 'F') g.translate(0, info.front[0], info.front[1]); else if (p[1] === 'R') g.translate(0, info.rear[0], info.rear[1]);
+    if (p[1] === 'S' || p[1] === 'F') g.applyMatrix4(m.copy(turn)); got[p[2]].push(g.index ? g.toNonIndexed() : g);
+  });
+  return { info, mats: materials(shared, true), parts: Object.fromEntries(Object.entries(got).filter((e) => e[1].length).map(([n, l]) => [n, l.length > 1 ? merge(l) : l[0]])) };
+}
+const lamps = (lits) => (head, tail, left, right) => { for (const l of lits) { const a = l.array; if (a[0] === head && a[1] === tail && a[2] === left && a[3] === right) continue; a[0] = head; a[1] = tail; a[2] = left; a[3] = right; l.needsUpdate = true; } };
+
+// where its headlamps are: the middle of the clear lenses at the front
+function lampAt(g) {
+  const u = g.attributes.uv, p = g.attributes.position; let n = 0, x = 0, y = 0, z = 0;
+  for (let i = 0; i < u.count; i++) { const k = u.getX(i); if (k < 0.12 || k > 0.37 || p.getZ(i) < 0.6 || p.getY(i) < 0.4) continue; n++; x += Math.abs(p.getX(i)); y += p.getY(i); z = Math.max(z, p.getZ(i)); }
+  return n ? [x / n, y / n, z] : null;
+}
+
+export async function heroCar(loader, shared, name, paint, look, second) {
   const db = await (await fetch(`${URL}fleet.json`)).json(), info = db[name], G = await heroGeo(loader, name, info), mats = materials(shared, true);
-  const body = new THREE.Group(), lits = [], one = (geometry, k) => {
-    const im = new THREE.InstancedMesh(geometry, mats[k], 1), l = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
+  const body = new THREE.Group(), lits = [], coats = [], one = (geometry, k) => {
+    const im = new THREE.InstancedMesh(geometry, k === 'paint' && info.second ? twoPaint(shared, second || info.second) : mats[k], 1), l = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
     im.setMatrixAt(0, _w.identity()); if (k === 'paint') im.setColorAt(0, paint);
-    geometry.setAttribute('aCar', new THREE.InstancedBufferAttribute(new Float32Array(look), 4)); geometry.setAttribute('aLit', l); lits.push(l);
+    const coat = new THREE.InstancedBufferAttribute(new Float32Array(look), 4); coats.push(coat);
+    geometry.setAttribute('aCar', coat); geometry.setAttribute('aLit', l); lits.push(l);
     im.frustumCulled = false; im.receiveShadow = true;
     return im;
   };
   body.add(one(G.H_paint, 'paint'), one(G.H_trim, 'trim'), one(G.H_glass, 'glass'), one(plates(info.plate, G.H_paint, G.H_trim), 'plate'));
   const wheels = info.hubs.map(([x, y, z, rr]) => { const n = new THREE.Group(), w = one(G.H_wheel.clone(), 'trim'); if (x < 0) w.rotation.y = Math.PI; w.scale.setScalar(rr / info.r); n.add(w); n.position.set(x, y, z); return n; });
-  return { body, wheels, info, light: (head, tail, left, right) => { for (const l of lits) { const a = l.array; if (a[0] === head && a[1] === tail && a[2] === left && a[3] === right) continue; a[0] = head; a[1] = tail; a[2] = left; a[3] = right; l.needsUpdate = true; } } };
+  const recolor = (c, two) => { const im = body.children[0]; im.setColorAt(0, c); im.instanceColor.needsUpdate = true; if (info.second) twoPaint(shared, two || info.second); };
+  return { body, wheels, info, recolor, lamp: lampAt(G.H_glass), geos: [G.H_paint, G.H_trim], dirty: (k) => { for (const a of coats) { a.array[0] = k; a.needsUpdate = true; } }, light: lamps(lits) };
 }

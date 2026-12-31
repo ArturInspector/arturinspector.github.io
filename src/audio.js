@@ -375,11 +375,21 @@ export class AudioSystem {
       this._tyres(player.driving ? D.skid : 0, car);
       this._lastGear = g;
     }
-    // Electric/moped scooter motor loop when riding!
+    // what the player rides: the hum of the scooter, or a real engine at the revs of its gearbox (ride.js)
     if (this.engScooter?.src) {
-      const bspd = Math.abs(player.bike?.speed || 0);
-      this.engScooter.src.playbackRate.value = lerp(0.85, 1.75, clamp(bspd / 11, 0, 1));
-      this._glide(this.engScooter, player.biking ? lerp(-30, -15, clamp(bspd / 8, 0, 1)) : -60);
+      const b = player.bike, bspd = Math.abs(b?.speed || 0), moto = player.biking && !player.fallen && b?.moto ? b.spec : null, single = moto?.voice === 'thump';
+      this.engScooter.src.playbackRate.value = single ? clamp(b.ride.rpm / 5200, 0.42, 1.9) : lerp(0.85, 1.75, clamp(bspd / 11, 0, 1));
+      this._glide(this.engScooter, player.biking && (!moto || single) ? lerp(-30, single ? -12 : -15, single ? clamp(b.ride.pedal * 0.6 + b.ride.rpm / 14000, 0, 1) : clamp(bspd / 8, 0, 1)) : -60);
+      if (this.engLow && this.engHigh && !player.driving) {
+        if (moto && !single) {
+          // three or four cylinders fire half as often as the eight of the recording, but turn twice as fast
+          const n = b.ride.rpm * (moto.voice === 'three' ? 0.62 : 0.56), up = clamp((n - 3000) / 1700, 0, 1), vol = lerp(-24, -12, b.ride.pedal) + lerp(-2, 4, b.ride.rpm / moto.red);
+          this.engLow.src.playbackRate.value = clamp(n / 2680, 0.38, 2.6); this.engHigh.src.playbackRate.value = clamp(n / 5040, 0.38, 2.6);
+          this._glide(this.engLow, vol + 20 * Math.log10(Math.max(0.01, Math.cos(up * 1.571)))); this._glide(this.engHigh, vol + 2 + 20 * Math.log10(Math.max(0.01, Math.sin(up * 1.571))));
+          if (b.ride.gear > (this._mGear || 1) && b.ride.pedal > 0.5) this.play('car_shift', -20, 1.25); this._mGear = b.ride.gear;
+        } else { this._glide(this.engLow, -60); this._glide(this.engHigh, -60); }
+      }
+      if (player.biking) this._tyres(b.ride.skid, b);
     }
 
     // AI traffic spatial loops

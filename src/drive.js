@@ -1,5 +1,6 @@
 import { CAR_CFG, clamp, lerp } from './config.js';
 import { SPECS } from './carSpecs.js';
+import { tyreOn } from './grip.js';
 
 // How the player's car moves: four tyres with their own grip and spin, weight that shifts, an engine with a torque converter
 // and an automatic or a quick double clutch, front, rear or all wheels that pull, ABS, traction and stability control. What differs from car to
@@ -31,14 +32,6 @@ export function iceAt(x, z) {
 
 const soft = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-// what one tyre stands on -> grip, slip at the peak, rolling resistance
-function ground(o, h, snow, wet, ice) {
-  const off = h > 0.05, w = soft(0.2, 0.85, wet), s = soft(0.05, 0.8, snow);
-  o.mu = lerp(off ? lerp(0.78, 0.6, w) : lerp(1.03, 0.74, w), lerp(off ? 0.27 : 0.34, 0.12, ice), s);
-  o.kp = lerp(0.1, 0.2, s); o.ap = lerp(0.135, 0.2, s);
-  o.rr = CAR_CFG.crr + (off ? 0.03 : 0) + s * (off ? 0.03 : 0.008);
-}
-
 export class Drive {
   constructor() { this.use(SPECS.camry70); this.reset(); }
 
@@ -54,8 +47,8 @@ export class Drive {
   reset(v = 0) {
     const { gears, final } = this.s, R = this.Rf;
     this.gear = 1; this.ratio = gears[0]; this.rpm = 750; this.shift = 0; this.hold = 0;
-    this.pedal = 0; this.brake = 0; this.demand = 0; this.trc = 1; this.ax = 0; this.ay = 0; this.handT = 0; this.skid = 0; this.torque = 0;
-    this.w = [0, 1, 2, 3].map((k) => ({ om: v / R, abs: 1, mu: 1, kp: 0.1, ap: 0.135, rr: 0.013, n: 0, slide: 0, front: k < 2 }));
+    this.pedal = 0; this.brake = 0; this.demand = 0; this.trc = 1; this.ax = 0; this.ay = 0; this.handT = 0; this.slid = false; this.skid = 0; this.torque = 0;
+    this.w = [0, 1, 2, 3].map((k) => ({ om: v / R, abs: 1, mu: 1, kp: 0.1, ap: 0.135, C: 1.5, B: 1.732, loose: 0, rr: 0.013, n: 0, slide: 0, front: k < 2 }));
     if (v > 3) { while (this.gear < gears.length && (v / R) * gears[this.gear - 1] * final * RPM > 2600) this.gear++; this.ratio = gears[this.gear - 1]; this.rpm = Math.max(750, (v / R) * this.ratio * final * RPM); }
   }
 
@@ -68,10 +61,10 @@ export class Drive {
 
     for (let k = 0; k < 4; k++) {
       const { x: a, z: b } = wh[k].basePos, X = car.root.position.x + fz * a + fx * b, Z = car.root.position.z - fx * a + fz * b;
-      ground(W[k], wh[k].gy || 0, car.snow, car.wet, iceOk && car.snow > 0.3 ? iceAt(X, Z) : 0); W[k].mu *= S.grip;
+      const h = wh[k].gy || 0; tyreOn(W[k], car.underfoot ? car.underfoot.at(X, Z, h) : null, h, car.snow, car.wet, iceOk && car.snow > 0.3 ? iceAt(X, Z) : 0, S.off || 0); W[k].mu *= lerp(S.grip, 1, W[k].loose);
       W[k].slide = 0;
     }
-    const mu = (W[0].mu + W[1].mu) / 2, free = S.loose * clamp((mu / S.grip - 0.45) / 0.55, 0.22, 1);      // on a wet road the electronics are stricter
+    const mu = (W[0].mu + W[1].mu) / 2, earth = (W[0].loose + W[1].loose + W[2].loose + W[3].loose) / 4, free = S.loose * clamp((mu / S.grip - 0.45) / 0.55, 0.22, 1) + earth * 0.14; this.earth = earth;      // on a wet road the electronics are stricter
 
     // a foot is not a switch
     const go = (p, t, up, dn) => p + clamp(t - p, -dn * dt, up * dt);
@@ -104,7 +97,7 @@ export class Drive {
     this.ratio = Math.sign(this.ratio) !== Math.sign(goal) ? goal : lerp(this.ratio, goal, 1 - Math.exp(-(S.dct ? 30 : 14) * dt));
     const gr = this.ratio * FINAL, lock = this.gear > 1 && this.shift <= 0 && !this.handT ? 6 : 1;
 
-    let ax = 0, ay = 0;
+    let ax = 0, ay = 0, drift = 0;
     for (let i = 0; i < N; i++) {
       // engine -> converter or clutch -> the axles that pull
       const mean = (W[0].om + W[1].om) * 0.5 * S.pull + (W[2].om + W[3].om) * 0.5 * (1 - S.pull), nt = Math.abs(mean * gr) * RPM * (mean * gr >= 0 ? 1 : -1);
@@ -124,22 +117,22 @@ export class Drive {
       this.torque = Te;
 
       // weight: under brakes on the nose, in a bend on the outer wheels
-      const dz = (M * this.ax * HC) / L, dx = (M * this.ay * HC) / (2 * this.half), A = (M * G * S.front) / 2, B = (M * G * (1 - S.front)) / 2;
+      const dz = (M * this.ax * HC) / L, dx = (M * this.ay * HC) / (2 * this.half), wing = (S.df || 0) * vf * vf * 0.5, nose = S.front - 0.03, A = (M * G * S.front) / 2 + wing * nose, B = (M * G * (1 - S.front)) / 2 + wing * (1 - nose);
       let Fx = 0, Fy = 0, Mz = 0, kap = 0;
       // a locking differential pulls the two wheels of the axle together, on all-wheel drive the axles too
       const lk = (a, b, t) => clamp((b.om - a.om) * 90, -t, t), dr = lk(W[2], W[3], S.lsd), df = S.pull > 0 && S.pull < 1 ? lk(W[0], W[1], S.lsd * 0.4) : 0, dc = S.pull > 0 && S.pull < 1 ? clamp((W[2].om + W[3].om - W[0].om - W[1].om) * 25, -350, 350) : 0;
       for (let k = 0; k < 4; k++) {
-        const t = W[k], { x: a, z: b0 } = wh[k].basePos, b = b0 - CG, f = b0 > 0;
+        const t = W[k], { x: a0, z: b0 } = wh[k].basePos, a = Math.sign(a0) * this.half, b = b0 - CG, f = b0 > 0;
         t.n = Math.max(60, (f ? A - dz / 2 : B + dz / 2) - Math.sign(a) * dx * (f ? 0.58 : 0.42));
         const R = f ? this.Rf : this.Rr, Tk = f ? Td * S.pull + (k === 0 ? df : -df) + dc : Td * (1 - S.pull) + (k === 2 ? dr : -dr) - dc;
         const pf = vf - w * a, pl = vl + w * b, u = f ? pf * cs + pl * sn : pf, s = f ? pl * cs - pf * sn : pl;
         const m = t.mu * (1.03 - 0.075 * (t.n / (M * G / 4) - 1)), d = Math.max(Math.abs(u), 1.6);
         const sx = (t.om * R - u) / d, sy = -s / d, r = Math.max(1e-3, Math.hypot(sx / t.kp, sy / t.ap));
-        const F = m * t.n * Math.sin(1.5 * Math.atan(1.732 * r));
+        const F = m * t.n * Math.sin(t.C * Math.atan(t.B * r));
         const Kx = F / r / t.kp / d;                                         // force per m/s of slip: the implicit step below stays calm
         let Tb = this.brake * (f ? S.brake[0] : S.brake[1]) * t.abs;
         if (inp.hand && !f) Tb = Math.max(Tb, 1900);
-        Tb += t.rr * t.n * R;
+        Tb += t.rr * (1 + t.loose * v0 * 0.025) * t.n * R;
         t.K = Kx; const I = 1.3 + 0.35 * (f ? S.pull > 0 : S.pull < 1);
         let om = (t.om + (h / I) * (Tk + R * Kx * u)) / (1 + (h / I) * R * R * Kx);
         const db = ((h / I) * Tb) / (1 + (h / I) * R * R * Kx); om = Math.abs(om) <= db ? 0 : om - Math.sign(om) * db;
@@ -154,18 +147,26 @@ export class Drive {
         Fx += X; Fy += Y; Mz += b * Y - a * X;
       }
       // traction control lets the tyres work a little past the peak, no more
-      this.trc = clamp(this.trc + (this.pedal > 0.05 && kap > 1.5 + S.loose * 2.5 ? -9 : 3.5) * h, 0.04, 1);
+      this.trc = clamp(this.trc + (this.pedal > 0.05 && kap > 1.5 + S.loose * 2.5 + earth * 1.3 + drift * (1 - S.pull) * 9 ? -9 : 3.5) * h, 0.04, 1);
       // stability control brakes single wheels when the tail runs away; the handbrake is a clear wish, so then it waits
-      if (!this.handT && vf > 5) {
+      if (inp.hand && v0 > 5) this.slid = true;                            // it stays a slide until the car runs straight again
+      if (!this.handT && !this.slid && vf > 5) {
         const ref = clamp((vf * Math.tan(car.steer)) / (L + 0.0028 * L * vf * vf), -(mu * G) / vf, (mu * G) / vf), e = w - ref;
         if (Math.abs(e) > free && w * e > 0) { const T = clamp(-(e - Math.sign(e) * free) * M * 9, -0.45 * mu * M * G, 0.45 * mu * M * G); Mz += T; Fx -= Math.abs(T) * 0.5; }
+      }
+      // Holding a slide on three keys needs a good driver, so he is there: steering into the slide keeps it at some 40 degrees, a free wheel lets it
+      // run out, steering against it ends it. Beyond the catch the car spins as it should; with the handbrake pulled nobody helps.
+      if (!inp.hand && vf > 1 && vf * vf + vl * vl > 20) {
+        const be = Math.atan2(vl, vf), sd = Math.sign(be), a = Math.abs(be);
+        if (a < 0.1) this.slid = false; drift = this.slid ? clamp((a - 0.2) * 5, 0, 1) : 0;
+        if (a > 0.08) { const into = -inp.steer * sd, most = into > 0 ? 0.60 : into < 0 ? 0.05 : 0.17, grow = sd * (this.ay / Math.max(vf, 5) - w); Mz += sd * IZ * clamp((a - most) * 11 + grow * 4.2, 0, 6.5) * Math.min(1, (a - 0.08) * 7) * Math.min(1, mu * 1.2); }
       }
       Fx -= vf * Math.abs(vf) * S.cda + M * G * slope;
       ax = Fx / M; ay = Fy / M;
       const f1 = 1 - Math.exp(-13 * h); this.ax += (ax - this.ax) * f1; this.ay += (ay - this.ay) * f1;
       // the frame turns with the car
       const dw = (Mz / IZ) * h, nf = vf + (ax + w * vl) * h, nl = vl + (ay - w * vf) * h;
-      vf = nf; vl = nl; w = clamp(w + dw, -3.5, 3.5); car.yaw += w * h;
+      vf = nf; vl = nl; w = clamp(w + dw, -6, 6); car.yaw += w * h;
     }
     // standing still means standing still
     if (Math.hypot(vf, vl) < 0.22 && Math.abs(w) < 0.12 && (!inp.thr || (inp.brk && inp.dir > 0) || inp.hand)) { vf = vl = w = 0; for (const t of W) t.om = 0; this.ax *= 0.8; this.ay *= 0.8; }
