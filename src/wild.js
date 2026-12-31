@@ -139,7 +139,7 @@ export class WildJobs {
       const leg = this.nav._graphRoute(from.x, from.z, s.node.x, s.node.z, true); j.path.push(...leg.slice(1)); from.x = s.node.x; from.z = s.node.z;
     }
     const p1 = j.path[Math.min(2, j.path.length - 1)] || [a.x, a.z + 10], y0 = Math.atan2(p1[0] - a.x, p1[1] - a.z);
-    j.cars = [['lc200', 0xf5f5f2], ['camry70', 0xf7f7f4], ['black_suv', 0x111214], ['camry70', 0x15161a]].map(([n, c], i) => this.roads.add([n, 'camry70'], c, a.x - Math.sin(y0) * i * 8.5, a.z - Math.cos(y0) * i * 8.5, y0));
+    j.cars = [['lc200', 0xf5f5f2], ['camry70', 0xf7f7f4], ['q7', 0x111214], ['camry70', 0x15161a]].map(([n, c], i) => this.roads.add([n, 'camry70'], c, a.x - Math.sin(y0) * i * 8.5, a.z - Math.cos(y0) * i * 8.5, y0));
     j.trail = []; for (let i = 14; i >= 0; i--) j.trail.push([a.x - Math.sin(y0) * i * 2.5, a.z - Math.cos(y0) * i * 2.5]);
     j.cars[0].path = j.path; j.k = 0; j.left = 100; j.cars.forEach((c, i) => this._dress(c, i));
     this.dialogue.say('Жених', t('Братан, я кольцо у тебя в сумке забыл! Догони, мы уже едем!'), 'call', true);

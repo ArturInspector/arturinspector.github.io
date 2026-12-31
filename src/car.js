@@ -2,16 +2,22 @@ import { MOBILE } from './touch.js';
 import { grade } from './terrain.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CAR_CFG, clamp, lerp } from './config.js';
+import { clamp, lerp } from './config.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { heroCar } from './fleet.js';
+import { SPECS } from './carSpecs.js';
 import { kerb } from './chassis.js';
+import { Impact } from './impact.js';
 import { Drive } from './drive.js';
+import { humps } from './grip.js';
+import { lampColor } from './headlamp.js';
 import { Skids } from './skids.js';
 import { Dents } from './dents.js';
 import { getCarShadowParts } from './cars.js';
 
-// The player's Camry XV70: keys -> pedals, body on its springs, contacts, lights, spray. How it moves is in drive.js.
+const POWER = 430;      // of a headlamp, cd by the scale of this city
+
+// The player's car, a Camry XV70 unless another one is taken from the garage: keys -> pedals, body on its springs, contacts, lights, spray. How it moves is in drive.js.
 export class PlayerCar {
   constructor(scene, physics, sharedUniforms) {
     this.scene = scene;
@@ -44,6 +50,8 @@ export class PlayerCar {
     this.drive = new Drive();
     this.skids = new Skids(scene);
     this.dents = new Dents(this);
+    this.impact = new Impact(this);
+    this.underfoot = null;                               // what the tyres stand on (underfoot.js)
     this._rev = false;
     this._spin = [0, 0, 0, 0];
     this._onImpact = [];
@@ -55,23 +63,12 @@ export class PlayerCar {
   async setup(spawn) {
     const loader = new GLTFLoader();
     loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
-    const hero = this.hero = await heroCar(loader, this.shared, 'camry70', new THREE.Color().setRGB(0.70, 0.72, 0.74, THREE.SRGBColorSpace), [0.3, 0.45, 7, 0]);
-    this.bodyTilt.add(hero.body);
+    this._loader = loader;
 
-    // Low-poly 12-tri shadow caster proxy for player Camry
-    const shProxy = new THREE.Mesh(
-      new THREE.BoxGeometry(1.78, 1.18, 4.62),
-      new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
-    );
-    shProxy.position.set(0, 0.78, 0);
-    shProxy.castShadow = true;
-    this.bodyTilt.add(shProxy);
-
-    for (const pivot of hero.wheels) {
-      const lp = pivot.position.clone();
-      this.root.add(pivot);
-      this.wheels.push({ pivot, basePos: lp, front: lp.z > 0, left: lp.x > 0 });
-    }
+    // Low-poly 12-tri shadow caster proxy, sized to the car
+    this.proxy = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    this.proxy.castShadow = true;
+    this.bodyTilt.add(this.proxy);
 
     // Tight dark contact shadow AO flush under rocker panels & tires
     const sh = getCarShadowParts();
@@ -82,7 +79,7 @@ export class PlayerCar {
     this.root.add(shadow);
 
     for (const sx of [-1, 1]) {
-      const sp = new THREE.SpotLight(0xfff1d6, 0, 55, Math.PI / 5.5, 0.45, 1.2);
+      const sp = new THREE.SpotLight(0xfff1d6, 0, 75, Math.PI / 3.3, 0.5, 1.2);
       sp.position.set(sx * 0.68, 0.74, 2.35);
       const tgt = new THREE.Object3D();
       tgt.position.set(sx * 0.68, 0.15, 22);
@@ -93,8 +90,32 @@ export class PlayerCar {
       this.headSpots.push(sp);
     }
 
+    await this.take('camry70');
     this.teleport(spawn.car_x, spawn.car_z, spawn.yaw);
   }
+
+  // Another car in place of this one, in its colour number k: the model, its weight, engine, wheels and springs. The place, the speed and the lamps stay.
+  async take(name, k = 0) {
+    const S = SPECS[name]; if (!S) return;
+    this.color = k % S.colors.length; const [, rgb, two] = S.colors[this.color], paint = new THREE.Color().setRGB(...rgb, THREE.SRGBColorSpace);
+    if (this.want === name && this.model === name) { this.hero.recolor(paint, two); return; }
+    this.want = name;                                    // the choice counts at once, the model follows when it is here
+    const turn = this._turn = (this._turn || 0) + 1;
+    let hero; try { hero = await heroCar(this._loader, this.shared, name, paint, [0.3, S.tint, 7, 0], two); } catch (e) { if (turn === this._turn) this.want = this.model; throw e; }
+    if (turn !== this._turn || this.model === name) return;                     // the player has already picked the next one
+    const I = hero.info, drop = (o) => { o.removeFromParent(); o.traverse((m) => { if (m.isInstancedMesh) { m.geometry.dispose(); m.dispose(); } }); };
+    if (this.hero) { drop(this.hero.body); for (const w of this.wheels) drop(w.pivot); }
+    this.hero = hero; this.model = name; this.spec = S;
+    this.bodyTilt.add(hero.body);
+    this.wheels = hero.wheels.map((pivot) => { const p = pivot.position.clone(); this.root.add(pivot); return { pivot, basePos: p, front: p.z > 0, left: p.x > 0 }; });
+    this.size = { len: I.length, wid: I.width, W: Math.min(0.94, I.width / 2), END: I.length / 2 - 0.02 };
+    this.proxy.scale.set(Math.min(1.8, I.width - 0.06), I.height - 0.3, I.length - 0.26); this.proxy.position.set(0, I.height / 2 + 0.05, 0);
+    this.shadow.scale.set(0.98 * Math.min(1.08, I.width / 1.84), 1, (0.98 * I.length) / 4.885);
+    const v = this.speed; this.drive.use(S, I.hubs); this.impact.use(I, hero.geos, S.m, this.drive.IZ); this.drive.reset(v); this._sus = null; this.dents.parts = null; this.dents.sum = 0; this.broken = null;
+    this.headSpots.forEach((sp, i) => { if (sp.parent === this.bodyTilt) this._lampAt(sp, i ? 1 : -1); });
+    this.onTake?.(name);
+  }
+  _lampAt(sp, side) { const [x, y, z] = this.hero?.lamp || this.spec.lamp; sp.position.set(side * x, y, z); sp.target.position.set(side * x, y - 0.5, z + 20); sp.color.copy(lampColor(this.model)); }
 
   teleport(x, z, yaw, y) {
     const gy = this.physics.groundHeight(x, z, y);
@@ -103,7 +124,7 @@ export class PlayerCar {
     this.root.rotation.y = yaw;
     this._sus = null;
     this.vx = this.vz = this.angVel = this.speed = this.steer = 0;
-    this.dents.mend(); this.broken = null;
+    this.dents.mend(); this.broken = null; this.look = null; this.hero?.dirty(0.3);
     this.reset();
   }
 
@@ -120,23 +141,25 @@ export class PlayerCar {
     this.lightsOn = on;
     for (const sp of this.headSpots) {
       sp.visible = on;
-      sp.intensity = on ? 65 : 0;
+      sp.intensity = on ? POWER : 0;
     }
   }
 
   // The two lamps shine from what the player rides: `host` is the bike's body, null the car. A parked car is dark. They stay
   // `visible` at zero: a changed number of lights makes three.js rebuild every shader.
   rideLights(host, off) {
-    const to = host || this.bodyTilt, power = this.lightsOn && !off ? 60 : 0;
+    const to = host || this.bodyTilt, power = this.lightsOn && !off ? POWER : 0;
     this._parked = Boolean(host || off);
     this.headSpots.forEach((sp, i) => {
       const dead = !host && this.broken?.[i];
       sp.intensity = dead ? (Math.random() < 0.04 ? power * 0.4 : 0) : power;   // a loose contact still sparks now and then
-      if (sp.parent === to) return;
-      const x = (i ? 1 : -1) * (host ? 0.12 : 0.68);
-      to.add(sp, sp.target);
-      sp.position.set(x, host ? 0.95 : 0.74, host ? 0.85 : 2.35);
-      sp.target.position.set(x * (host ? 4 : 1), 0.15, 22);
+      const at = host?.userData.lamp || null;
+      if (sp.parent === to && sp.userData.at === at) return;
+      const x = (i ? 1 : -1) * 0.12, [, ly, lz] = at || [0, 0.95, 0.85];
+      to.add(sp, sp.target); sp.userData.at = at; if (host) sp.color.copy(lampColor(host.userData.kind || 'scooter'));
+      if (!host) { this._lampAt(sp, i ? 1 : -1); return; }
+      sp.position.set(x, ly, lz);
+      sp.target.position.set(x * 4, ly - 0.55, 22);
     });
   }
 
@@ -144,7 +167,7 @@ export class PlayerCar {
     this.lightsOn = !this.lightsOn;
     for (const sp of this.headSpots) {
       sp.visible = this.lightsOn;
-      sp.intensity = this.lightsOn ? 65 : 0;
+      sp.intensity = this.lightsOn ? POWER : 0;
     }
     return this.lightsOn;
   }
@@ -156,11 +179,11 @@ export class PlayerCar {
   // Four wheels on the real surface, the body on springs over them: y (m), p pitch, r roll (rad) and their rates.
   // Returns the height of the car's origin.
   _suspension(dt, x, z, fx, fz, rx, rz) {
-    const ph = this.physics, py = this.root.position.y, step = Math.min(dt, 0.05), n = Math.max(1, Math.ceil(step / 0.009)), h = step / n; let mean = 0;
+    const ph = this.physics, py = this.root.position.y, step = Math.min(dt, 0.05), n = Math.max(1, Math.ceil(step / 0.009)), h = step / n; let mean = 0, k = 0;
     for (const w of this.wheels) {
       const { x: a, z: b } = w.basePos, X = x + rx * a + fx * b, Z = z + rz * a + fz * b;
       // a tyre bridges what is shorter than its footprint
-      const t = (ph.surface(X - fx * 0.13, Z - fz * 0.13, py) + ph.surface(X, Z, py) * 2 + ph.surface(X + fx * 0.13, Z + fz * 0.13, py)) / 4;
+      const l = this.drive.w[k++]?.loose || 0, t = (ph.surface(X - fx * 0.13, Z - fz * 0.13, py) + ph.surface(X, Z, py) * 2 + ph.surface(X + fx * 0.13, Z + fz * 0.13, py)) / 4 + (l > 0.3 ? humps(X, Z) * 1.3 * l : 0);
       w.gy = w.gy === undefined || !this._sus ? t : lerp(w.gy, t, 1 - Math.exp(-45 * dt));
       mean += w.gy / this.wheels.length;
     }
@@ -171,12 +194,13 @@ export class PlayerCar {
     P = L ? P / L : 0; R = T ? R / T : 0;
     this.shadow?.rotation.set(P, 0, R);
     P += clamp(P * 0.7, -0.012, 0.012); R += clamp(R * 0.7, -0.012, 0.012);   // a little more than life, but the body never leaves the wheels on a kerb
-    P -= clamp(this.drive.ax * 0.0046, -0.05, 0.05); R += clamp(this.drive.ay * 0.0075, -0.08, 0.08);   // squat, dive and roll of soft springs
+    const S = this.spec, K = S.ride, D = Math.sqrt(K) * (K > 1.2 ? 1.35 : 1);
+    P -= clamp(this.drive.ax * S.dive, -0.055, 0.055); R += clamp(this.drive.ay * S.roll, -0.09, 0.09);   // squat, dive and roll: soft springs lean, a sports car hardly does
     const was = s.vy;
     for (let i = 0; i < n; i++) {          // 1.5 Hz ride, 1.8 Hz pitch and roll, a third of critical damping
-      s.vy += ((mean - s.y) * 89 - s.vy * 4.2) * h; s.y += s.vy * h;
-      s.vp += ((P - s.p) * 128 - s.vp * 7) * h; s.p += s.vp * h;
-      s.vr += ((R - s.r) * 128 - s.vr * 7) * h; s.r += s.vr * h;
+      s.vy += ((mean - s.y) * 89 * K - s.vy * 4.2 * D) * h; s.y += s.vy * h;
+      s.vp += ((P - s.p) * 128 * K - s.vp * 7 * D) * h; s.p += s.vp * h;
+      s.vr += ((R - s.r) * 128 * K - s.vr * 7 * D) * h; s.r += s.vr * h;
     }
     const off = clamp(s.y - mean, -0.075, 0.09); if (off !== s.y - mean) { s.y = mean + off; s.vy *= 0.4; }   // bump stops
     // how hard it knocks, for the camera and the tyres
@@ -189,50 +213,43 @@ export class PlayerCar {
   // engine needs full throttle, a rolling car loses speed, a fast one takes a blow. Sideways the rim hits it and the kerb holds.
   // Returns the hardest blow of this step, m/s.
   _kerbs(dt) {
-    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), W = CAR_CFG.mass * 9.81 / 4; let hard = 0;
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), W = this.spec.m * 9.81 / 4; let hard = 0;
     for (const w of this.wheels) {
       const { x: a, z: b } = w.basePos, ox = c * a + s * b, oz = -s * a + c * b;
       const k = kerb(this.physics, this.root.position.x + ox, this.root.position.z + oz, this.vx + this.angVel * oz, this.vz - this.angVel * ox, this.root.position.y);
       if (!k) { w.climb = 0; continue; }
       const h = Math.min(1.3, k.step / 0.15), side = (c * k.nx - s * k.nz) ** 2;
-      let dv = (W * h * (0.68 + 3.2 * side) * dt) / CAR_CFG.mass;
+      let dv = (W * h * (0.68 + 3.2 * side) * dt) / this.spec.m;
       if (!w.climb) { dv += k.vn * h * (0.035 + 0.3 * side); hard = Math.max(hard, k.vn * h * (0.22 + 0.6 * side)); }
       w.climb = 0.12;
       dv = Math.min(dv, k.vn);
       this.vx += k.nx * dv; this.vz += k.nz * dv;
-      this.angVel = clamp(this.angVel + (dv * (oz * k.nx - ox * k.nz)) / 2.1, -3.5, 3.5);
+      this.angVel = clamp(this.angVel + (dv * (oz * k.nx - ox * k.nz)) / 2.1, -5.5, 5.5);
     }
     return hard;
   }
 
-  // Contact at `o` metres ahead of the centre, pushed out by (dx, dz). Returns the closing speed.
-  _contact(o, dx, dz, bounce) {
-    const l = Math.hypot(dx, dz);
-    if (l < 1e-5) return 0;
-    const K2 = 2.1;   // yaw inertia / mass
-    const nx = dx / l, nz = dz / l;
-    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
-    const rn = rx * nx + rz * nz, arm = rn * o;
-    const eff = 1 + (arm * arm) / K2;
-    this.root.position.x += dx;
-    this.root.position.z += dz;
-    this.yaw += clamp((l * arm) / (K2 + o * o), -0.03, 0.03);
-    const pvx = this.vx + this.angVel * o * rx, pvz = this.vz + this.angVel * o * rz;
-    const vn = pvx * nx + pvz * nz;
-    if (vn >= 0) return 0;
-    const dent = this.dents.hit(o, nx, nz, -vn);
+  // Earth sticks to the body: mud quickly, dust slowly; rain washes it off again
+  _soil(dt) {
+    const L = this.look ??= { dirt: 0.3, was: 0.3 }; let g = 0; for (const w of this.drive.w) g += ((w.mud || 0) * 0.030 + (w.soil || 0) * 0.008 + (w.grass || 0) * 0.002) * Math.min(1, this.speed / 7 + w.slide * 0.3);
+    L.dirt = clamp(L.dirt + g * dt - (this.wet > 0.5 && !g ? 0.002 * dt * Math.min(1, this.speed / 10) : 0), 0.12, 1);
+    if (Math.abs(L.dirt - L.was) > 0.012) { L.was = L.dirt; this.hero?.dirty(L.dirt); }
+  }
+
+  // A blow threw the body: it dives on its nose or rolls to the side before the wheels catch it. m/s, to the front and to the left
+  jarred(ahead, left) {
+    const s = this._sus; if (!s) return;
+    s.vp = clamp(s.vp - ahead * 0.10, -1.7, 1.7); s.vr = clamp(s.vr + left * 0.13, -1.9, 1.9); s.vy += Math.min(0.5, Math.hypot(ahead, left) * 0.05);
+  }
+
+  // The bodywork at the place of the touch (lx left, lz ahead). v: closing speed, took: what the car lost, rub: how fast the metal slides along
+  hurt(lx, lz, nx, nz, x, z, v, took, rub) {
+    const dent = this.dents.hit(lx, lz, nx, nz, took + v * 0.12);
     if (dent) {
-      if (-vn > 6 && dent.ahead > 1.5) { const b = this.broken ??= [0, 0]; if (dent.left > -0.35) b[1] = 1; if (dent.left < 0.35) b[0] = 1; }   // a hard blow on a front corner puts its lamp out
-      this.onDent?.(dent, -vn);
+      if (took > 5 && dent.ahead > 1.4) { const b = this.broken ??= [0, 0]; if (dent.left > -0.35) b[1] = 1; if (dent.left < 0.35) b[0] = 1; }   // a hard blow on a front corner puts its lamp out
+      this.onDent?.(dent, took);
     }
-    else if (-vn > 0.4 || Math.hypot(pvx, pvz) > 3) this.rub = { x: this.root.position.x + Math.sin(this.yaw) * o - nx * 0.9, z: this.root.position.z + Math.cos(this.yaw) * o - nz * 0.9, v: Math.hypot(pvx, pvz) };
-    const J = (-(1.12 + bounce) * vn) / eff;
-    const vt = -pvx * nz + pvz * nx;
-    const Jt = clamp(-vt, -0.3 * J, 0.3 * J);
-    this.vx += J * nx - Jt * nz;
-    this.vz += J * nz + Jt * nx;
-    this.angVel = clamp(this.angVel + (J * arm) / K2, -3.5, 3.5);
-    return -vn;
+    if (rub > 2.5 || !dent) this.rub = { x, z, v: Math.max(rub, v) };
   }
 
   update(dt, keys) {
@@ -260,28 +277,25 @@ export class PlayerCar {
     const nfx = Math.sin(this.yaw), nfz = Math.cos(this.yaw);
     const nrx = nfz, nrz = -nfx;
 
-    // Step + contacts. Three circles along the body (nose, middle, tail) instead of one in the centre;
-    // every contact is an impulse at that point, so a corner hit turns the car and a graze only rubs.
-    const pos = this.root.position, blow = this._kerbs(dt);
-    pos.x += this.vx * dt;
-    pos.z += this.vz * dt;
-    let impactAmt = blow;
+    // Step + contacts, by the outline of this very car (impact.js): a corner hit turns it, a graze only rubs, a lighter one is thrown aside
+    const pos = this.root.position; let impactAmt = this._kerbs(dt);
     this.rub = null; this.dents.step(dt);
-    for (const o of [1.5, -1.5, 0]) {
-      const px = pos.x + Math.sin(this.yaw) * o, pz = pos.z + Math.cos(this.yaw) * o;
-      const col = this.physics.resolveCircle(px, pz, 0.92, pos.y);
-      if (col.hit) impactAmt = Math.max(impactAmt, this._contact(o, col.x - px, col.z - pz, 0));
-      if (this.life) {
-        const qx = pos.x + Math.sin(this.yaw) * o, qz = pos.z + Math.cos(this.yaw) * o;
-        const d = this.life.resolveDynamic(qx, qz, 0.92, this.vx, this.vz, true, pos.y);
-        if (d.hit) { this._contact(o, d.x - qx, d.z - qz, 0.1); impactAmt = Math.max(impactAmt, d.impact); }
-      }
+    const H = this.impact.hull, bits = Math.max(1, Math.ceil((this.speed * dt) / 0.5));     // at 300 km/h a frame is two metres long: no wall is skipped
+    for (let i = 0; i < bits; i++) {
+      pos.x += (this.vx * dt) / bits;
+      pos.z += (this.vz * dt) / bits;
+      impactAmt = Math.max(impactAmt, this.impact.solve(this.physics, this.life, this.loose));
+    }
+    if (this.life?.walkers && H && this.speed > 0.3) for (const o of [H.f - H.w, 0, H.b + H.w]) {
+      const d = this.life.walkers(pos.x + Math.sin(this.yaw) * o, pos.z + Math.cos(this.yaw) * o, H.w, this.vx, this.vz, pos.y);
+      if (d.hit) impactAmt = Math.max(impactAmt, d.impact);
+      if (d.knocked) { const k = (this.spec.m / (this.spec.m + 70)) ** d.knocked; this.vx *= k; this.vz *= k; }
     }
     if (impactAmt > 2.2) {
       this._onImpact.forEach((fn) => fn(impactAmt));
     }
     const gy = this._suspension(dt, pos.x, pos.z, nfx, nfz, nrx, nrz);
-    this.offroad = this.physics.groundHeight(pos.x, pos.z, pos.y) > 0.05;   // the block itself, not a ridge of mud on the driveway
+    this.offroad = this.drive.earth > 0.35;              // on grass or earth
     pos.y = lerp(pos.y, gy, 1 - Math.exp(-16 * dt));
     this.root.rotation.y = this.yaw;
 
@@ -306,8 +320,11 @@ export class PlayerCar {
     // rubber: dark on dry asphalt, faint in the wet, a scrape through snow
     const rub = this.speed > 0.5 || this.drive.skid > 1 ? lerp(lerp(0.62, 0.2, clamp(this.wet * 1.4 - 0.3, 0, 1)), 0.3, clamp(this.snow * 1.5, 0, 1)) : 0;
     this.wheels.forEach((w, i) => {
-      const a = w.gy > 0.05 ? 0 : clamp((this.drive.w[i].slide - 1.2) / 5, 0, 1) * rub, { x, z } = w.basePos;
-      this.skids.mark(i, pos.x + nrx * x + nfx * z, w.gy || 0, pos.z + nrz * x + nfz * z, this.vx, this.vz, a);
+      const D = this.drive.w[i], { x, z } = w.basePos, soil = this.snow < 0.3 ? clamp((D.loose - 0.25) * 2, 0, 1) : 0;
+      // on earth every wheel leaves a track, a sliding one digs a rut
+      const a = soil > 0.3 ? (this.speed > 0.5 || D.slide > 1 ? clamp(0.10 + 0.22 * (D.mud || 0) + 0.12 * (D.soil || 0) + D.slide * 0.09, 0, 0.72) : 0) : clamp((D.slide - 1.2) / 5, 0, 1) * rub;
+      this.skids.mark(i, pos.x + nrx * x + nfx * z, w.gy || 0, pos.z + nrz * x + nfz * z, this.vx, this.vz, a, soil);
     });
+    this._soil(dt);
   }
 }

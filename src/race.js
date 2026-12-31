@@ -97,7 +97,9 @@ export class Race {
     if (!this.story.freeDrive) this.stopWork();
     this.wild.stop(); this.police.clear(); this.ask.close();
     this.on = true; this.free.hold = true; this.guide.goal = null; this.life.closed = true; this.hud.noPhone = true; this.done = false;
-    this.old = this.old || this._paint(null);
+    this.old = this._paint(null);
+    // everybody races the same car: the rivals see a Camry too
+    if (this.car.want !== 'camry70') { this.mine = this.car.want; this.mineK = this.car.color; this.car.take('camry70').then(() => { if (this.on && this.me) this._paint(new THREE.Color(PAINT[this.me.slot])); }).catch(() => {}); }
     document.body.classList.add('racing'); this._arch(true);
   }
 
@@ -107,7 +109,8 @@ export class Race {
     if (!this.on) return;
     this.on = false; this.free.hold = false; this.free.next = 4; this.guide.goal = null; this.life.closed = false; this.hud.noPhone = false; this.wild.offerT = 75;
     for (const id of [...this.rivals.keys()]) this._gone(id);
-    if (this.old) this._paint(this.old);
+    if (this.mine) this.car.take(this.mine, this.mineK).catch(() => {}); else if (this.old) this._paint(this.old);
+    this.mine = null;
     this._arch(false); for (const p of this.posts) p.visible = false;
     document.body.classList.remove('racing'); this.count.className = 'hidden';
   }

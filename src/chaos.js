@@ -64,7 +64,7 @@ export class Chaos {
     if (spd < 2) return;
     const s = Math.sign(V.speed) || 1, fx = car ? car.vx / (spd || 1) : Math.sin(V.yaw) * s, fz = car ? car.vz / (spd || 1) : Math.cos(V.yaw) * s, y = V.position.y;
     if (y < -1.2) return;
-    const nose = car ? 1.7 : 0.35, rad = car ? 0.95 : 0.5;
+    const nose = car ? (car.impact.hull?.f || 2.4) - 0.65 : bike.ride.AF - 0.3, rad = car ? 0.95 : 0.5;
     for (let k = 0; k < 3; k++) {
       const r = this.breaks.near(V.position.x + fx * (nose + spd * dt), V.position.z + fz * (nose + spd * dt), rad);
       if (!r || (r.kind.car && bike) || spd < r.kind.v * (car ? 0.7 : 1)) return;

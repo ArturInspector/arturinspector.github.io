@@ -2,7 +2,7 @@ import { installEarlyPictures, uploadPictures } from './pictures.js';
 import { startCover } from './cover.js';
 import { prepareShops } from './shops.js';
 import { prepareRazzakova } from './razzakova.js';
-import { SIDEWALK_Y } from './config.js';
+import { SIDEWALK_Y, clamp } from './config.js';
 import { thinZebras } from './streetPaint.js';
 import { Overhead } from './overhead.js';
 import * as THREE from 'three';
@@ -34,6 +34,10 @@ import { Crowd } from './peds.js';
 import { PlayerController } from './player.js';
 import { PlayerCar } from './car.js';
 import { CourierBike } from './bike.js';
+import { Loose } from './impact.js';
+import { Underfoot } from './underfoot.js';
+import { MOTOS } from './motoSpecs.js';
+import { StreetMotos } from './streetMotos.js';
 import { NavSystem } from './nav.js';
 import { DialogueSystem } from './dialogue.js';
 import { DeliverySystem } from './delivery.js';
@@ -60,6 +64,7 @@ import { patchCrisp } from './cladding.js';
 import { installGrade, ResolutionGovernor } from './post.js';
 import { installTouch, MOBILE } from './touch.js';
 import { Settings } from './settings.js';
+import { GARAGE, SPECS } from './carSpecs.js';
 import { MomCalls } from './mom.js';
 import { FreeRide } from './free.js';
 import { t as tr, LANG, setLang, localizePage } from './i18n.js';
@@ -229,11 +234,16 @@ async function boot() {
   if (!OLD_PEDS) await crowd.setup(data, 'summer');
   let roads = null;   // police and the wedding
   const lifeResolve = life.resolveDynamic.bind(life);
-  life.resolveDynamic = (x, z, r, vx = 0, vz = 0, isVehicle = false, y = 0) => {
-    const res = lifeResolve(x, z, r, vx, vz, isVehicle, y);
+  life.resolveDynamic = (x, z, r, vx = 0, vz = 0, isVehicle = false, y = 0, m = undefined) => {
+    const res = lifeResolve(x, z, r, vx, vz, isVehicle, y, m);
     if (roads && y > -1.2) roads.resolve(res, x, z, r, vx, vz);
     return isVehicle ? crowd.react(res, x, z, r, vx, vz, y) : res;
   };
+  // the player's car meets others by its outline and its weight (impact.js); people as before
+  const lifeBodies = life.bodies.bind(life), lifePeople = life.walkers.bind(life), loose = life.loose = car.loose = new Loose(physics);
+  life.bodies = (x, z, R, y, out = []) => { lifeBodies(x, z, R, y, out); if (roads && y > -1.2) roads.bodies(x, z, R, out); return out; };
+  life.walkers = (x, z, r, vx, vz, y = 0) => crowd.react(lifePeople(x, z, r, vx, vz), x, z, r, vx, vz, y);
+  life.onKnock = loose.onKnock = (x, z, v) => { audio?.play3d(v > 6 ? 'crash_heavy' : 'bump_1', x, z, clamp(v - 8, -8, 0)); fx?.sparks(x, 0.5, z, 0, 0, Math.min(18, Math.round(v * 2)), 1.6); };
 
   const nav = new NavSystem();
   nav.setup(data, physics);
@@ -251,7 +261,8 @@ async function boot() {
   const crowns = CITY ? cityTrees(data, uptown) : null;   // before release(): it lets go of the tree lists
   uptown?.release(data);
   car.setLife(life);
-  bike.setLife(life);
+  bike.setLife(life); bike.loader = () => car._loader;
+  const underfoot = builder.groundTex ? new Underfoot(look.renderer, builder.grounds || [{ splat: builder.groundTex.splat, rect: builder.blockRect }, ...Object.values(builder.plots || {})], physics) : null; car.underfoot = bike.underfoot = underfoot;
   car.onImpact((imp) => { delivery.notifyImpact(imp); player.addShake(Math.min(0.42, imp * 0.032)); });
   car.onJolt = (j) => player.addShake(Math.min(0.13, (j - 0.025) * 0.9));
   bike.onJolt = (j) => player.addShake(Math.min(0.1, (j - 0.03) * 0.8));
@@ -389,6 +400,21 @@ async function boot() {
   const seasons = [['summer', 'Лето'], ['autumn', 'Осень'], ['winter', 'Зима']];
   const weathers = () => [['clear', 'Ясно'], ['rain', season === 'winter' ? 'Снегопад' : 'Дождь'], ['smog', 'Смог']];
   let free = null;
+  // the garage: the model comes from the net only when it is picked
+  const pickCar = (id) => {
+    if (race?.on) { hud.showToast('В гонке у всех одна машина', 2); return; }
+    if (id === car.want) return;
+    car.take(id, paints[id] || 0).then(() => { if (car.model === id) hud.showToast(SPECS[id].name, 1.8); syncEnvUi(); }).catch(() => { hud.showToast('Машина не загрузилась', 2.4); settings.save('car'); syncEnvUi(); });
+  };
+  const pickMoto = (id) => {
+    if (id === bike.want) return;
+    if (player.fallen) { syncEnvUi(); return; }
+    bike.take(id, paints[id] || 0).then(() => { if (bike.model === id) hud.showToast(MOTOS[id].name, 1.8); syncEnvUi(); }).catch(() => { hud.showToast('Мотоцикл не загрузился', 2.4); settings.save('moto'); syncEnvUi(); });
+  };
+  // every car and motorcycle remembers its own colour
+  const PAINTS = 'bishkek_paint_v1'; let paints = {}; try { paints = JSON.parse(localStorage.getItem(PAINTS) || '{}') || {}; } catch { /* ignore */ }
+  const colours = (S) => (S.colors || [['Как есть']]).map((c, i) => [String(i), c[0]]);
+  const repaint = (v, k) => { if (race?.on && v === car) return; paints[v.want] = Number(k) || 0; try { localStorage.setItem(PAINTS, JSON.stringify(paints)); } catch { /* ignore */ } v.take(v.want, paints[v.want]).catch(() => {}); };
   const settings = new Settings([
     { id: 'lang', group: 'Город', label: 'Язык', own: true, options: () => [['en', 'English'], ['ru', 'Русский']], get: () => LANG, set: (v) => { if (v !== LANG) setLang(v); } },
     { id: 'season', group: 'Город', label: 'Сезон', options: () => seasons, get: () => season, set: applySeason },
@@ -400,6 +426,10 @@ async function boot() {
     ...(LITE ? [] : [{ id: 'quality', group: 'Управление и картинка', label: 'Графика', options: () => [['sharp', 'Чётко'], ['high', 'Красиво'], ['low', 'Быстро']], get: () => (!look.highQuality ? 'low' : governor.pinned ? 'sharp' : 'high'), set: (v) => { if (look.highQuality !== (v !== 'low')) look.setQuality(v !== 'low'); builder.details?.setScale(v === 'low' ? 0.6 : 1); governor.pin(v === 'sharp'); } }]),
     { id: 'fps', group: 'Управление и картинка', label: 'Кадры в секунду', options: () => [['on', 'Видно'], ['off', 'Скрыты']], get: () => (fpsEl.hidden ? 'off' : 'on'), set: (v) => { fpsEl.hidden = v !== 'on'; } },
     { id: 'sens', group: 'Управление и картинка', label: MOBILE ? 'Камера' : 'Мышь', range: true, get: () => player.lookSens * 50, set: (v) => { player.lookSens = Math.max(5, v) / 50; } },
+    { id: 'car', group: 'Герой', label: 'Машина', wrap: true, options: () => GARAGE.map((id) => [id, SPECS[id].name]), get: () => car.want, set: pickCar },
+    { id: 'paint', group: 'Герой', label: 'Цвет машины', own: true, wrap: true, options: () => colours(SPECS[car.want]), get: () => String(car.color || 0), set: (k) => repaint(car, k) },
+    { id: 'moto', group: 'Герой', label: 'Мотоцикл', wrap: true, options: () => Object.entries(MOTOS).map(([id, m]) => [id, m.name]), get: () => bike.want, set: pickMoto },
+    { id: 'motoPaint', group: 'Герой', label: 'Цвет мотоцикла', own: true, wrap: true, options: () => colours(MOTOS[bike.want]), get: () => String(bike.color || 0), set: (k) => repaint(bike, k) },
     { id: 'skin', group: 'Герой', label: 'Облик', own: true, wrap: true, options: () => [['rb_male_17', 'Курьер'], ['rb_male_10', 'Спорт'], ['rb_delivery', 'Фланель'], ['rb_male_04', 'Худи'], ['rb_female_11', 'Девушка'], ['nurik', 'Нурик']], get: () => player.skinId, set: (v) => { player.setSkin(v).then(() => syncEnvUi()); } },
   ], {
     canOpen: () => welcomeEl.classList.contains('hidden') && !hud.phoneOpen && !hud.helpOpen,
@@ -662,6 +692,12 @@ async function boot() {
     } else if (e.code === 'KeyH') {
       if (player.driving) audio.play3d('horn_short', car.position.x, car.position.z, 0, 1.0);
       else if (player.biking) audio.playBikeBell();
+    } else if (e.code === 'KeyC') {
+      if (player.biking) settings.cycle('moto', e.shiftKey ? -1 : 1);
+      else if (story.carUnlocked()) settings.cycle('car', e.shiftKey ? -1 : 1); else dialogue.bark('say_car_locked');
+    } else if (e.code === 'KeyK') {
+      if (player.biking) hud.showToast(settings.cycle('motoPaint', e.shiftKey ? -1 : 1), 1.4);
+      else if (story.carUnlocked()) hud.showToast(settings.cycle('paint', e.shiftKey ? -1 : 1), 1.4);
     } else if (e.code === 'KeyL') {
       const on = car.toggleLights();
       hud.showToast(on ? 'Фары включены' : 'Фары выключены', 1.8);
@@ -916,8 +952,11 @@ async function boot() {
   if (window.__CHUY__?.dbg) window.__CHUY__.dbg.fx = fx;
   if (params.get('lite') !== '1' && params.get('far') !== '0') farTraffic = new FarTraffic(scene, shared, data.lanes);
   if (street && params.get('air') !== '0') air = new StreetAir({ scene, physics, shared, life, spots: street.spots });
+  let motos = null;
+  if (!LITE && params.get('motos') !== '0') new StreetMotos(scene, physics, life.lanes).build(builder.gltfLoader, shared).then(async (m) => { await prime(m.root); motos = m; }).catch((e) => console.warn('motos', e));
   if (!OLD_PEDS && !LITE && params.get('riders') !== '0') new Riders({ crowd, life, signals, physics, loader: builder.gltfLoader });
   if (street && params.get('dogs') !== '0' && !LITE) dogs = new Dogs({ scene, physics, life, spots: street.spots, path: street.path });
+  loose.onAlarm = (o) => { if ((o.id * 7) % 3) chaos.sfx.alarm(o.x, o.z); };
   // a hard blow: sparks, splinters of the lamps, a cloud of dust
   car.onDent = (d, v) => {
     if (v > 13) chaos.slow(0.7, 0.3);   // a real crash is seen in slow motion
@@ -1074,7 +1113,9 @@ async function boot() {
     if (steps === 0) player._updateCamera(dt);
 
     car.rideLights(player.biking ? bike.tilt : null, !player.biking && !player.driving);
-    bike.tail.visible = player.biking && shared.uNight.value > 0.35;
+    bike.lamps(player.biking && shared.uNight.value > 0.35, bike.ride.brake > 0.1 || bike.ride.rear > 0.1);
+    { const v = player.driving ? car : bike; underfoot?.step(v.position.x, v.position.z, player.driving ? car.vx : Math.sin(bike.yaw) * bike.speed, player.driving ? car.vz : Math.cos(bike.yaw) * bike.speed); }
+    loose.step(dt, shared.uSnow.value); motos?.update(dt, camera.position);
     signals.update(dt);
     life.update(dt);
     crowd.update(dt);
@@ -1102,7 +1143,7 @@ async function boot() {
     }
 
     const focus = welcomeEl.classList.contains('hidden') ? player.getFocusPosition() : tour(dt);
-    { const v = player.driving ? Math.abs(car.speed) / 34 : player.biking ? Math.abs(bike.speed) / 20 : 0; look.rush ||= 0; look.rush += (Math.min(1.2, Math.max(0, (v - 0.35) / 0.65)) - look.rush) * (1 - Math.exp(-3 * dt)); }
+    { const v = player.driving ? Math.abs(car.speed) / 34 : player.biking ? Math.abs(bike.speed) / Math.min(34, bike.spec.full * 1.03) : 0; look.rush ||= 0; look.rush += (Math.min(1.2, Math.max(0, (v - 0.35) / 0.65)) - look.rush) * (1 - Math.exp(-3 * dt)); }
     look.update(dt, focus);
     city?.update(camera.position.x, camera.position.z, look._sunVec, 1, season === 'winter' ? 0.2 : 1);
     builder.updateLod(camera.position);   // no-op until the camera moved 3 m

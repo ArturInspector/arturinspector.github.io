@@ -1573,7 +1573,7 @@ if (uSnow > 0.01) {
       const grp = ch.groups.get(car.name);
       grp.xfs.push(seat(this.physics, car, p[0], p[1], yaw));
       grp.cols.push(new THREE.Color().setRGB(paint[0], paint[1], paint[2], THREE.SRGBColorSpace));
-      this.physics.addBox(p[0], p[1], car.width || 1.85, car.length || 4.5, yaw, car.height || 1.5);
+      (grp.boxes ??= []).push(this.physics.addBox(p[0], p[1], car.width || 1.85, car.length || 4.5, yaw, car.height || 1.5));
     }
 
     // Full model to 70 m, a 72-triangle painted silhouette to 300 m, nothing beyond (fog).
@@ -1581,19 +1581,22 @@ if (uSnow > 0.01) {
     const shadowPart = { geometry: sh.geo, material: sh.mat };
     const byCar = new Map();
     for (const ch of chunks.values()) {
-      for (const { car, xfs, cols } of ch.groups.values()) {
+      for (const { car, xfs, cols, boxes } of ch.groups.values()) {
         let g = byCar.get(car.name);
-        if (!g) { g = { car, xfs: [], cols: [] }; byCar.set(car.name, g); }
-        g.xfs.push(...xfs); g.cols.push(...cols);
+        if (!g) { g = { car, xfs: [], cols: [], boxes: [] }; byCar.set(car.name, g); }
+        g.xfs.push(...xfs); g.cols.push(...cols); g.boxes.push(...boxes);
       }
     }
-    for (const { car, xfs, cols } of byCar.values()) {
+    for (const { car, xfs, cols, boxes } of byCar.values()) {
       const proxy = makeCarProxy(car.length || 4.6, car.width || 1.82, car.height || 1.46), M = new Float32Array(xfs.length * 16), C = new Float32Array(xfs.length * 3);
       xfs.forEach((m, i) => { m.toArray(M, i * 16); cols[i].toArray(C, i * 3); });
       this.lodSets.push(new Field(holder, `Parked_${car.name}`, M, [
         ...(car.levels || [{ parts: car.farParts, maxDist: 70 }]).map((l) => ({ ...l, parts: [...l.parts, { ...shadowPart, cast: false }] })),
         { parts: [proxy, shadowPart], maxDist: 300 },
       ], { colors: C, step: 3, view: true }));
+      // one that is hit moves (impact.js): its place in the field
+      const field = this.lodSets.at(-1), pk = { car, put: (i, m) => { m.toArray(M, i * 16); field._x = 1e9; } };
+      boxes.forEach((b, i) => { b.pk = pk; b.pi = i; });
     }
     this.stats.parked = parked.length;
   }

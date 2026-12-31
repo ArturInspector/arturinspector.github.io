@@ -61,8 +61,10 @@ export class PhysicsWorld {
     const ex = Math.abs(cos) * hx + Math.abs(sin) * hz;
     const ez = Math.abs(sin) * hx + Math.abs(cos) * hz;
     const idx = this.boxes.length;
-    this.boxes.push({ cx, cz, hx, hz, cos, sin, top, bottom });
+    const b = { cx, cz, hx, hz, cos, sin, top, bottom };
+    this.boxes.push(b);
     this._addToGrid(this._boxGrid, cx - ex, cz - ez, cx + ex, cz + ez, idx);
+    return b;
   }
 
   addCircle(x, z, r, top = 6.0) {
@@ -254,6 +256,7 @@ export class PhysicsWorld {
     const bIds = this._queryGrid(this._boxGrid, x - radius, z - radius, x + radius, z + radius);
     for (const idx of bIds) {
       const b = this.boxes[idx];
+      if (b.off) continue;                                   // a car that gives way itself (impact.js)
       if (b.lv ? y === undefined || y > b.top - 0.25 || y + 1.5 < b.bottom : low) continue;
       const rx = x - b.cx, rz = z - b.cz;
       // transform into box local frame (rotate by -yaw)

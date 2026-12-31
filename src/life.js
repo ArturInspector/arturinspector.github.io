@@ -400,13 +400,13 @@ export class StreetLife {
       const spinPivots = [];
       const wheelSpecs = [];
       let wheelR = isBus ? 0.46 : 0.34;
-      if (isExotic) {
+      if (entry.fleet) {
+        wheelR = entry.r;
+      } else if (isExotic) {
         const ew = attachExoticWheels(vis, entry);
         steerPivots.push(...ew.steerPivots);
         spinPivots.push(...ew.spinPivots);
         wheelR = ew.wheelR;
-      } else if (entry.fleet) {
-        wheelR = entry.r;
       } else {
         const wi = wheelsDb[entry.name];
         const wRef = entry.width || 1.85;
@@ -435,7 +435,7 @@ export class StreetLife {
       const len = entry.length || 4.5;
       const hz = Math.max(1.2, len * 0.5 - 0.22);
       const hx = Math.max(0.36, w * 0.5 - 0.44);
-      const hy = isBus ? 0.9 : (isExotic ? 0.62 : 0.72);
+      const hy = isBus ? 0.9 : (entry.lamp || (isExotic ? 0.62 : 0.72));
       const lg = getLampGeos(hx, hy, hz);
       const headMesh = new THREE.Mesh(lg.head, headMat);
       const tailMesh = new THREE.Mesh(lg.tail, tailMatIdle);
@@ -1318,7 +1318,8 @@ export class StreetLife {
   }
 
   // Lightweight vehicle/ped dynamic collisions (dual-circle capsule per AI car/bus + ped sidestep reaction)
-  resolveDynamic(x, z, r, vx = 0, vz = 0, isVehicle = false, y = 0) {
+  // m: what runs into them weighs, kg. The player's car does not come here, it has a body of its own (impact.js)
+  resolveDynamic(x, z, r, vx = 0, vz = 0, isVehicle = false, y = 0, m = 1500) {
     let hit = false, nx = 0, nz = 0, impact = 0;
     const spd = Math.hypot(vx, vz);
     for (const c of this.cars) {
@@ -1344,14 +1345,20 @@ export class StreetLife {
           const relVn = -((vx - cvx) * unx + (vz - cvz) * unz);
           if (relVn > impact) impact = relVn;
           nx = unx; nz = unz; hit = true;
-          // one pause per touch: renewed every frame it kept the car, and the scooter wedged behind it, standing for ever
-          if (!(c.touchT > this._now)) { c.wait = Math.max(c.wait, 0.8); c.v *= 0.2; }
-          c.touchT = this._now + 6;
-          if (isVehicle && relVn > 0.6) this._shove(c, -unx, -unz, relVn, ax + unx * cr, az + unz * cr);
+          if (isVehicle && relVn > 0.6) { const b = this._body(c), J = (1.1 * relVn) / (1 / m + 1 / b.m); b.struck(-unx * J, -unz * J, ax + unx * cr, az + unz * cr, relVn); }
+          else { if (!(c.touchT > this._now)) { c.wait = Math.max(c.wait, 0.8); c.v *= 0.2; } c.touchT = this._now + 6; }      // one pause per touch: renewed every frame it kept the car, and the one wedged behind it, standing for ever
         }
       }
     }
-    if (isVehicle && spd > 2.2) {
+    const res = { hit, x, z, nx, nz, impact };
+    return isVehicle ? this._people(res, x, z, r, spd) : res;
+  }
+
+  // only the people: for a car, which meets the others by its outline
+  walkers(x, z, r, vx, vz) { return this._people({ hit: false, x, z, nx: 0, nz: 0, impact: 0 }, x, z, r, Math.hypot(vx, vz)); }
+
+  _people(res, x, z, r, spd) {
+    if (spd > 2.2) {
       for (const p of this.peds) {
         if (!p.node.visible) continue;
         const dx = p.node.position.x - x, dz = p.node.position.z - z;
@@ -1364,13 +1371,13 @@ export class StreetLife {
           p.dodgeT = 1.6;
           p.pauseT = 0.9;
           if (d < r + 0.55) {
-            impact = Math.max(impact, Math.min(8, spd * 0.45));
-            hit = true;
+            res.impact = Math.max(res.impact, Math.min(8, spd * 0.45));
+            res.hit = true;
           }
         }
       }
     }
-    return { hit, x, z, nx, nz, impact };
+    return res;
   }
 
   // Port of 48678f8 _recycle(): keep traffic & crowd dense in an active ring around the player

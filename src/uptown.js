@@ -404,7 +404,8 @@ export class Uptown {
     this.under.install(b.physics);
     const uz = Object.values(zone).find(({ rect: [a, c, w, h] }) => { const x = this.under.X(1450); return x > a && x < a + w && 1450 > c && 1450 < c + h; });
     this.under.build(this, uz);
-    if (FX_CFG.yard) { installRealYard(this, { ...zone, strip: { splat: b.groundTex.splat, aux: b.groundTex.aux, rect: b.blockRect }, ...b.plots, ...(b.ring && { ring: b.ring }) }); this.fields.push(new WinterYard(this, zone)); }
+    const grounds = { ...zone, strip: { splat: b.groundTex.splat, aux: b.groundTex.aux, rect: b.blockRect }, ...b.plots, ...(b.ring && { ring: b.ring }) }; b.grounds = Object.values(grounds);
+    if (FX_CFG.yard) { installRealYard(this, grounds); this.fields.push(new WinterYard(this, zone)); }
   }
 
   // the kerb is a single sheet: under the winter yard's relief it would stick out like a blade
@@ -576,13 +577,13 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
     const pool = this.b.carLib.filter((c) => !c.isBus && !c.isExotic && !c.sign && c.farParts?.length);
     if (!pool.length) return;
     const bag = pool.flatMap((c, k) => Array(c.share || 1).fill(k));
-    const N = this.d.parked.length, all = new Float32Array(N * 16), col = new Float32Array(N * 3), by = pool.map(() => []), c = new THREE.Color();
+    const N = this.d.parked.length, all = new Float32Array(N * 16), col = new Float32Array(N * 3), by = pool.map(() => []), boxes = [], c = new THREE.Color();
     this.d.parked.forEach(([x, z, yaw0, hex, model], i) => {
       const r = bag[this.rng.int(0, bag.length - 1)], m = model ? pool.findIndex((q) => q.name === model) : -1, k = m < 0 ? r : m, yaw = yaw0 + (this.rng.next() < 0.15 && hex === undefined ? Math.PI : 0), p = randomPaint(this.rng), car = pool[k];
       seat(this.b.physics, car, x, z, yaw).toArray(all, i * 16);
       (hex === undefined ? c.setRGB(p[0], p[1], p[2], THREE.SRGBColorSpace) : c.setHex(hex)).toArray(col, i * 3);
       by[k].push(i);
-      this.b.physics.addBox(x, z, car.width || 1.85, car.length || 4.5, yaw, car.height || 1.5);
+      boxes.push(this.b.physics.addBox(x, z, car.width || 1.85, car.length || 4.5, yaw, car.height || 1.5));
     });
     const sh = getCarShadowParts(), own = [];
     pool.forEach((car, k) => {
@@ -596,11 +597,12 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
     this.fields.push(new Field(this.root, 'UpCarFar', all, [{ parts: [], maxDist: 60 }, { parts: [makeCarProxy()], maxDist: 260 }], { colors: col, step: 4, view: true }));
     // the ruts and drifts of a yard come later than its cars: put those on their wheels again
     const both = this.fields.slice(-2), ph = this.b.physics, m4 = new THREE.Matrix4();
+    pool.forEach((car, k) => { const pk = { car, put: (j, m) => { const i = by[k][j]; m.toArray(all, i * 16); m.toArray(own[k].mats, j * 16); own[k]._x = both[0]._x = both[1]._x = 1e9; } }; by[k].forEach((i, j) => { boxes[i].pk = pk; boxes[i].pi = j; }); });   // one that is hit moves (impact.js)
     this.reseat = () => {
       let any = false;
       pool.forEach((car, k) => by[k].forEach((i, j) => {
         const [x, z] = [all[i * 16 + 12], all[i * 16 + 14]];
-        if (ph.relief(x, z) === null) return;
+        if (ph.relief(x, z) === null || boxes[i].body) return;
         seat(ph, car, x, z, Math.atan2(all[i * 16 + 8], all[i * 16 + 10]), m4).toArray(all, i * 16);
         m4.toArray(own[k].mats, j * 16); any = true;
       }));
