@@ -22,7 +22,7 @@ export class WildJobs {
   _goal(label, x, z) { this.guide.goal = { label, pos: [x, this.physics.groundHeight(x, z), z] }; this.beam.position.set(x, 0, z); this.beam.visible = true; }
 
   start(id) {
-    if (this.job) this.stop();
+    if (this.job) this.stop(); this.onStart?.();
     if (!this.player.biking) { if (this.player.driving) this.player.exitCar(); this.bike.position.set(this.player.position.x, this.player.position.y, this.player.position.z); this.player.enterBike(); }
     this.free.hold = true; this.guide.goal = null;
     this.job = { id, t: 0 };

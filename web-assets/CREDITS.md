@@ -126,3 +126,9 @@ Downloaded 2026-12-24 as glb, unchanged; clothes are recoloured at runtime.
 
 ## Code
 - `src/fade.js` (soft swap of houses): idea and parts of the shader from [almaty-3d](https://github.com/tokkozhin/almaty-3d), MIT License, Copyright (c) 2026 tokkozhin (text: LICENSE-almaty-3d.txt).
+
+## air: вертолёт (Sketchfab, CC BY 4.0)
+
+| Файл | Модель | Автор | Лицензия | Источник |
+|---|---|---|---|---|
+| air/mi8.glb | Russian Transport Heli, перекрашен и упрощён для веба | SpatialNeglect (jeandiz) | CC BY 4.0 | https://sketchfab.com/3d-models/russian-transport-heli-ab981d28f7124a489cd1b1992b2e467b |

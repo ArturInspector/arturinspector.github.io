@@ -143,39 +143,53 @@ export class Chaos {
     return true;
   }
 
+  // on foot: thrown by a blast or by a car (health.js)
+  fling(vx, vy, vz) {
+    const P = this.player; if (P.fallen || P.driving) return false;
+    if (P.biking) { this.cool = 0; return this.fall(Math.hypot(vx, vz) + 4); }
+    const e = P._skinEntry, bones = e && (e.rag ??= ragBones(e.root, e.def.rig) || 'no'); if (!bones || bones === 'no') return false;
+    const rag = new Ragdoll(P.avatarYaw, bones, this.physics); rag.throw(vx, vy, vz, { legs: 1.2, head: 0.8, mess: 2 }); e.root.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+    P.fallen = { rag, t: 0, up: false, foot: true }; P.vx = P.vy = P.vz = 0; this.sfx.yell(P.position.x, P.position.z); return true;
+  }
+  // straight back on his feet, or on the moped: he is about to be somewhere else
+  unfall() { const P = this.player, F = P.fallen; if (!F) return; F.rag.restore(); this.bike.crash = null; this.bike.tilt.rotation.z = 0; if (!F.foot) this.bike.ride.reset(); P.fallen = null; P.fallAt = null; this.cool = 1.2; }
+
   _rider(dt) {
-    const P = this.player, F = P.fallen, B = this.bike;
+    const P = this.player, F = P.fallen, B = F?.foot ? P.root : this.bike;
     if (!F) return;
     F.t += dt;
     if (!F.up) {
       F.rag.update(dt);
       if (F.rag.slam > 5) { this.sfx.crack('stone', F.rag.x, F.rag.z, 0.5); P.addShake(0.2); }
       P.fallAt = { x: F.rag.x, y: Math.max(0, F.rag.y), z: F.rag.z };
-      if ((F.rag.still > 0.5 && F.t > GET_UP) || F.t > 5) {
+      if (!F.hold && ((F.rag.still > 0.5 && F.t > GET_UP) || F.t > 5)) {
         const w0 = this.physics.resolveCircle(F.rag.x, F.rag.z, 0.75, B.position.y), l = this.life.resolveDynamic(w0.x, w0.z, 0.75, 0, 0, false, B.position.y), c = this.physics.resolveCircle(l.x, l.z, 0.75, B.position.y);   // not inside a car
-        F.up = true; F.from = { x: B.position.x, z: B.position.z, r: B.tilt.rotation.z }; F.to = { x: c.x, z: c.z }; F.k = 0;
+        F.up = true; F.from = { x: B.position.x, z: B.position.z, r: F.foot ? 0 : B.tilt.rotation.z }; F.to = { x: c.x, z: c.z }; F.k = 0;
         F.rag.rise(() => this._seat(F));
       }
       return;
     }
     const done = F.rag.risen(dt, RISE);
     F.k = Math.min(1, F.k + dt / RISE);
-    B.tilt.rotation.z = F.from.r * (1 - F.k);
+    if (!F.foot) B.tilt.rotation.z = F.from.r * (1 - F.k);
     P.fallAt = { x: F.to.x, y: B.position.y + 0.5, z: F.to.z };
     if (!done) return;
+    if (F.foot) { F.rag.restore(); P.fallen = null; P.fallAt = null; return; }
     F.rag.restore(); B.crash = null; B.speed = 0; B._lean = 0; B.ride.reset(); P.fallen = null; P.fallAt = null; this.cool = 1.2;
   }
 
   // the moped comes to the rider, who sits up on it
   _seat(F) {
     const B = this.bike, P = this.player;
+    if (F.foot) { P.root.position.set(F.to.x, this.physics.surface(F.to.x, F.to.z, P.root.position.y), F.to.z); P.avatarYaw.rotation.set(0, P.yaw, 0); P.avatarYaw.position.set(0, 0, 0); P.root.updateMatrixWorld(true); return; }
     B.yaw = B.yaw0; B.root.rotation.y = B.yaw; P.camYaw = B.yaw + Math.PI;
     B.position.set(F.to.x, this.physics.surface(F.to.x, F.to.z, B.position.y), F.to.z); B.root.updateMatrixWorld(true);
     P.root.position.copy(B.position); P.avatarYaw.rotation.set(0, B.yaw, 0); P.avatarYaw.position.set(0, 0, 0);
   }
 
   // ------------------------------------------------------------------ passers-by (called by Crowd.react)
-  knock(p, vx, vz, spd) {
+  // o: another name and price for it, what it costs with the police, what he shouts, whether his shopping falls out
+  knock(p, vx, vz, spd, o = {}) {
     const C = this.crowd;
     if (p.rag) return false;
     // too many on the ground: the one who has lain longest makes room
@@ -204,12 +218,12 @@ export class Chaos {
     // shoes fly off, shopping falls out
     const shoe = [0x1b1b1e, 0xf2f0ea, 0x6e2c2c, 0x3b4c6b][Math.floor(Math.random() * 4)];
     this.debris.spray('box', 2, { ...at, y: p.y + 0.3 }, { x: vx * 0.8, z: vz * 0.8 }, 2, 6.5, () => [0.1, 0.08, 0.27, shoe]);
-    if (Math.random() < 0.6) this.debris.spray('ball', 9, at, { x: vx * 0.5, z: vz * 0.5 }, 1.6, 3, (i) => FILL.fruit(i * 5 + 1).slice(1));
+    if (o.loot !== false && Math.random() < 0.6) this.debris.spray('ball', 9, at, { x: vx * 0.5, z: vz * 0.5 }, 1.6, 3, (i) => FILL.fruit(i * 5 + 1).slice(1));
     if (Math.random() < 0.3) this.debris.bills(at, { x: vx * 0.4, z: vz * 0.4 }, 7);
     this.stats.hits++;
-    this.score(dead ? 'Отмучился' : spd > 8 ? 'Страйк' : 'Прохожий прилёг', dead ? 150 : 80, at);
-    if (dead) { this.stats.dead++; p.soulT = 1.6; this.slow(0.6, 0.3); } else this.bark('say_hit');
-    this.emit('crime', dead ? 1.4 : 0.8, at, 'ped');
+    if (o.name !== null) this.score(o.name || (dead ? 'Отмучился' : spd > 8 ? 'Страйк' : 'Прохожий прилёг'), o.pts || (dead ? 150 : 80), at);
+    if (dead) { this.stats.dead++; p.soulT = 1.6; this.slow(0.6, 0.3); } else { if (o.pool) this.sayT = 0; this.bark(o.pool || 'say_hit'); }
+    if (o.crime !== 0) this.emit('crime', o.crime || (dead ? 1.4 : 0.8), at, 'ped');
     return true;
   }
 

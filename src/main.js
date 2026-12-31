@@ -26,7 +26,7 @@ import { SkyLife } from './skyLife.js';
 import { StreetAir } from './streetAir.js';
 import { Podezd } from './podezd.js';
 import { Ask } from './ask.js';
-import { Police } from './police.js';
+import { Police, STATIONS } from './police.js';
 import { RoadCars } from './roadCars.js';
 import { WildJobs } from './wild.js';
 import { Race } from './race.js';
@@ -65,6 +65,12 @@ import { installGrade, ResolutionGovernor } from './post.js';
 import { installTouch, MOBILE } from './touch.js';
 import { Settings } from './settings.js';
 import { GARAGE, SPECS } from './carSpecs.js';
+import { Theft } from './theft.js';
+import { Blast } from './blast.js';
+import { Health, HOSPITALS } from './health.js';
+import { Workshop } from './workshop.js';
+import { Taxi } from './taxi.js';
+import { BigMap } from './bigMap.js';
 import { MomCalls } from './mom.js';
 import { FreeRide } from './free.js';
 import { t as tr, LANG, setLang, localizePage } from './i18n.js';
@@ -273,7 +279,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
+  let theft = null, blast = null, health = null, workshop = null, taxi = null, bigMap = null, ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -403,7 +409,7 @@ async function boot() {
   // the garage: the model comes from the net only when it is picked
   const pickCar = (id) => {
     if (race?.on) { hud.showToast('В гонке у всех одна машина', 2); return; }
-    if (id === car.want) return;
+    if (id === car.want && !car.dead) return;
     car.take(id, paints[id] || 0).then(() => { if (car.model === id) hud.showToast(SPECS[id].name, 1.8); syncEnvUi(); }).catch(() => { hud.showToast('Машина не загрузилась', 2.4); settings.save('car'); syncEnvUi(); });
   };
   const pickMoto = (id) => {
@@ -502,6 +508,15 @@ async function boot() {
     else { put(bike, d.x + rx * 1.5, d.z + rz * 1.5); car.teleport(d.x - Math.sin(d.yaw) * 17, d.z - Math.cos(d.yaw) * 17, d.yaw); }   // clear of the camera
     player.camYaw = Math.atan2(at[0] - d.x, at[1] - d.z) + Math.PI; player._pivInit = false;
     stuckT = 0;
+  };
+  // on foot at the kerb of the street nearest to a door; his moped and a car stand there too
+  const standAt = (x, z) => {
+    if (player.driving) player.exitCar(); if (player.biking) player.exitBike();
+    const d = nav.closestDriveNode(x, z), rx = -Math.cos(d.yaw), rz = Math.sin(d.yaw), s = Math.sin(d.yaw), c = Math.cos(d.yaw), at = physics.resolveCircle(d.x + rx * 5.6, d.z + rz * 5.6, 0.5, d.y);
+    player.root.position.set(at.x, physics.surface(at.x, at.z, d.y + 0.3) + 0.03, at.z); player.vx = player.vy = player.vz = 0; player.yaw = d.yaw; player.avatarYaw.rotation.set(0, d.yaw, 0); player.avatarYaw.position.set(0, 0, 0); player.root.visible = true;
+    bike.yaw = d.yaw; bike.speed = 0; bike.vx = bike.vz = 0; bike.steer = 0; const bx = d.x + rx * 3.2 + s * 5, bz = d.z + rz * 3.2 + c * 5; bike.position.set(bx, physics.groundHeight(bx, bz, d.y), bz);
+    if (story.freeDrive || story.carUnlocked()) car.teleport(d.x + rx * 2.2 - s * 7, d.z + rz * 2.2 - c * 7, d.yaw, d.y);
+    player.camYaw = d.yaw + Math.PI; player._pivInit = false; stuckT = 0;
   };
   const SIGHTS = [
     { label: 'Площадь Ала-Тоо', x: 12, z: 50, look: [12, -32] },
@@ -632,7 +647,7 @@ async function boot() {
       { id: 'road', label: 'Застрял, на дорогу', shown: () => player.driving || player.biking, run: () => { recover(); pause.toggle(false); } },
       { id: 'quit', label: 'На главный экран', sure: () => (story.freeDrive ? '' : 'Точно? Текущий заказ пропадёт'), run: toTitle },
     ],
-    canOpen: () => welcomeEl.classList.contains('hidden') && !race?.panel && !settings.open && !hud.phoneOpen && !hud.helpOpen,
+    canOpen: () => welcomeEl.classList.contains('hidden') && !race?.panel && !settings.open && !hud.phoneOpen && !hud.helpOpen && !bigMap?.open && !health?.out,
     status: () => { const p = player.getFocusPosition(); return `${tr(nearestStreet(p.x, p.z) || 'центр Бишкека')} · ${tr(eveningWanted ? 'вечер' : 'день')}`; },
     onOpen: () => { keys.clear(); dragging = false; if (document.pointerLockElement) document.exitPointerLock(); audio.ctx?.suspend(); },
     onClose: () => {
@@ -674,15 +689,16 @@ async function boot() {
     if (e.code === 'KeyF' && race?.on) {
       hud.showToast('В гонке из машины не выходят', 2);
     } else if (e.code === 'KeyF') {
+      if (theft?.act) return;
       if (player.driving) player.exitCar();
       else if (player.biking) player.exitBike();
-      else {
+      else if (!theft?.press()) {
         const dBike = Math.hypot(player.position.x - bike.position.x, player.position.z - bike.position.z);
         const dCar = Math.hypot(player.position.x - car.position.x, player.position.z - car.position.z);
         if (dBike < 2.8 && dBike <= dCar) {
           player.enterBike();
           hud.showToast(MOBILE ? 'Поехали' : 'Поехали. H — сигнал', 2.4);
-        } else if (dCar < 3.8) {
+        } else if (dCar < 3.8 && !car.dead) {
           if (story.carUnlocked()) player.enterCar();
           else dialogue.bark('say_car_locked');
         }
@@ -731,7 +747,7 @@ async function boot() {
       applyShot(id);
       hud.showToast(`Обзор: ${label} · 0 — назад`, 2.6);
     } else if (e.code === 'KeyM') {
-      hud.toggleBigMap();
+      bigMap?.toggle(true);
     } else if (e.code === 'Tab') {
       hud.togglePhone();
     } else if (e.code === 'KeyQ' && hud.phoneOpen) {
@@ -960,6 +976,7 @@ async function boot() {
   // a hard blow: sparks, splinters of the lamps, a cloud of dust
   car.onDent = (d, v) => {
     if (v > 13) chaos.slow(0.7, 0.3);   // a real crash is seen in slow motion
+    blast?.hurt(v); if (player.driving) health?.crash(v);
     fx.sparks(d.x, d.y, d.z, car.vx, car.vz, Math.min(40, Math.round(v * 3)), 2.4);
     if (v > 5) chaos.debris.spray('box', Math.min(26, Math.round(v * 2)), d, { x: car.vx * 0.6, z: car.vz * 0.6 }, 1.8, 2.6, (i) => [0.02 + (i % 3) * 0.012, 0.006, 0.03 + (i % 4) * 0.012, [0xd8dde0, 0x24262a, 0xb03020][i % 3]]);
     for (let i = 0; i < Math.min(5, v); i++) fx.puff('dust', d.x, d.y, d.z, car.vx * 0.3, 0.5, car.vz * 0.3, 1, 0.6);
@@ -968,9 +985,24 @@ async function boot() {
   if (FX_CFG.kit) podezd = new Podezd({ builder, physics, player, camera, sfx: chaos.sfx });
   roads = new RoadCars({ scene, physics, nav, life, carLib });
   ask = new Ask(); const menus = () => hud.phoneOpen || hud.helpOpen || settings.open;
-  police = new Police({ roads, chaos, player, nav, delivery, dialogue, ask, hud, sfx: chaos.sfx, busy: () => menus() || Boolean(ask.on) });
+  police = new Police({ roads, chaos, player, nav, delivery, dialogue, ask, hud, sfx: chaos.sfx, busy: () => menus() || Boolean(ask.on), scene, physics, shared, loader: builder.gltfLoader });
+  police.off = () => Boolean(race?.on || health?.out); if (police.heli) police.heli.prime = prime;
+  theft = new Theft({ scene, physics, life, loose, player, car, bike, crowd, chaos, audio, hud, story, police, blocked: () => menus() || Boolean(race?.on) || Boolean(player.fallen) || physics.indoors });
+  hud.theft = theft;
+  blast = new Blast({ scene, shared, physics, life, loose, crowd, chaos, player, car, theft, fx, hud, audio, race: () => race }); blast.sky = () => (shared.uNight.value > 0.5 ? 0.35 : 1.15); blast.night = () => shared.uNight.value > 0.5; blast.warm();
+  health = new Health({ player, car, bike, chaos, hud, delivery, dialogue, police, blast, canvas, race: () => race, place: (x, z) => standAt(x, z) });
+  police.health = health; police.theft = theft; police.dark = () => shared.uNight.value > 0.5;
   wild = new WildJobs({ scene, physics, nav, roads, chaos, player, bike, guide, free, story, delivery, dialogue, ask, hud, audio, blocked: () => menus() || Boolean(race?.panel) || police.stars > 0 });
   race = new Race({ scene, camera, physics, roads, life, player, car, guide, free, story, police, wild, chaos, ask, hud, audio, keys, stopWork: quitWork, freeMouse: () => { if (document.pointerLockElement) document.exitPointerLock(); } });
+  workshop = new Workshop({ scene, physics, nav, player, car, ask, hud, delivery, dialogue, police, chaos, race: () => race, story, stands: street?.lots?.places?.tyres || [] });
+  workshop.onPaint = (id, k) => { if (theft.mine?.[0] === id) { theft.mine[1] = k; paints[id] = k; try { localStorage.setItem(PAINTS, JSON.stringify(paints)); } catch { /* ignore */ } } };
+  taxi = new Taxi({ scene, physics, nav, roads, crowd, player, car, guide, free, delivery, dialogue, hud, audio, chaos, wild, police, race: () => race, story });
+  bigMap = new BigMap({ physics, nav, player, car, bike, guide, free, story, police, workshop, hospitals: HOSPITALS, stations: STATIONS, hud, data, streets: streetPts, sights: SIGHTS, trees: uptown?.d?.trees, race: () => race,
+    canOpen: () => welcomeEl.classList.contains('hidden') && !pause.open && !race?.panel && !settings.open && !hud.helpOpen && !health?.out,
+    onOpen: () => { if (hud.phoneOpen) hud.togglePhone(); keys.clear(); dragging = false; if (document.pointerLockElement) document.exitPointerLock(); audio.ctx?.suspend(); },
+    onClose: () => { audio.ctx?.resume(); if (!AUTO_START && !MOBILE) { safePointerLock(); clearTimeout(lockRetry); lockRetry = setTimeout(() => { if (!hud.phoneOpen && !settings.open && !hud.helpOpen && !pause.open && !bigMap.open) safePointerLock(); }, 1300); } } });
+  document.getElementById('mini-frame').addEventListener('click', () => bigMap.toggle(true));
+  wild.onStart = () => { if (taxi.on) taxi.stop(); };
   document.getElementById('btn-race').addEventListener('click', () => race.menu());
   if (!LITE && params.get('sky') !== '0') skyLife = new SkyLife({ scene, shared });
   if (street?.lots) {
@@ -980,7 +1012,7 @@ async function boot() {
     builder.lampSpots.push(...street.lots.lights);
     sheep = new Flocks({ scene, physics, life, places: street.lots.sheep });
   }
-  Object.assign(window.__CHUY__.dbg, { street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race });
+  Object.assign(window.__CHUY__.dbg, { street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race, theft, blast, health, workshop, taxi, bigMap });
   const city = CITY ? new CityLight(renderer, physics.polys, crowns) : null;
   if (city) { cityUniforms.uCity.value.z = 1; window.__CITYU__ = cityUniforms; Object.assign(window.__CHUY__.dbg, { city, cityU: cityUniforms.uCity.value }); }
   if (!CAM && params.get('warm') !== '0') {
@@ -1083,7 +1115,7 @@ async function boot() {
   const titleSince = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);
-    if (pause.open && !(race?.on && !race.solo)) {   // the city stands still; a few frames a second, so that a new season or evening shows behind the menu
+    if ((pause.open || bigMap?.open) && !(race?.on && !race.solo)) {   // the city stands still; a few frames a second, so that a new season or evening shows behind the menu
       pausedMs += now - last; last = now;
       if (now - pausedDraw > 120) { pausedDraw = now; const p = player.getFocusPosition(); look.update(0.12, p); builder.updateNightLights(p); look.render(); }
       return;
@@ -1120,6 +1152,7 @@ async function boot() {
     life.update(dt);
     crowd.update(dt);
     chaos.update(dt);
+    blast.update(dt);
     fx.ride(dt, player, car, bike);
     farTraffic?.update(life.closed);
     air?.update(dt, camera, player, car, bike);
@@ -1132,10 +1165,15 @@ async function boot() {
       mom.update(dt);
       free.update(dt);
       hud.blips.length = 0;
-      police.update(dt);
+      theft.update(dt); health.update(dt, dtReal);
+      police.update(dt); workshop.update(dt); taxi.update(dt);
       wild.update(dt); race.update(dt); rideSave(dt);
       if (!pause.open && !hud.phoneOpen) ask.update(dt);
       for (const c of police.cops) hud.blips.push({ x: c.x, z: c.z, c: '#4b8cff' });
+      for (const c of police.blocks) hud.blips.push({ x: c.x, z: c.z, c: '#ff5a4b' });
+      if (workshop.near) hud.blips.push({ x: workshop.near.gx, z: workshop.near.gz, c: '#ffc21a', icon: '🔧' });
+      if (taxi.ride && !taxi.ride.in) hud.blips.push({ x: taxi.ride.p.x, z: taxi.ride.p.z, c: '#35e06a' });
+      if (police.heli?.on) hud.blips.push({ x: police.heli.x, z: police.heli.z, c: '#bfe0ff', big: 1 });
       guide.update(dt, shared.uTime.value);
       hud.update(dt);
       watchStuck(dt);

@@ -575,10 +575,9 @@ export class PlayerController {
     if (!this.car || !this.driving) return;
     this.driving = false;
     this.car.setActive(false);
-    const sx = -Math.cos(this.car.yaw);
-    const sz = Math.sin(this.car.yaw);
-    const ex = this.car.position.x + sx * 1.85;
-    const ez = this.car.position.z + sz * 1.85;
+    // out of the driver's door, on the left; by the other one when a wall or another car stands there
+    const c = Math.cos(this.car.yaw), s = Math.sin(this.car.yaw), P = this.car.position, w = (this.car.size?.wid || 1.84) / 2 + 0.55; let ex, ez;
+    for (const k of [1, -1, 1.5]) { ex = P.x + c * w * k + s * 0.25; ez = P.z - s * w * k + c * 0.25; if (!this.physics.resolveCircle(ex, ez, 0.3, P.y).hit) break; }
     const gy = this.physics.surface(ex, ez, this.root.position.y);
     this.root.position.set(ex, gy + 0.05, ez);
     if (this.avatarYaw) {
@@ -706,11 +705,12 @@ export class PlayerController {
     const wx = dl > 0.01 ? (dx / Math.max(dl, 1e-4)) * targetSpd * Math.min(1, dl) : 0;
     const wz = dl > 0.01 ? (dz / Math.max(dl, 1e-4)) * targetSpd * Math.min(1, dl) : 0;
 
-    // Move toward target velocity
-    const step = PLAYER_CFG.accel * dt;
-    const dvx = wx - this.vx, dvz = wz - this.vz;
+    // Move toward target velocity; led (theft.js): to the door of a car, whatever the keys say
+    const L = this.led, lx = L ? L.x - this.root.position.x : 0, lz = L ? L.z - this.root.position.z : 0, ld = Math.hypot(lx, lz) || 1, lv = L ? Math.min(5, ld * 7) / ld : 0;
+    const step = PLAYER_CFG.accel * dt * (L ? 3 : 1);
+    const dvx = (L ? lx * lv : wx) - this.vx, dvz = (L ? lz * lv : wz) - this.vz;
     const dvl = Math.hypot(dvx, dvz);
-    if (dvl <= step) { this.vx = wx; this.vz = wz; }
+    if (dvl <= step) { this.vx += dvx; this.vz += dvz; }
     else { this.vx += (dvx / dvl) * step; this.vz += (dvz / dvl) * step; }
 
     let nx = this.root.position.x + this.vx * dt;
@@ -744,7 +744,8 @@ export class PlayerController {
 
     const spd = Math.hypot(this.vx, this.vz);
     if (this.avatarYaw) {
-      if (spd > 0.2) {
+      if (L && ld < 0.35) { this.yaw = lerpAngle(this.yaw, L.yaw, 1 - Math.exp(-14 * dt)); this.avatarYaw.rotation.y = this.yaw; this._play('idle'); }
+      else if (spd > 0.2) {
         const face = Math.atan2(this.vx, this.vz);
         this.yaw = lerpAngle(this.yaw, face, 1 - Math.exp(-12 * dt));
         this.avatarYaw.rotation.y = this.yaw;

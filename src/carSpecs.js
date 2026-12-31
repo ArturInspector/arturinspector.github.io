@@ -61,5 +61,32 @@ const more = {
   amggt: [as('yellow', [0.86, 0.60, 0.02]), as('silver'), as('black'), as('red', [0.55, 0.02, 0.03]), as('green'), as('white')], huracan: [as('orange'), as('lime'), as('yellow'), as('white'), as('black'), as('blue', [0.02, 0.18, 0.58]), as('violet')],
 };
 for (const [k, c] of Object.entries(more)) SPECS[k].colors = c;
+// what else drives about the city: any of them can be taken from the street (theft.js)
+Object.assign(SPECS, {
+  fit2009: car({ name: 'Honda Fit', m: 1150, front: 0.62, cg: 0.56, pull: 1, gears: [2.996, 1.679, 1.067, 0.761, 0.552], rev: 1.96, final: 4.56, vmax: 180, tq: [[700, 70], [1500, 118], [3000, 134], [4800, 145], [5600, 138], [6600, 122], [6900, 0]], line: 6300, cruise: 2100, shift: 0.3, inertia: 0.10,
+    loose: 0.08, grip: 0.96, cda: 0.5 * 1.2 * 0.33 * 2.2, dive: 0.0058, roll: 0.0092, ride: 0.95, brake: [1500, 580], tint: 0.3, voice: 1.1,
+    colors: [as('silver'), as('white'), as('blue', [0.04, 0.22, 0.46]), as('red', [0.50, 0.03, 0.04]), as('black'), as('violet')] }),
+  marshrutka: car({ name: 'Маршрутка', m: 2900, front: 0.52, cg: 0.92, pull: 0, gears: [5.05, 2.6, 1.52, 1.0, 0.78], rev: 4.76, final: 4.27, vmax: 140, tq: [[700, 120], [1400, 260], [1800, 300], [2600, 290], [3400, 240], [4000, 170], [4300, 0]], line: 3700, cruise: 1700, shift: 0.5, inertia: 0.32, dct: 1,
+    loose: 0.05, grip: 0.86, cda: 0.5 * 1.2 * 0.40 * 4.4, dive: 0.0078, roll: 0.0125, ride: 0.8, brake: [3300, 1700], tint: 0.1, voice: 0.55,
+    colors: [as('white'), as('yellow', [0.86, 0.66, 0.06]), as('silver')] }),
+  damas: car({ name: 'Daewoo Damas', m: 890, front: 0.53, cg: 0.72, pull: 0, gears: [3.43, 2.11, 1.38, 1.0, 0.84], rev: 3.6, final: 5.12, vmax: 115, tq: [[800, 38], [1800, 55], [2800, 61], [3800, 58], [4800, 49], [5400, 40], [5800, 0]], line: 5100, cruise: 2500, shift: 0.45, inertia: 0.07, dct: 1,
+    loose: 0.10, grip: 0.84, cda: 0.5 * 1.2 * 0.42 * 2.4, dive: 0.0082, roll: 0.0132, ride: 0.85, brake: [1150, 520], tint: 0.1, voice: 1.0,
+    colors: [as('white'), as('silver'), as('beige'), as('blue')] }),
+  w124: car({ name: 'Mercedes-Benz W124', m: 1470, front: 0.53, cg: 0.54, pull: 0, gears: [3.87, 2.25, 1.44, 1.0], rev: 5.59, final: 3.27, vmax: 205, tq: [[700, 130], [1500, 185], [2800, 212], [4000, 220], [5000, 205], [5700, 188], [6200, 0]], line: 5700, cruise: 1900, shift: 0.42, inertia: 0.19,
+    loose: 0.34, grip: 0.95, cda: 0.5 * 1.2 * 0.30 * 2.1, dive: 0.0062, roll: 0.0096, ride: 0.85, brake: [2000, 1000], tint: 0.2, voice: 0.85,
+    colors: [as('navy'), as('silver'), as('black'), as('cherry'), as('beige'), as('white')] }),
+  audia4: car({ name: 'Audi A4', m: 1480, front: 0.57, cg: 0.54, pull: 0.5, gears: [3.67, 2.05, 1.37, 1.03, 0.80], rev: 3.45, final: 3.89, vmax: 220, tq: [[700, 120], [1750, 210], [3500, 212], [4600, 208], [5700, 184], [6400, 150], [6700, 0]], line: 6200, cruise: 2000, shift: 0.32, inertia: 0.14, dct: 1,
+    loose: 0.12, grip: 1.0, cda: 0.5 * 1.2 * 0.31 * 2.1, dive: 0.0052, roll: 0.0082, ride: 1.05, brake: [2100, 900], off: 0.15, tint: 0.3, voice: 1.0,
+    colors: [as('green'), as('silver'), as('black'), as('blue', [0.03, 0.12, 0.36]), as('white'), as('red', [0.50, 0.03, 0.04])] }),
+  vaz2104: car({ name: 'ВАЗ-2104', m: 1100, front: 0.50, cg: 0.57, pull: 0, gears: [3.67, 2.10, 1.36, 1.0, 0.82], rev: 3.53, final: 3.9, vmax: 140, tq: [[700, 62], [1800, 94], [3000, 104], [3800, 103], [4800, 92], [5600, 76], [6100, 0]], line: 5500, cruise: 2300, shift: 0.5, inertia: 0.12, dct: 1,
+    loose: 0.42, grip: 0.86, cda: 0.5 * 1.2 * 0.53 * 1.9, dive: 0.0074, roll: 0.0118, ride: 0.8, brake: [1350, 700], tint: 0.05, voice: 0.95,
+    colors: [as('white', [0.82, 0.82, 0.78]), as('beige'), as('cherry'), as('green'), as('blue', [0.05, 0.16, 0.36]), as('yellow', [0.80, 0.62, 0.12])] }),
+  q7: car({ name: 'Audi Q7', m: 2370, front: 0.53, cg: 0.68, pull: 0.42, gears: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69], rev: 3.40, final: 4.0, vmax: 222, tq: [[700, 220], [1500, 440], [1900, 500], [2750, 500], [3600, 420], [4200, 370], [4700, 0]], line: 4350, cruise: 1550, shift: 0.22, inertia: 0.26,
+    loose: 0.08, grip: 1.02, cda: 0.5 * 1.2 * 0.37 * 2.85, dive: 0.0054, roll: 0.0086, ride: 1.1, brake: [3700, 1700], off: 0.4, tint: 0.6, voice: 0.6,
+    colors: [as('black'), as('white'), as('graphite'), as('silver'), as('navy'), as('bronze')] }),
+  r34: car({ name: 'Nissan Skyline R34', m: 1610, front: 0.55, cg: 0.48, pull: 0.12, gears: [3.83, 2.36, 1.69, 1.31, 1.0, 0.79], rev: 3.28, final: 3.55, vmax: 265, tq: [[800, 160], [2500, 270], [3600, 360], [4400, 392], [5500, 380], [6800, 345], [7600, 290], [8000, 240], [8150, 0]], line: 7700, cruise: 2300, shift: 0.15, inertia: 0.13, dct: 1,
+    loose: 0.40, grip: 1.12, cda: 0.5 * 1.2 * 0.34 * 2.1, df: 0.4, dive: 0.0026, roll: 0.0038, ride: 1.6, brake: [2800, 1400], lsd: 1200, tint: 0.3, voice: 1.08,
+    colors: [as('blue', [0.02, 0.12, 0.56]), as('silver'), as('white'), as('black'), as('violet'), as('orange')] }),
+});
 // dear and fast ones after the everyday ones
-export const GARAGE = ['camry70', 'nexia', 'tucson', 'w212', 'g63', 'x6m', 'e46', 'm2', 'm3gtr', 'mustang', 'p930', 'amggt', 'huracan', 'veneno', 'p1'];
+export const GARAGE = ['camry70', 'fit2009', 'nexia', 'vaz2104', 'damas', 'marshrutka', 'w124', 'audia4', 'tucson', 'w212', 'q7', 'g63', 'x6m', 'e46', 'm2', 'r34', 'm3gtr', 'mustang', 'p930', 'amggt', 'huracan', 'veneno', 'p1'];

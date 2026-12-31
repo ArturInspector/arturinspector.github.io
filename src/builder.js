@@ -1595,7 +1595,7 @@ if (uSnow > 0.01) {
         { parts: [proxy, shadowPart], maxDist: 300 },
       ], { colors: C, step: 3, view: true }));
       // one that is hit moves (impact.js): its place in the field
-      const field = this.lodSets.at(-1), pk = { car, put: (i, m) => { m.toArray(M, i * 16); field._x = 1e9; } };
+      const field = this.lodSets.at(-1), pk = { car, tint: (i, c) => c.fromArray(C, i * 3), dye: (i, c) => { c.toArray(C, i * 3); field._x = 1e9; }, put: (i, m) => { m.toArray(M, i * 16); field._x = 1e9; } };
       boxes.forEach((b, i) => { b.pk = pk; b.pi = i; });
     }
     this.stats.parked = parked.length;

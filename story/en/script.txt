@@ -444,6 +444,68 @@ Zhanna: Final payment taken: {inst} som. Debt to "Beka Bakirovich": 0. We're hap
 - TriGIS: The moped lives. You too, I think. The plov, no.
 - Zhanna: The customer asked for no onions. There it lies, no onions. Well done.
 
+== pool:steal_driver
+- Driver: Hey, hey, hey! This is not car sharing, brother!
+- Driver: I washed it yesterday! Yesterday!
+- Driver: Take it! Five years of loan left on it, good luck!
+- Driver: At least give me the papers, my licence is in there!
+- Driver: There is a whole sheep tail in the boot! Give it back!
+- Driver: The gearbox kicks, start in second, you devil!
+- Driver: Check the oil at least, thief!
+- TriGIS: The driver has left. Route rebuilt.
+
+== pool:steal_park
+- TriGIS: Interesting. Does the owner know?
+- TriGIS: Parking is free. So is the car, it seems.
+- TriGIS: The alarm is singing. Sings well. Let's go.
+- Zhanna: Courier, your form says "moped". Where did the car come from?
+- TriGIS: Full tank. The man was preparing. Not for you, but preparing.
+
+== pool:car_fire
+- TriGIS: Smells like shashlik. That is you. Get out.
+- TriGIS: In zero metres leave the vehicle. Now, damn it!
+- TriGIS: The engine is on fire. Do not light a cigarette from it. Run!
+
+== pool:hosp
+- Nurse: He will live. Shoe covers, fifteen som.
+- Nurse: Next! Oh, it is you again.
+- Nurse: Stitched up. There was rice and carrot inside, we left it.
+- Zhanna: Courier, we do not pay sick leave. Is the plov all right?
+- Nurse: Insurance? No? Well, get better somehow.
+
+== pool:taxi_talk
+- Passenger: What did you study? I knew it. Every taxi driver is an engineer.
+- Passenger: Can we have music? Not that eighties one. Fine, that eighties one.
+- Passenger: I usually drive myself. My licence is just... resting.
+- Passenger: There used to be a tree here. And there. Everywhere, really.
+- Passenger: Take your time. But I am late.
+- Passenger: Do you have air conditioning? Ah, the window does not close.
+- Passenger: Tell me honestly: is this your car?
+- Passenger: Last time they did not give me five stars. Me, the customer!
+
+== pool:taxi_fast
+- Passenger: Hey, brother, there is a camera here! And there! And there!
+- Passenger: Bismillah... Bismillah... Could you slow down?
+- Passenger: I said "faster", not "farewell"!
+
+== pool:taxi_hit
+- Passenger: What did we just drive over? Are you sure it was a "what"?
+- Passenger: Minus one star! Minus two!
+- Passenger: I have a cake! Had a cake!
+- Passenger: The seat belt is decorative, yes?
+
+== pool:taxi_bye
+- Passenger: Thanks, brother! Five stars. Well, four.
+- Passenger: Good brakes. I felt them with my face.
+- Passenger: Keep the change. There isn't any, right?
+- Passenger: Alive! I made it! Mum, I made it!
+
+== pool:shop_done
+- Mechanic: Done. The knocking in the engine is a gift.
+- Mechanic: The paint dries for three days. Or it is dry already. Don't touch.
+- Mechanic: Some bolts are left over. So they were extra.
+- Mechanic: If they ask, you were never here. But do leave a review.
+
 == pool:say_hit
 - Passer-by: Are you blind, you sheep?!
 - Passer-by: Aaah! I'll sue! My brother is in court! In the dock!
@@ -494,6 +556,26 @@ Zhanna: Final payment taken: {inst} som. Debt to "Beka Bakirovich": 0. We're hap
 - Sergeant: I know your mother! I'll call her!
 - Sergeant: The petrol is state-owned, but have a conscience!
 - Sergeant: He's going through the yards! Damn, a barrier!
+
+== pool:cop_block
+- Sergeant: Close Chuy! No, not all of it, the mayor is coming through!
+- Sergeant: Set up the road block. Who took the cones? What do you mean "sold"?
+- Sergeant: All posts: a courier. Armed with plov.
+
+== pool:cop_heli
+- Sergeant: Get the helicopter up! We'll write the fuel off as a drill!
+- Pilot: I see a yellow backpack. I repeat, a yellow backpack.
+- Pilot: From up here you are all ants. But this one is cheeky.
+
+== pool:cop_blind
+- Sergeant: Where is he? He was right here!
+- Sergeant: Look in the yards. And behind the shashlik place. Especially behind the shashlik place.
+- Sergeant: Vanished. Check the manhole. There isn't one? Then check twice!
+
+== pool:cop_jail
+- Sergeant: That's it, sportsman. The plov will be state issue now.
+- Sergeant: Hands on the bonnet! On your own bonnet, you ram!
+- Sergeant: Four stars, like a cognac. Let's go and fill in the forms.
 
 == pool:cop_lost
 - Sergeant: Fine, he's gone. Write: it was a lamp post.

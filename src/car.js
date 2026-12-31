@@ -44,6 +44,8 @@ export class PlayerCar {
     this.snow = 0.0;
     this.lightsOn = false;
     this.engineForce = 0;
+    this.harm = 0;                                       // 0 whole .. 100 burns (blast.js)
+    this.dead = false;                                   // burnt out: goes nowhere
 
     this.wheels = [];     // { pivot, basePos, spin }
     this.headSpots = [];
@@ -95,26 +97,38 @@ export class PlayerCar {
   }
 
   // Another car in place of this one, in its colour number k: the model, its weight, engine, wheels and springs. The place, the speed and the lamps stay.
-  async take(name, k = 0) {
-    const S = SPECS[name]; if (!S) return;
-    this.color = k % S.colors.length; const [, rgb, two] = S.colors[this.color], paint = new THREE.Color().setRGB(...rgb, THREE.SRGBColorSpace);
-    if (this.want === name && this.model === name) { this.hero.recolor(paint, two); return; }
+  // own: the paint of this very car (one taken from the street). leave: the old one is handed to it in one piece instead of being thrown away (theft.js).
+  async take(name, k = 0, { own = null, leave = null } = {}) {
+    const S = SPECS[name]; if (!S) return false;
+    const n = Math.max(0, k) % S.colors.length, [, rgb, two] = S.colors[n], paint = own ? own.clone() : new THREE.Color().setRGB(...rgb, THREE.SRGBColorSpace);
+    if (!leave && !this.dead && this.want === name && this.model === name) { this.color = own ? -1 : n; this.paint = paint; this.hero.recolor(paint, two); return true; }
     this.want = name;                                    // the choice counts at once, the model follows when it is here
     const turn = this._turn = (this._turn || 0) + 1;
     let hero; try { hero = await heroCar(this._loader, this.shared, name, paint, [0.3, S.tint, 7, 0], two); } catch (e) { if (turn === this._turn) this.want = this.model; throw e; }
-    if (turn !== this._turn || this.model === name) return;                     // the player has already picked the next one
-    const I = hero.info, drop = (o) => { o.removeFromParent(); o.traverse((m) => { if (m.isInstancedMesh) { m.geometry.dispose(); m.dispose(); } }); };
-    if (this.hero) { drop(this.hero.body); for (const w of this.wheels) drop(w.pivot); }
-    this.hero = hero; this.model = name; this.spec = S;
+    if (turn !== this._turn || (!leave && !this.dead && this.model === name)) return false;                     // the player has already picked the next one
+    this.color = own ? -1 : n;
+    if (this.hero) { const old = this.pack(); if (leave) leave(old); else this.drop(old); }
+    this.unpack({ name, hero, paint, wheels: hero.wheels.map((pivot) => { const p = pivot.position.clone(); return { pivot, basePos: p, front: p.z > 0, left: p.x > 0 }; }) });
+    this.onTake?.(name);
+    return true;
+  }
+
+  // everything that makes it this very car: the body with its dents, the wheels, the paint, what is broken
+  pack() { return { name: this.model, color: this.color, hero: this.hero, paint: this.paint, wheels: this.wheels, parts: this.dents.parts, sum: this.dents.sum, broken: this.broken, look: this.look, harm: this.harm, dead: this.dead }; }
+  unpack(o) {
+    const { hero } = o, I = hero.info, S = SPECS[o.name];
+    this.hero = hero; this.model = o.name; this.spec = S; this.paint = o.paint; if (o.color !== undefined) this.color = o.color;
     this.bodyTilt.add(hero.body);
-    this.wheels = hero.wheels.map((pivot) => { const p = pivot.position.clone(); this.root.add(pivot); return { pivot, basePos: p, front: p.z > 0, left: p.x > 0 }; });
+    this.wheels = o.wheels; for (const w of o.wheels) { this.root.add(w.pivot); w.pivot.position.copy(w.basePos); w.gy = undefined; w.climb = 0; }
     this.size = { len: I.length, wid: I.width, W: Math.min(0.94, I.width / 2), END: I.length / 2 - 0.02 };
     this.proxy.scale.set(Math.min(1.8, I.width - 0.06), I.height - 0.3, I.length - 0.26); this.proxy.position.set(0, I.height / 2 + 0.05, 0);
     this.shadow.scale.set(0.98 * Math.min(1.08, I.width / 1.84), 1, (0.98 * I.length) / 4.885);
-    const v = this.speed; this.drive.use(S, I.hubs); this.impact.use(I, hero.geos, S.m, this.drive.IZ); this.drive.reset(v); this._sus = null; this.dents.parts = null; this.dents.sum = 0; this.broken = null;
+    const v = this.speed; this.drive.use(S, I.hubs); this.impact.use(I, hero.geos, S.m, this.drive.IZ); this.drive.reset(v); this._sus = null; this.dents.parts = o.parts || null; this.dents.sum = o.sum || 0; this.broken = o.broken || null;
+    this.look = o.look || null; this.harm = o.harm || 0; this.dead = o.dead || false;
     this.headSpots.forEach((sp, i) => { if (sp.parent === this.bodyTilt) this._lampAt(sp, i ? 1 : -1); });
-    this.onTake?.(name);
   }
+  drop({ hero, wheels }) { for (const o of [hero.body, ...wheels.map((w) => w.pivot)]) { o.removeFromParent(); o.traverse((m) => { if (m.isInstancedMesh) { m.geometry.dispose(); m.dispose(); } }); } }
+
   _lampAt(sp, side) { const [x, y, z] = this.hero?.lamp || this.spec.lamp; sp.position.set(side * x, y, z); sp.target.position.set(side * x, y - 0.5, z + 20); sp.color.copy(lampColor(this.model)); }
 
   teleport(x, z, yaw, y) {
@@ -124,9 +138,14 @@ export class PlayerCar {
     this.root.rotation.y = yaw;
     this._sus = null;
     this.vx = this.vz = this.angVel = this.speed = this.steer = 0;
-    this.dents.mend(); this.broken = null; this.look = null; this.hero?.dirty(0.3);
+    this.mend();
     this.reset();
   }
+
+  // as good as new: the sheet metal, the lamps, the engine
+  mend() {
+    if (this.dead && this.hero) for (const o of [...this.hero.body.children, ...this.wheels.map((w) => w.pivot)]) { o.visible = true; o.traverse((m) => { if (m.userData.was) { m.material = m.userData.was; m.userData.was = null; } }); }      // was burnt out (blast.js)
+    this.dents.mend(); this.broken = null; this.look = null; this.hero?.dirty(0.3); this.harm = 0; this.dead = false; }
 
   // v m/s: with the wheels and the gearbox already at that speed
   reset(v = 0) { this.drive.reset(v); this._rev = false; }
@@ -148,7 +167,7 @@ export class PlayerCar {
   // The two lamps shine from what the player rides: `host` is the bike's body, null the car. A parked car is dark. They stay
   // `visible` at zero: a changed number of lights makes three.js rebuild every shader.
   rideLights(host, off) {
-    const to = host || this.bodyTilt, power = this.lightsOn && !off ? POWER : 0;
+    const to = host || this.bodyTilt, power = this.lightsOn && !off && !this.dead ? POWER : 0;
     this._parked = Boolean(host || off);
     this.headSpots.forEach((sp, i) => {
       const dead = !host && this.broken?.[i];
@@ -268,7 +287,8 @@ export class PlayerCar {
     if (thr && vWas > -0.8) this._rev = false; else if (rev && vWas < 0.8) this._rev = true;
     const back = this._rev, gas = back ? rev : thr, stop = back ? thr : rev, idle = !this.active || (!gas && !stop && Math.abs(vWas) < 0.6);
     const inp = this._inp ??= {};
-    inp.thr = gas && !foot ? 1 : 0; inp.brk = stop || foot ? 1 : idle ? 0.4 : 0; inp.hand = hand; inp.dir = back ? -1 : 1; inp.steer = steerIn;
+    inp.thr = gas && !foot && !this.dead ? 1 - 0.55 * clamp((this.harm - 55) / 40, 0, 1) : 0;   // a beaten engine pulls worse
+    inp.brk = stop || foot ? 1 : idle ? 0.4 : 0; inp.hand = hand; inp.dir = back ? -1 : 1; inp.steer = steerIn;
     const lamp = stop || foot ? 1 : 0;
     const slope = this.active && (gas || this.speed > 0.4) ? grade(here.x, here.z, fx, fz) : 0;
     const newVFwd = this.drive.step(this, dt, inp, slope + Math.min(0.05, (this.jolt || 0) * 0.4) * clamp(vWas, -1, 1), !this.physics.relief || this.physics.relief(here.x, here.z) === null);

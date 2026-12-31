@@ -63,6 +63,13 @@
   </script>
   <link rel="modulepreload" href="/src/stats.js" />
   <link rel="modulepreload" href="/src/main.js" />
+  <link rel="modulepreload" href="/src/theft.js" />
+  <link rel="modulepreload" href="/src/blast.js" />
+  <link rel="modulepreload" href="/src/health.js" />
+  <link rel="modulepreload" href="/src/heli.js" />
+  <link rel="modulepreload" href="/src/workshop.js" />
+  <link rel="modulepreload" href="/src/taxi.js" />
+  <link rel="modulepreload" href="/src/bigMap.js" />
   <link rel="modulepreload" href="/src/pictures.js" />
   <link rel="modulepreload" href="/src/cover.js" />
   <link rel="modulepreload" href="/src/shops.js" />
@@ -297,9 +304,13 @@
     <div class="mom-btns"><button id="ask-no">No <kbd>⌫</kbd></button><button id="ask-yes">Yes <kbd>Enter</kbd></button></div>
   </div>
 
+  <div id="wasted" role="status"></div>
+  <div id="fade"></div>
+
   <!-- Minimal Layered HUD -->
   <div id="hud" class="hidden">
     <div id="stars" class="hidden" role="status"></div>
+    <div id="hurt"></div>
     <div id="job-box" class="hidden"><span id="job-text"></span><div class="job-track"><div id="job-bar"></div></div></div>
     <div id="chaos-sum" class="hidden"></div>
     <div id="chaos-pop" class="hidden"><b></b><span></span></div>
@@ -341,6 +352,7 @@
 
     <!-- Layer 1 — Bottom Left: GTA-style rectangular radar with integrated order bar & icons -->
     <div id="mini-wrap">
+      <div id="hp" class="hidden"><i></i></div>
       <div id="mini-frame">
         <canvas id="minimap-canvas" width="360" height="360"></canvas>
         <div id="taken"></div>
@@ -423,6 +435,7 @@
         </div>
         <div class="phone-card" id="wild-card">
           <div class="phone-place" id="wild-title">Crazy jobs</div>
+          <button id="btn-taxi" class="btn-work">Drive a taxi</button>
           <button id="btn-ram" class="btn-work">Ram on a moped</button>
           <button id="btn-wed" class="btn-work">Ring for the wedding</button>
         </div>
@@ -463,7 +476,7 @@
           <li><kbd>WASD</kbd> / arrows to walk or drive, <kbd>Shift</kbd> to sprint</li>
           <li><kbd>Space</kbd> to jump / handbrake</li>
           <li><kbd>Mouse</kbd> to look, <kbd>Wheel</kbd> for camera distance</li>
-          <li><kbd>F</kbd> to get on / off (moped or Camry)</li>
+          <li><kbd>F</kbd> to get on / off, or to steal a car</li>
           <li><kbd>H</kbd> to honk</li>
           <li><kbd>B</kbd> radio on / off, <kbd>X</kbd> station, <kbd>[</kbd>/<kbd>]</kbd> track, <kbd>-</kbd>/<kbd>=</kbd> volume</li>
           <li><kbd>1</kbd>–<kbd>9</kbd> city views, <kbd>0</kbd> back to the player</li>
@@ -471,7 +484,7 @@
           <li><kbd>C</kbd> another car, on two wheels another motorcycle (also in the settings)</li>
           <li><kbd>K</kbd> another colour</li>
           <li><kbd>L</kbd> headlights. Quick keys: <kbd>N</kbd> time, <kbd>J</kbd> season, <kbd>R</kbd> rain / snow, <kbd>G</kbd> smog</li>
-          <li><kbd>M</kbd> bigger radar, <kbd>Tab</kbd> phone (<kbd>Q</kbd>/<kbd>E</kbd> tabs)</li>
+          <li><kbd>M</kbd> city map, <kbd>Tab</kbd> phone (<kbd>Q</kbd>/<kbd>E</kbd> tabs)</li>
           <li><kbd>Enter</kbd> to skip a line, <kbd>Esc</kbd> / <kbd>P</kbd> pause</li>
           <li><kbd>F2</kbd> graphics, <kbd>F3</kbd> swearing, <kbd>F4</kbd> FPS / GPU monitor</li>
         </ul>

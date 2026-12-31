@@ -374,7 +374,17 @@ export class FleetDraw {
 }
 
 // the one the player drives: the same materials on the nearly undecimated mesh, wheels as separate nodes
-async function heroGeo(loader, name, info) {
+// The last few stay in memory: a car taken from the street has to be there at once.
+const _hero = new Map();
+export function heroGeo(loader, name, info) {
+  let got = _hero.get(name); _hero.delete(name);
+  if (!got) { got = readHero(loader, name, info); got.catch(() => _hero.delete(name)); }
+  _hero.set(name, got); while (_hero.size > (LITE ? 2 : 4)) _hero.delete(_hero.keys().next().value);
+  return got.then((G) => Object.fromEntries(Object.entries(G).map(([k, g]) => { const c = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(g.attributes)) c.setAttribute(n, a); c.setIndex(g.index); c.boundingSphere = g.boundingSphere; c.boundingBox = g.boundingBox; return [k, c]; })));      // each car has its own dirt and lamps on the shared shape
+}
+export const heroSoon = async (loader, name) => { if (!_hero.has(name)) await heroGeo(loader, name, (await fleetDb())[name]); };
+let _db = null; const fleetDb = () => (_db ??= fetch(`${URL}fleet.json`).then((r) => r.json()));
+async function readHero(loader, name, info) {
   const g = await loader.loadAsync(`${URL}${name}${info.hero === false ? '' : '_h'}.glb`), G = {};
   g.scene.traverse((o) => { if (o.isMesh) G[o.name] = floats(o.geometry); });
   if (info.hero === false) return { H_paint: G.L0_paint, H_trim: G.L0_trim, H_glass: G.L0_glass, H_wheel: G.L0_wheel };   // a light model: its finest level is all there is
@@ -425,7 +435,7 @@ function lampAt(g) {
 }
 
 export async function heroCar(loader, shared, name, paint, look, second) {
-  const db = await (await fetch(`${URL}fleet.json`)).json(), info = db[name], G = await heroGeo(loader, name, info), mats = materials(shared, true);
+  const db = await fleetDb(), info = db[name], G = await heroGeo(loader, name, info), mats = materials(shared, true);
   const body = new THREE.Group(), lits = [], coats = [], one = (geometry, k) => {
     const im = new THREE.InstancedMesh(geometry, k === 'paint' && info.second ? twoPaint(shared, second || info.second) : mats[k], 1), l = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
     im.setMatrixAt(0, _w.identity()); if (k === 'paint') im.setColorAt(0, paint);
@@ -434,8 +444,8 @@ export async function heroCar(loader, shared, name, paint, look, second) {
     im.frustumCulled = false; im.receiveShadow = true;
     return im;
   };
-  body.add(one(G.H_paint, 'paint'), one(G.H_trim, 'trim'), one(G.H_glass, 'glass'), one(plates(info.plate, G.H_paint, G.H_trim), 'plate'));
+  body.add(one(G.H_paint, 'paint'), one(G.H_trim, 'trim'), one(G.H_glass, 'glass'), one(plates(info.plate, G.H_paint, G.H_trim), 'plate')); if (info.sign) body.add(one(signs(), 'sign'));
   const wheels = info.hubs.map(([x, y, z, rr]) => { const n = new THREE.Group(), w = one(G.H_wheel.clone(), 'trim'); if (x < 0) w.rotation.y = Math.PI; w.scale.setScalar(rr / info.r); n.add(w); n.position.set(x, y, z); return n; });
   const recolor = (c, two) => { const im = body.children[0]; im.setColorAt(0, c); im.instanceColor.needsUpdate = true; if (info.second) twoPaint(shared, two || info.second); };
-  return { body, wheels, info, recolor, lamp: lampAt(G.H_glass), geos: [G.H_paint, G.H_trim], dirty: (k) => { for (const a of coats) { a.array[0] = k; a.needsUpdate = true; } }, light: lamps(lits) };
+  return { body, wheels, info, recolor, coat: (look) => { for (const a of coats) { a.array.set(look); a.needsUpdate = true; } }, lamp: lampAt(G.H_glass), geos: [G.H_paint, G.H_trim], dirty: (k) => { for (const a of coats) { a.array[0] = k; a.needsUpdate = true; } }, light: lamps(lits) };
 }

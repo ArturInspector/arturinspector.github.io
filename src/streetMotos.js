@@ -55,10 +55,10 @@ export class StreetMotos {
       }
       K.shadow = mesh(sh.geo, sh.mat, `StreetMotoShadow_${id}`); K.coat = coat;
       list.forEach((a, i) => {
-        a.m = new THREE.Matrix4(); a.flat = new THREE.Matrix4(); a.fall = 0; a.look = [0.2 + a.q * 0.6, 0, i, 0]; a.color = new THREE.Color().setRGB(...S.colors[Math.floor(rnd(i * 5.3 + N) * S.colors.length)][1], THREE.SRGBColorSpace);
+        a.m = new THREE.Matrix4(); a.flat = new THREE.Matrix4(); a.fall = 0; a.look = [0.2 + a.q * 0.6, 0, i, 0]; a.k = Math.floor(rnd(i * 5.3 + N) * S.colors.length); a.color = new THREE.Color().setRGB(...S.colors[a.k][1], THREE.SRGBColorSpace);
         const b = a.box = this.physics.addBox(a.x, a.z, 0.62, info.size[2] - 0.1, a.yaw, info.size[1]);
         const put = (_, m) => { a.flat.copy(m); if (b.body && !a.down && Math.hypot(b.body.vx, b.body.vz) > 1.1) { a.down = Math.sign(b.body.vx * Math.cos(b.body.yaw) - b.body.vz * Math.sin(b.body.yaw)) || 1; } this._set(a); K.n = -1; };
-        b.pk = { car, put }; b.pi = i; seat(this.physics, car, a.x, a.z, a.yaw, _m); put(i, _m);
+        b.pk = { car, put, shade: (j) => list[j].k }; b.pi = i; seat(this.physics, car, a.x, a.z, a.yaw, _m); put(i, _m);
       });
       this.kinds.push(K);
     }

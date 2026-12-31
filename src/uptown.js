@@ -597,7 +597,7 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
     this.fields.push(new Field(this.root, 'UpCarFar', all, [{ parts: [], maxDist: 60 }, { parts: [makeCarProxy()], maxDist: 260 }], { colors: col, step: 4, view: true }));
     // the ruts and drifts of a yard come later than its cars: put those on their wheels again
     const both = this.fields.slice(-2), ph = this.b.physics, m4 = new THREE.Matrix4();
-    pool.forEach((car, k) => { const pk = { car, put: (j, m) => { const i = by[k][j]; m.toArray(all, i * 16); m.toArray(own[k].mats, j * 16); own[k]._x = both[0]._x = both[1]._x = 1e9; } }; by[k].forEach((i, j) => { boxes[i].pk = pk; boxes[i].pi = j; }); });   // one that is hit moves (impact.js)
+    pool.forEach((car, k) => { const pk = { car, tint: (j, c) => c.fromArray(col, by[k][j] * 3), dye: (j, c) => { c.toArray(col, by[k][j] * 3); c.toArray(own[k].colors, j * 3); own[k]._x = both[0]._x = both[1]._x = 1e9; }, put: (j, m) => { const i = by[k][j]; m.toArray(all, i * 16); m.toArray(own[k].mats, j * 16); own[k]._x = both[0]._x = both[1]._x = 1e9; } }; by[k].forEach((i, j) => { boxes[i].pk = pk; boxes[i].pi = j; }); });   // one that is hit moves (impact.js)
     this.reseat = () => {
       let any = false;
       pool.forEach((car, k) => by[k].forEach((i, j) => {

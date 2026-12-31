@@ -70,6 +70,30 @@ export class Sfx {
   }
 
   // a siren that follows its car: siren.at(x, z), siren.stop()
+  // a car going up: the crack, the body of it, the long roll between the houses
+  boom(x, z) {
+    const c = this.ctx; if (!c) return; const t = c.currentTime, out = this._out(x, z, 2.1, 42);
+    const n = (at, dur, from, to, g, type = 'lowpass') => { const s = this._noise(at + dur + 0.1), f = c.createBiquadFilter(), e = c.createGain(); f.type = type; f.frequency.setValueAtTime(from, t + at); f.frequency.exponentialRampToValueAtTime(to, t + at + dur); e.gain.setValueAtTime(0.0001, t); e.gain.setValueAtTime(g, t + at + 0.004); e.gain.exponentialRampToValueAtTime(0.0008, t + at + dur); s.connect(f).connect(e).connect(out); };
+    n(0, 0.09, 6500, 1500, 1.5, 'highpass'); n(0, 0.75, 2400, 130, 2.2); n(0.06, 2.6, 520, 60, 1.5); n(0.5, 3.4, 230, 45, 0.7);
+    const o = c.createOscillator(), e = c.createGain(); o.frequency.setValueAtTime(105, t); o.frequency.exponentialRampToValueAtTime(26, t + 0.9); e.gain.setValueAtTime(2.0, t); e.gain.exponentialRampToValueAtTime(0.001, t + 1.3); o.connect(e).connect(out); o.start(t); o.stop(t + 1.35);
+    for (let i = 0; i < 9; i++) n(0.45 + Math.random() * 1.7, 0.05 + Math.random() * 0.08, 2600 + Math.random() * 2600, 1300, 0.16, 'bandpass');       // what flew up comes down
+  }
+  // burning: a low breath and crackle, for as long as it burns
+  fire() {
+    const c = this.ctx; if (!c) return null; const out = this._out(0, 0, 0.0001, 7), s = this._noise(120), f = c.createBiquadFilter(), k = this._noise(120), h = c.createBiquadFilter(), w = c.createWaveShaper(), g = c.createGain();
+    f.type = 'lowpass'; f.frequency.value = 420; s.connect(f).connect(out);
+    const v = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = (i / 511.5) - 1; v[i] = Math.abs(x) > 0.965 ? Math.sign(x) : 0; } w.curve = v; h.type = 'bandpass'; h.frequency.value = 2300; h.Q.value = 0.5; g.gain.value = 0.55; k.playbackRate.value = 0.16; k.connect(w).connect(h).connect(g).connect(out);
+    return { at: (x, z, a = 1) => { out._p.positionX.value = x; out._p.positionZ.value = z; out.gain.value = 0.9 * a; }, stop: () => { try { s.stop(); k.stop(); } catch { /* over */ } out.disconnect(); } };
+  }
+
+  // a heavy helicopter: the slap of the blades, the whine of the turbines
+  rotor() {
+    const c = this.ctx; if (!c) return null; const out = this._out(0, 0, 0.9, 34), s = this._noise(3600), f = c.createBiquadFilter(), a = c.createGain(), l = c.createOscillator(), lg = c.createGain(), w = c.createOscillator(), wf = c.createBiquadFilter(), wg = c.createGain(), b = c.createOscillator(), bg = c.createGain();
+    f.type = 'lowpass'; f.frequency.value = 330; a.gain.value = 0.35; l.type = 'sawtooth'; l.frequency.value = 15.8; lg.gain.value = 0.5; l.connect(lg).connect(a.gain); s.connect(f).connect(a).connect(out);
+    b.type = 'triangle'; b.frequency.value = 15.8 * 4; bg.gain.value = 0.22; b.connect(bg).connect(a); w.type = 'sawtooth'; w.frequency.value = 610; wf.type = 'bandpass'; wf.frequency.value = 1900; wf.Q.value = 3; wg.gain.value = 0.02; w.connect(wf).connect(wg).connect(out); l.start(); b.start(); w.start();
+    return { at: (x, y, z) => { out._p.positionX.value = x; out._p.positionY.value = y; out._p.positionZ.value = z; }, stop: () => { l.stop(); b.stop(); w.stop(); s.stop(); out.disconnect(); } };
+  }
+
   siren() {
     const c = this.ctx; if (!c) return null;
     const o = c.createOscillator(), l = c.createOscillator(), lg = c.createGain(), f = c.createBiquadFilter(), out = this._out(0, 0, 0.16, 18);

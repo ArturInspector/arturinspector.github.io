@@ -434,9 +434,13 @@ export class HudSystem {
     } else {
       this._setHidden('speed-box', true);
       const dBike = bike ? Math.hypot(me.x - bike.position.x, me.z - bike.position.z) : Infinity;
-      const dCar = Math.hypot(me.x - car.position.x, me.z - car.position.z);
+      const dCar = car.dead ? 1e9 : Math.hypot(me.x - car.position.x, me.z - car.position.z), hint = this.theft?.hint();
       if (story._hintStep === 'first') this._setHidden('lbl-prompt', true);   // the plov first, then the moped
-      else if (dBike < 2.8 && dBike <= dCar) {
+      else if (this.theft?.act) this._setHidden('lbl-prompt', true);
+      else if (hint) {      // somebody else's car is nearer (theft.js)
+        this._setText('lbl-prompt', MOBILE ? hint.replace('F — ', '').replace(/^./, (q) => q.toUpperCase()) : hint);
+        this._setHidden('lbl-prompt', false);
+      } else if (dBike < 2.8 && dBike <= dCar) {
         this._setText('lbl-prompt', MOBILE ? 'Нажми «Сесть»' : 'F — сесть на мопед');
         this._setHidden('lbl-prompt', false);
       } else if (dCar < 3.8) {
@@ -526,6 +530,12 @@ export class HudSystem {
     ctx.fillStyle = 'rgba(10, 14, 18, 0.22)';
     ctx.fillRect(0, 0, W, H);
 
+    // where they look for him: out of sight he only has to stay out of it (police.js)
+    if (this.zone) {
+      const [zx, zy] = toPx(this.zone.x, this.zone.z); ctx.beginPath(); ctx.arc(zx, zy, this.zone.r * scale, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(70, 130, 255, ${0.2 + 0.08 * Math.sin(performance.now() / 180)})`; ctx.fill(); ctx.strokeStyle = 'rgba(120, 170, 255, 0.8)'; ctx.lineWidth = 3; ctx.stroke();
+    }
+
     // Route polyline with dark casing
     if (guide.route.length > 1) {
       ctx.beginPath();
@@ -589,7 +599,8 @@ export class HudSystem {
       const [bx, by] = toPx(b.x, b.z);
       if (Math.hypot(bx - W / 2, by - H / 2) > W / 2 - 8) continue;
       ctx.fillStyle = b.c; ctx.strokeStyle = '#111'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(bx, by, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      if (b.icon) { ctx.font = '800 17px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.beginPath(); ctx.arc(bx, by, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#111'; ctx.fillText(b.icon, bx, by + 1); ctx.textBaseline = 'alphabetic'; continue; }
+      ctx.beginPath(); ctx.arc(bx, by, b.big ? 9 : 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
 
     // Active target marker (clamped to radar edge if off-screen!)
