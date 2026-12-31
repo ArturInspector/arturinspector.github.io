@@ -1,4 +1,5 @@
 import { ALATOO } from './alatoo.js';
+import { lod, watchLod } from './lodBias.js';
 import { skylineData } from './skyline.js';
 import { uploadPictures } from './pictures.js';
 import * as THREE from 'three';
@@ -243,7 +244,7 @@ export class Uptown {
     this.root.name = 'Uptown';
     builder.root.add(this.root);
     this.fields = [];
-    this.tiles = [];
+    this.tiles = []; watchLod(this);
     this.rng = makeRng(52703994);
     const outer = loadOutskirts();
     await this._ground();
@@ -307,6 +308,8 @@ export class Uptown {
     }
   }
 
+  rebias() { this._tx = 1e9; }
+
   update(x, z, _step, y = 0) {
     for (const f of this.fields) f.update(x, z);
     this.banks?.update(x, z);
@@ -322,7 +325,7 @@ export class Uptown {
     for (const t of this.townTiles ? [...this.tiles, ...this.townTiles.values()] : this.tiles) {
       const d = Math.hypot(Math.max(0, Math.abs(x - t.cx) - t.hx), Math.max(0, Math.abs(z - t.cz) - t.hz));
       const hill = t.cz + t.hz > 320;   // raised ground (terrain.js) shows over the roofs
-      for (const [m, far] of t.meshes) m.visible = d < (low && !hill && far > 1e8 ? 1400 : far);
+      for (const [m, far] of t.meshes) m.visible = d < (low && !hill && far > 1e8 ? 1400 : far > 1e8 ? far : far * lod.far);      // lodBias.js: a weak device sees the details of far districts a little later
     }
   }
 

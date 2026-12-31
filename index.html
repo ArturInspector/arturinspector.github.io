@@ -14,13 +14,79 @@
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="./styles.css" />
   <script>
-    // Phones and tablets: lite look unless the URL already says otherwise (?mobile=0 keeps the full desktop look).
+    // What kind of device is this? Decided before anything loads: the lite look and the number of people and cars cannot change
+    // later (src/autoQuality.js adjusts the rest while the game runs). Looked at once per device and kept; what the game then
+    // measures while it runs corrects the guess for the next visit.
+    // ?auto=0: phones lite, the rest full, no probing. ?tier=0..3 by hand (0 weak phone, 1 phone / weak laptop, 2 computer, 3 strong).
     (() => {
-      const q = new URLSearchParams(location.search);
-      const coarse = matchMedia('(pointer: coarse)').matches;
-      if (q.get('mobile') === '0' || !(coarse || q.get('mobile') === '1')) return;
-      for (const [k, v] of [['lite', '1'], ['fx', '0'], ['pbr', '0'], ['peds', '120']]) if (!q.has(k)) q.set(k, v);
-      history.replaceState(null, '', location.pathname + '?' + q + location.hash);
+      const q = new URLSearchParams(location.search), KEY = 'bishkek.device.v1';
+      // what an earlier visit of this script added to the address is not the player's wish: decide again
+      if (q.has('dev')) { for (const k of q.get('dev').split('.').slice(1)) q.delete(k); q.delete('dev'); }
+      const coarse = matchMedia('(pointer: coarse)').matches, full = q.get('mobile') === '0';
+      const phone = !full && (coarse || q.get('mobile') === '1');
+      const D = window.__DEVICE__ = { phone, tier: phone ? 1 : 2, why: 'default', gpu: '', mem: navigator.deviceMemory || 0, cores: navigator.hardwareConcurrency || 0 };
+      // full 512 x 512 screens of a heavy shader a millisecond: how fast the video card fills pixels (about 0.1 s)
+      const bench = (gl) => {
+        const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+        const pr = gl.createProgram();
+        gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
+        gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, 'precision mediump float;uniform float t;void main(){vec2 u=gl_FragCoord.xy/512.;float a=0.;for(int i=0;i<24;i++){u=vec2(sin(u.y*3.1+t+float(i)),cos(u.x*2.7-t))*.5+.5;a+=u.x*u.y;}gl_FragColor=vec4(vec3(a/24.),.05);}'));
+        gl.linkProgram(pr); gl.useProgram(pr);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0); gl.bindAttribLocation(pr, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(pr, 'p'), 2, gl.FLOAT, false, 0, 0);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);      // every layer has to be drawn
+        const ut = gl.getUniformLocation(pr, 't'), px = new Uint8Array(4);
+        const draw = (n) => { for (let i = 0; i < n; i++) { gl.uniform1f(ut, i); gl.drawArrays(gl.TRIANGLES, 0, 3); } gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+        const run = (ms) => { let n = 2, done = 0, t = 0; const t0 = performance.now(); while (t < ms && done < 20000) { const a = performance.now(); draw(n); done += n; if (performance.now() - a < 6) n = Math.min(1024, n * 2); t = performance.now() - t0; } return done / Math.max(1, t); };
+        run(25);      // the shader compiles, the card wakes up
+        return Math.max(run(30), run(30), run(30));      // the best of three: a sleepy card reads up to 2.5 times slower than it is
+      };
+      const byName = (g) => {
+        let m;
+        if (/swiftshader|llvmpipe|software|basic render/.test(g)) return 0;
+        if (phone) {
+          if ((m = g.match(/adreno[^0-9]*(\d{3})/))) return +m[1] >= 616 ? 1 : 0;
+          if ((m = g.match(/mali-g(\d+)/))) return +m[1] >= 71 ? 1 : +m[1] <= 52 ? 0 : null;
+          if (/mali-[t4]|powervr/.test(g)) return 0;
+          return null;      // Apple and the rest say no model: the drawing test decides
+        }
+        if ((m = g.match(/apple m(\d)( pro| max| ultra)?/))) return +m[1] >= 3 || m[2] ? 3 : 2;
+        if (/rtx|radeon rx (5[5-9]|[679])\d{2,3}|gtx (9[78]0|10[678]0|16[56]0)|\barc\b/.test(g)) return 3;
+        if (/gtx|geforce|radeon rx|radeon pro|iris/.test(g)) return 2;
+        if (/intel.*u?hd graphics|radeon r[2-7]\b|mesa.*intel/.test(g)) return 1;
+        if (/radeon\(tm\) graphics|vega/.test(g)) return 2;
+        return null;
+      };
+      if (q.has('tier')) { D.tier = Math.max(0, Math.min(3, Number(q.get('tier')) || 0)); D.why = 'address'; }
+      else if (q.get('auto') !== '0' && !q.has('cam') && !(coarse && full)) {
+        try {
+          const c = document.createElement('canvas'); c.width = c.height = 512;
+          const gl = c.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' }) || c.getContext('webgl', { antialias: false });
+          const ext = gl.getExtension('WEBGL_debug_renderer_info');
+          D.gpu = String((ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || '').slice(0, 140);
+          let saved = null; try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { /* private mode */ }
+          // «the game was too heavy here» is believed for a week: it may have been a busy day of the device, not the device
+          if (saved && saved.gpu === D.gpu && Number.isFinite(saved.tier) && !(saved.why === 'slow' && Date.now() - saved.t > 6048e5)) { D.tier = saved.tier; D.score = saved.score; D.why = 'kept: ' + (saved.why || 'probe'); }
+          else {
+            const s = D.score = +bench(gl).toFixed(2), named = byName(D.gpu.toLowerCase());
+            // an Apple M5 reads about 14 screens a millisecond. The borders are a first guess by how far other cards are
+            // from it; the game corrects them by what it measures while it runs
+            const drawn = phone ? (s < 1 ? 0 : 1) : s < 2 ? 1 : s > 7 ? 3 : 2;
+            D.tier = named === null ? drawn : Math.min(named, drawn + 1);      // a known name wins, unless the test says the card is far weaker
+            if (D.mem && D.mem <= 2) D.tier = Math.min(D.tier, phone ? 0 : 1);
+            D.why = named === null ? 'drawing test' : 'video card';
+            try { localStorage.setItem(KEY, JSON.stringify({ gpu: D.gpu, tier: D.tier, score: s, why: D.why, t: Date.now() })); } catch (e) { /* private mode */ }
+          }
+          gl.getExtension('WEBGL_lose_context')?.loseContext();
+        } catch (e) { D.why = 'no probe'; }
+      }
+      if (phone) D.tier = Math.min(D.tier, 1);      // the full look needs more memory than a phone gives a page
+      const add = D.tier === 0 ? [['lite', '1'], ['fx', '0'], ['pbr', '0'], ['peds', '64'], ['cars', '26']] : D.tier === 1 ? [['lite', '1'], ['fx', '0'], ['pbr', '0'], ['peds', '120']] : [];
+      const mine = add.filter(([k]) => !q.has(k));
+      for (const [k, v] of mine) q.set(k, v);
+      if (mine.length) q.set('dev', [D.tier, ...mine.map(([k]) => k)].join('.'));
+      const url = location.pathname + (String(q) ? '?' + q : '') + location.hash;
+      if (url !== location.pathname + location.search + location.hash) history.replaceState(null, '', url);
     })();
   </script>
   <script>window.__PHONE__ = ["/assets/blender/game_elm_tree_jacaranda_tree_trunk_diff_1k.jpg", "/assets/chuy/cars/bus_zhongtong/bus_zhongtong_lod2.glb", "/assets/chuy/cars/camry70/camry70_lod2.glb", "/assets/chuy/landmarks/abdr175_corner/abdr175_corner_lod0.glb", "/assets/chuy/landmarks/abdr175_corner/abdr175_corner_lod1.glb", "/assets/chuy/landmarks/abdr175a_brick/abdr175a_brick_lod0.glb", "/assets/chuy/landmarks/abdr175a_brick/abdr175a_brick_lod1.glb", "/assets/chuy/landmarks/ala_too_cinema/model.glb", "/assets/chuy/landmarks/artists_house_chuy/model.glb", "/assets/chuy/landmarks/cafe_pavilion_chuy/model.glb", "/assets/chuy/landmarks/chuy98_corner/chuy98_corner_lod0.glb", "/assets/chuy/landmarks/chuy98_corner/chuy98_corner_lod1.glb", "/assets/chuy/landmarks/fine_arts_museum/fine_arts_museum_lod0.glb", "/assets/chuy/landmarks/fine_arts_museum/fine_arts_museum_lod1.glb", "/assets/chuy/landmarks/fine_arts_museum_west/fine_arts_museum_west_lod0.glb", "/assets/chuy/landmarks/fine_arts_museum_west/fine_arts_museum_west_lod1.glb", "/assets/chuy/landmarks/history_museum/history_museum_lod0.glb", "/assets/chuy/landmarks/krsu_main/krsu_main_lod0.glb", "/assets/chuy/landmarks/krsu_main/krsu_main_lod1.glb", "/assets/chuy/landmarks/opera_ballet/opera_ballet_lod0.glb", "/assets/chuy/landmarks/russian_drama/russian_drama_lod0.glb", "/assets/chuy/landmarks/russian_drama/russian_drama_lod1.glb", "/assets/chuy/landmarks/shop_block_chuy/model.glb", "/assets/chuy/landmarks/state_flagpole/state_flagpole_lod0.glb", "/assets/chuy/tex/acg/Asphalt025C_Color.jpg", "/assets/chuy/tex/acg/Asphalt025C_NormalGL.jpg", "/assets/chuy/tex/acg/Asphalt031_Color.jpg", "/assets/chuy/tex/acg/Asphalt031_NormalGL.jpg", "/assets/chuy/tex/acg/Asphalt031_Roughness.jpg", "/assets/chuy/tex/acg/Concrete034_Color.jpg", "/assets/chuy/tex/acg/Gravel043_Color.jpg", "/assets/chuy/tex/acg/Ground109_Color.jpg", "/assets/chuy/tex/acg/ScatteredLeaves009_Color.jpg", "/assets/chuy/tex/concrete_pavers_arm.jpg", "/assets/ready/bishkek_local_fruit_stall/bishkek_local_fruit_stall_lod2.glb", "/assets/ready/bishkek_local_kiosk_mbank_o/bishkek_local_kiosk_mbank_o_lod2.glb", "/assets/ready/bishkek_local_payment_terminal/bishkek_local_payment_terminal_lod2.glb", "/assets/ready/bishkek_local_tandyr_samsa/bishkek_local_tandyr_samsa_lod2.glb", "/assets/ready/bishkek_samsa_kiosk_hq/bishkek_samsa_kiosk_hq_lod2.glb", "/assets/ready/bishkek_shoro_stand_hq/bishkek_shoro_stand_hq_lod2.glb", "/assets/ready/bishkek_soviet_bus_stop_hq/bishkek_soviet_bus_stop_hq_lod2.glb", "/assets/ready/bishkek_w3_delivery_scooter/bishkek_w3_delivery_scooter_lod2.glb", "/assets/ready/bishkek_w3_flower_planter/bishkek_w3_flower_planter_lod2.glb", "/assets/ready/bishkek_yutong_cng_bus/bishkek_yutong_cng_bus_lod2.glb", "/web-assets/cars/camry70_web_lod2.glb", "/web-assets/cars_extra/1990s-boxy-suv.glb", "/web-assets/cars_extra/1990s-minivan.glb", "/web-assets/cars_extra/airport-shuttle-bus.glb", "/web-assets/cars_extra/beige-hatchback-car.glb", "/web-assets/cars_extra/beige-sedan-car.glb", "/web-assets/cars_extra/black-crossover-suv.glb", "/web-assets/cars_extra/black-sedan-car.glb", "/web-assets/cars_extra/black-suv.glb", "/web-assets/cars_extra/blue-hatchback-car.glb", "/web-assets/cars_extra/blue-minivan.glb", "/web-assets/cars_extra/blue-sedan-car.glb", "/web-assets/cars_extra/blue-suv.glb", "/web-assets/cars_extra/compact-cargo-van.glb", "/web-assets/cars_extra/silver-sedan-car.glb", "/web-assets/characters/rocketbox/Delivery_Male_01.glb", "/web-assets/characters/rocketbox/Male_Adult_17.glb", "/web-assets/dk/light.webp", "/web-assets/dk/signs.webp", "/web-assets/flats/flats_a.webp", "/web-assets/flats/flats_b.webp", "/web-assets/flats/podezd_day.webp", "/web-assets/flats/podezd_ink.webp", "/web-assets/flats/podezd_lamp.webp", "/web-assets/flats/walls_a.webp", "/web-assets/flats/walls_b.webp", "/web-assets/landmarks/abdr175_corner/abdr175_corner_lod0.glb", "/web-assets/landmarks/abdr175_corner/abdr175_corner_lod1.glb", "/web-assets/landmarks/abdr175a_brick/abdr175a_brick_lod0.glb", "/web-assets/landmarks/abdr175a_brick/abdr175a_brick_lod1.glb", "/web-assets/landmarks/chuy98_corner/chuy98_corner_lod0.glb", "/web-assets/landmarks/chuy98_corner/chuy98_corner_lod1.glb", "/web-assets/landmarks/fine_arts_museum/fine_arts_museum_lod0.glb", "/web-assets/landmarks/fine_arts_museum/fine_arts_museum_lod1.glb", "/web-assets/landmarks/fine_arts_museum_west/fine_arts_museum_west_lod0.glb", "/web-assets/landmarks/fine_arts_museum_west/fine_arts_museum_west_lod1.glb", "/web-assets/landmarks/history_museum/history_museum_lod0.glb", "/web-assets/landmarks/history_museum/history_museum_lod1.glb", "/web-assets/landmarks/krsu_main/krsu_main_lod0.glb", "/web-assets/landmarks/krsu_main/krsu_main_lod1.glb", "/web-assets/landmarks/manas_monument/manas_monument_lod1.glb", "/web-assets/landmarks/opera_ballet/opera_ballet_lod0.glb", "/web-assets/landmarks/russian_drama/russian_drama_lod0.glb", "/web-assets/landmarks/russian_drama/russian_drama_lod1.glb", "/web-assets/landmarks/state_flagpole/state_flagpole_lod0.glb", "/web-assets/landmarks/state_flagpole/state_flagpole_lod1.glb", "/web-assets/materials/asphalt_cracked/albedo.webp", "/web-assets/materials/asphalt_cracked/normal.webp", "/web-assets/materials/asphalt_cracked/orm.webp", "/web-assets/materials/brick_red/albedo.webp", "/web-assets/materials/brick_red/normal.webp", "/web-assets/materials/brick_red/orm.webp", "/web-assets/materials/concrete_panel/albedo.webp", "/web-assets/materials/concrete_panel/orm.webp", "/web-assets/materials/curb_concrete/albedo.webp", "/web-assets/materials/curb_concrete/normal.webp", "/web-assets/materials/granite_tile/albedo.webp", "/web-assets/materials/granite_tile/normal.webp", "/web-assets/materials/granite_tile/orm.webp", "/web-assets/materials/grass_lawn/albedo.webp", "/web-assets/materials/grass_lawn/normal.webp", "/web-assets/materials/grass_lawn/orm.webp", "/web-assets/materials/mapsynth/brick.webp", "/web-assets/materials/mapsynth/concrete.webp", "/web-assets/materials/mapsynth/masks.webp", "/web-assets/materials/mapsynth/snow.webp", "/web-assets/materials/plaster_painted/albedo.webp", "/web-assets/materials/plaster_painted/normal.webp", "/web-assets/mountains/colour.jpg", "/web-assets/mountains/kind.jpg", "/web-assets/mountains/relief.jpg", "/web-assets/props_ph/CoffeeCart_01.glb", "/web-assets/props_ph/concrete_road_barrier.glb", "/web-assets/props_ph/metal_trash_can.glb", "/web-assets/props_ph/painted_wooden_bench.glb", "/web-assets/props_ph/planter_box_01.glb", "/web-assets/props_ph/plastic_monobloc_chair_01.glb", "/web-assets/props_ph/standing_chalkboard_01.glb", "/web-assets/props_ph/utility_box_01.glb", "/web-assets/props_ph/water_manhole_cover.glb", "/web-assets/share.jpg", "/web-assets/shops/asia.glb", "/web-assets/shops/globus.glb", "/web-assets/shops/market.glb", "/web-assets/shops/narodny.glb", "/web-assets/shops/spar.glb", "/web-assets/textures/paving/bishkek_brick_color.webp", "/web-assets/textures/paving/bishkek_brick_normal.webp", "/web-assets/textures/paving/bishkek_brick_rough.webp", "/web-assets/textures/paving/granite_cobble_color.webp", "/web-assets/textures/paving/granite_cobble_normal.webp", "/web-assets/textures/paving/granite_cobble_rough.webp", "/web-assets/textures/paving/plaza_slab_color.webp", "/web-assets/towers/a.webp", "/web-assets/towers/c.webp", "/web-assets/trees/tree_leaf_atlas.webp", "/web-assets/trees/v2/tree_leaf_atlas.webp", "/web-assets/typical/khrushchevka_5f/khrushchevka_5f_lod0.glb", "/web-assets/typical/khrushchevka_5f/khrushchevka_5f_lod1.glb", "/web-assets/typical/panel_105_9f/panel_105_9f_lod0.glb", "/web-assets/typical/panel_105_9f/panel_105_9f_lod1.glb", "/web-assets/typical/stalinka_4f/stalinka_4f_lod0.glb", "/web-assets/typical/stalinka_4f/stalinka_4f_lod1.glb", "/web-assets/typical/stalinka_4f/stalinka_4f_lod2.glb", "/web-assets/uptown/brands.webp", "/web-assets/uptown/centre_signs.webp", "/web-assets/uptown/fronts_art.webp", "/web-assets/uptown/fronts_rooms.webp", "/web-assets/uptown/shops.webp"];

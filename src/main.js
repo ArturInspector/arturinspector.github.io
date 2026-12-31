@@ -28,6 +28,7 @@ import { Podezd } from './podezd.js';
 import { Ask } from './ask.js';
 import { Police, STATIONS } from './police.js';
 import { Patrol } from './patrol.js';
+import { AutoQuality } from './autoQuality.js';
 import { RoadCars } from './roadCars.js';
 import { WildJobs } from './wild.js';
 import { Race } from './race.js';
@@ -430,6 +431,7 @@ async function boot() {
   const PAINTS = 'bishkek_paint_v1'; let paints = {}; try { paints = JSON.parse(localStorage.getItem(PAINTS) || '{}') || {}; } catch { /* ignore */ }
   const colours = (S) => (S.colors || [['Как есть']]).map((c, i) => [String(i), c[0]]);
   const repaint = (v, k) => { if (race?.on && v === car) return; paints[v.want] = Number(k) || 0; try { localStorage.setItem(PAINTS, JSON.stringify(paints)); } catch { /* ignore */ } v.take(v.want, paints[v.want]).catch(() => {}); };
+  const autoQ = new AutoQuality({ look, governor, builder, crowd, hud, lite: LITE });      // the picture follows the device
   const settings = new Settings([
     { id: 'lang', group: 'Город', label: 'Язык', own: true, options: () => [['en', 'English'], ['ru', 'Русский']], get: () => LANG, set: (v) => { if (v !== LANG) setLang(v); } },
     { id: 'season', group: 'Город', label: 'Сезон', options: () => seasons, get: () => season, set: applySeason },
@@ -438,7 +440,10 @@ async function boot() {
     { id: 'volume', group: 'Звук', label: 'Игра', range: true, get: () => audio.volume * 100, set: (v) => audio.setVolume(v / 100) },
     { id: 'radio', group: 'Звук', label: 'Радио', range: true, get: () => Math.round(radio.baseVol * 100), set: (v) => radio.setVolume(v / 100) },
     { id: 'mat', group: 'Звук', label: 'Мат', own: true, options: () => [['on', 'Как есть'], ['off', 'Запикать']], get: () => (dialogue.mat ? 'on' : 'off'), set: (v) => { if (dialogue.mat !== (v === 'on')) dialogue.toggleMat(); } },
-    ...(LITE ? [] : [{ id: 'quality', group: 'Управление и картинка', label: 'Графика', options: () => [['sharp', 'Чётко'], ['high', 'Красиво'], ['low', 'Быстро']], get: () => (!look.highQuality ? 'low' : governor.pinned ? 'sharp' : 'high'), set: (v) => { if (look.highQuality !== (v !== 'low')) look.setQuality(v !== 'low'); builder.details?.setScale(v === 'low' ? 0.6 : 1); governor.pin(v === 'sharp'); } }]),
+    // a computer that was given the lite look (weak video card) can ask for the full one: next to nothing can be changed on the way
+    ...(LITE && !MOBILE && autoQ.allowed ? [{ id: 'look', own: true, group: 'Управление и картинка', label: 'Графика', options: () => [['lite', 'Облегчённая'], ['full', 'Полная']], get: () => 'lite', set: (v) => { if (v === 'full') autoQ.restart(2); } }] : []),
+    // «Авто»: the game watches its own speed and keeps 30 frames a second and more (src/autoQuality.js); the rest are by hand
+    ...(LITE ? [] : [{ id: 'quality', group: 'Управление и картинка', label: 'Графика', options: () => [...(autoQ?.allowed ? [['auto', 'Авто']] : []), ['sharp', 'Чётко'], ['high', 'Красиво'], ['low', 'Быстро']], get: () => (autoQ?.on ? 'auto' : !look.highQuality ? 'low' : governor.pinned ? 'sharp' : 'high'), set: (v) => { autoQ?.enable(v === 'auto'); if (v === 'auto') { governor.pin(false); return; } if (look.highQuality !== (v !== 'low')) look.setQuality(v !== 'low'); builder.details?.setScale(v === 'low' ? 0.6 : 1); governor.pin(v === 'sharp'); } }]),
     { id: 'fps', group: 'Управление и картинка', label: 'Кадры в секунду', options: () => [['on', 'Видно'], ['off', 'Скрыты']], get: () => (fpsEl.hidden ? 'off' : 'on'), set: (v) => { fpsEl.hidden = v !== 'on'; } },
     { id: 'sens', group: 'Управление и картинка', label: MOBILE ? 'Камера' : 'Мышь', range: true, get: () => player.lookSens * 50, set: (v) => { player.lookSens = Math.max(5, v) / 50; } },
     { id: 'car', group: 'Герой', label: 'Машина', wrap: true, options: () => GARAGE.map((id) => [id, SPECS[id].name]), get: () => car.want, set: pickCar },
@@ -967,7 +972,7 @@ async function boot() {
     start: (drv = false) => startGame(drv),
     togglePhone: () => hud.togglePhone(),
     togglePerf: () => hud.togglePerf(),
-    dbg: { packer, radio, pause, audio, free, goTo, SIGHTS, mom, delivery, story, player, bike, car, dialogue, look, life, crowd, builder, guide, physics, hud },
+    dbg: { packer, radio, pause, audio, free, goTo, SIGHTS, mom, delivery, story, player, bike, car, dialogue, look, life, crowd, builder, guide, physics, hud, governor, auto: autoQ },
   };
 
   if (FX_CFG.wet) {
@@ -1186,8 +1191,8 @@ async function boot() {
     }
     // behind the title pictures nobody sees the city: a few seconds to warm it up, then two frames a second
     if (!welcomeEl.classList.contains('hidden') && now - titleSince > 3000 && now - last < 500) return;
-    governor.frame(now - last);
-    if (governor.count(now - last) && !fpsEl.hidden) fpsEl.textContent = `${governor.fps} FPS · ${Math.round(look.pixelScale * 100)}%`;
+    governor.frame(now - last); autoQ?.frame(now - last);
+    if (governor.count(now - last) && !fpsEl.hidden) fpsEl.textContent = `${governor.fps} FPS · ${Math.round(look.pixelScale * 100)}%${autoQ?.on ? ` · ${autoQ.label}` : ''}`;
     const dtReal = Math.min(0.1, Math.max(0.001, (now - last) / 1000)), dt = chaos.clock(dtReal);
     last = now;
     shared.uTime.value = (now - pausedMs) * 0.001;

@@ -1377,7 +1377,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
     this._fillRing(cx, cz, cam);
 
     // nearest visible ones get a real skeleton
-    const want = this.peds.filter((p) => p.rag || (p.vis && p.d < NEAR_R)).sort((a, b) => (a.rag ? -1 : a.d) - (b.rag ? -1 : b.d)).slice(0, NEAR_MAX);
+    const want = this.peds.filter((p) => p.rag || (p.vis && p.d < NEAR_R)).sort((a, b) => (a.rag ? -1 : a.d) - (b.rag ? -1 : b.d)).slice(0, Math.min(NEAR_MAX, this.nearMax || NEAR_MAX));
     const wantSet = new Set(want);
     for (const p of this.peds) {
       if (p.near && !wantSet.has(p)) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
