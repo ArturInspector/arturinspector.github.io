@@ -3,6 +3,10 @@
 // everything that reads it (cars, colliders, tyre tracks of the yards) agrees.
 const HW = 1.05, HL = 2.5, CELL = 12, FENCE = 0.21;    // half width and length of a big car with the mirrors; half a fence pillar
 
+// Fewer cars at the kerb: the same ones every time, picked by the place they stand on
+export const SHARE = new URLSearchParams(globalThis.location?.search || '').get('parked') === '1' ? 1 : 0.6;      // ?parked=1: all of them, as before
+export const thin = (list, share = SHARE) => (share >= 1 ? list : list.filter(([x, z]) => { const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return h - Math.floor(h) < share; }));
+
 export function clearParked(d) {
   const grid = new Map(), key = (i, j) => i * 100003 + j;
   const add = (ax, az, bx, bz, r) => {

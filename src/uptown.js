@@ -26,7 +26,7 @@ import { buildOutskirts, loadOutskirts, plantGaps } from './outskirts.js';
 import { dropTwins, prepareTown, uptownOwner } from './uptownOwner.js';
 import { buildRivers, buildStreetThings } from './rivers.js';
 import { buildMagistral } from './magistral.js';
-import { clearParked } from './parking.js';
+import { clearParked, thin } from './parking.js';
 import { thinZebrasFlat } from './streetPaint.js';
 import { kickScooter } from './overhead.js';
 import { applyPlan } from './yardPlan.js';
@@ -152,7 +152,8 @@ export class Uptown {
     if (more) for (const [x, z, , h] of more.tree) u.d.trees.push([x, z, h]);   // the street trees that were missing
     clearParked(u.d);
     if (plan) applyPlan(u.d, ...await plan);          // parkings and kinds of the yards; it counts the cars of the city data, so before the kerb rows
-    for (const p of kerb.cars) u.d.parked.push(p);     // rows of cars along the streets, see scripts/kerb_parking.py
+    u.d.parked = thin(u.d.parked);                    // fewer cars in the yards and at the kerb (parking.js); after the plan, which counts them
+    for (const p of thin(kerb.cars)) u.d.parked.push(p);     // rows of cars along the streets, see scripts/kerb_parking.py
     thinZebrasFlat(u.d);
     u.under = new Underpass(u.d.underpass);
     for (const p of u.under.ped) u.d.ped_paths.push(Object.assign(p, { low: true }));
@@ -547,6 +548,7 @@ if (_cd <= ${TREE_NEAR.toFixed(1)} || _cd > 1100.0) transformed = vec3(0.0);`);
       // impostors: the ring 200-1100 m, the inner edge is cut exactly by the shader
       if (p.far) this.fields.push(new Field(leafy, `UpTreeFar${k}`, M, [{ parts: [{ geometry: p.far.geometry, material: farMat(p.far.material) }], maxDist: 1100 }], { step: 40 }));
     });
+    this.treeNear = near;      // breakables.js: a tree that a car knocks down is looked for here too
     this.treeField = { _x: 1e9, _z: 1e9, update: (x, z) => {
       const f = this.treeField;
       if (Math.hypot(x - f._x, z - f._z) < 5) return;

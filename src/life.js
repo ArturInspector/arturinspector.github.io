@@ -15,7 +15,7 @@ import { drawPlate } from './plates.js';
 // - 60 AI cars (incl. green Zhongtong CNG buses) recycled into 80–260m ring around player
 // - 70 animated pedestrians recycled into 40–130m ring; far ones freeze mixers & shadows!
 const Q = new URLSearchParams(globalThis.location?.search || ''), THRIFT = Q.get('lite') === '1' && Q.get('thrift') !== '0';   // phones: a car beyond 80 m thinks every other frame, for two
-const CAR_COUNT = Number(Q.get('cars')) || (Q.get('lite') === '1' ? 46 : 124);   // ?cars=N
+const CAR_COUNT = Number(Q.get('cars')) || (Q.get('lite') === '1' ? 30 : 76);   // ?cars=N. Was 46 and 124: the avenues read as a jam
 // how often a car set down on a street of this kind stays there: the avenues are full, the lanes between houses are not
 const BUSY = { primary: 1, secondary: 0.8, primary_link: 0.5, secondary_link: 0.5, tertiary: 0.5, residential: 0.13, living_street: 0.08, unclassified: 0.15 };
 const PED_COUNT = 70;

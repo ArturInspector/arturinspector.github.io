@@ -81,7 +81,7 @@
         } catch (e) { D.why = 'no probe'; }
       }
       if (phone) D.tier = Math.min(D.tier, 1);      // the full look needs more memory than a phone gives a page
-      const add = D.tier === 0 ? [['lite', '1'], ['fx', '0'], ['pbr', '0'], ['peds', '64'], ['cars', '26']] : D.tier === 1 ? [['lite', '1'], ['fx', '0'], ['pbr', '0'], ['peds', '120']] : [];
+      const add = D.tier === 0 ? [['lite', '1'], ['fx', '0'], ['pbr', '0'], ['peds', '56'], ['cars', '20']] : D.tier === 1 ? [['lite', '1'], ['fx', '0'], ['pbr', '0'], ['peds', '90']] : [];
       const mine = add.filter(([k]) => !q.has(k));
       for (const [k, v] of mine) q.set(k, v);
       if (mine.length) q.set('dev', [D.tier, ...mine.map(([k]) => k)].join('.'));

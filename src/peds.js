@@ -57,9 +57,9 @@ const Q = new URLSearchParams(location.search), FIRST = new Set(['HMnuH5geEG', '
 const FEW = Q.get('lite') === '1' && !Q.has('cam') && Q.get('early') !== '0';
 const CAP_FITS = /^(?:Business_Male_01|Male_Adult_(?:02|05|10))$/;   // the others wear a cap or big hair already
 const THRIFT = new URLSearchParams(location.search).get('lite') === '1' && new URLSearchParams(location.search).get('thrift') !== '0';   // phones: whoever is beyond 40 m moves every other frame, for two
-const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 640;   // ?peds=N (phones: 120)
+const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 380;   // ?peds=N (phones: 90). Was 640: too many for a city of this size
 const REAL_SHARE = Number(new URLSearchParams(location.search).get('real') ?? 1);
-const NEAR_MAX = TOTAL > 400 ? 44 : 32;
+const NEAR_MAX = TOTAL > 300 ? 44 : 32;
 // V-12: the near tier is only Mint people; a low-poly Quaternius walker turns into one before it gets
 // close (out of view, or at the edge of the near ring), and a Mint far away out of view turns back
 const SWAP_IN = 40;
@@ -76,7 +76,7 @@ const RECYCLE_FAR = 275;
 // V-9: keep the street around the player busy: at least NEAR_TARGET people within NEAR_RING m;
 // the farthest ones are moved in, out of sight, a few per frame
 const NEAR_RING = 60;
-const NEAR_TARGET = TOTAL > 400 ? 96 : 42;
+const NEAR_TARGET = TOTAL > 300 ? 56 : 30;      // was 96 and 42
 const POST_R = 150;       // chairs, benches and counters within this are taken first
 const WALK_F = 16;
 const IDLE_F = 8;
@@ -1469,7 +1469,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
     const donors = this.peds.filter((p) => !p.vis && p.d > 110 && !p.bench && !p.road).sort((a, b) => b.d - a.d);
     let moved = 0;
     for (const p of donors) {
-      if (moved >= (TOTAL > 400 ? 8 : 4) || inRing + moved >= NEAR_TARGET) break;
+      if (moved >= (TOTAL > 300 ? 8 : 4) || inRing + moved >= NEAR_TARGET) break;
       if (this._spawnNear(p, cx, cz, cam)) moved++;
     }
   }

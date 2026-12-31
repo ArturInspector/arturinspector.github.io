@@ -87,6 +87,7 @@ import { t as tr, LANG, setLang, localizePage } from './i18n.js';
 localizePage();
 import { patchTerrain } from './terrain.js';
 import { Uptown, PLACES } from './uptown.js';
+import { thin } from './parking.js';
 import { buildShopFronts } from './shopFronts.js';
 import { installTexBudget } from './texBudget.js';
 import { holdStill } from './still.js';
@@ -178,6 +179,7 @@ async function boot() {
     look.loadSkies().then(() => installHdri(look)).catch((e) => console.warn('Sky load fallback', e)),
   ]);
 
+  data.parked = thin(data.parked || []);      // fewer cars at the kerb (parking.js)
   squareData(data);
   alaTooData(data);
   if (params.get('places') !== '0') { circusData(data); victoryData(data); }   // ?places=0: the old generated models on bare ground
