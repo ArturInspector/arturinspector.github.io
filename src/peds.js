@@ -1,8 +1,10 @@
 import { height } from './terrain.js';
+import { room } from './phoneMem.js';
+import { CRASHES } from './comeback.js';
 import * as THREE from 'three';
 import { Kalpaks } from './kalpak.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { draco } from './draco.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { inApron } from './square.js';
@@ -54,6 +56,7 @@ const MODELS = [
 
 // Phones start with a few people of each kind; the others are downloaded and baked in small pieces after the start button (loadLate)
 const Q = new URLSearchParams(location.search), FIRST = new Set(['HMnuH5geEG', 'mQnGoME1ez', 'nIItLV9nxS', 'Male_Adult_10', 'Male_Adult_02', 'Female_Adult_11', 'Female_Adult_09']);
+const MOST = [13, 9, 7][Math.min(CRASHES, 2)];     // kinds of people on a phone: 6-8 MB each
 const FEW = Q.get('lite') === '1' && !Q.has('cam') && Q.get('early') !== '0';
 const CAP_FITS = /^(?:Business_Male_01|Male_Adult_(?:02|05|10))$/;   // the others wear a cap or big hair already
 const THRIFT = new URLSearchParams(location.search).get('lite') === '1' && new URLSearchParams(location.search).get('thrift') !== '0';   // phones: whoever is beyond 40 m moves every other frame, for two
@@ -319,7 +322,7 @@ export class Crowd {
     this.addPosts((data.benches || []).flatMap((b) => benchPosts(b[0], b[1], b[2] || 0)));
     const loader = this._loader = new GLTFLoader();
     // Mint people are packed with Draco + WebP (scripts/blender/pack_ped.py)
-    loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
+    loader.setDRACOLoader(draco());
     const first = FEW ? MODELS.filter((m) => FIRST.has(m.id)) : MODELS;
     this._later = MODELS.filter((m) => !first.includes(m));
     const res = await Promise.allSettled(first.map((m) => this._load(m)));
@@ -356,6 +359,7 @@ export class Crowd {
     let t = performance.now();
     const rest = async () => { if (performance.now() - t > 3) { await new Promise((r) => { requestAnimationFrame(r); }); t = performance.now(); } };
     for (const def of this._later.splice(0)) {
+      if (FEW && (this.models.length >= MOST || !room(0.85))) break;
       try {
         const g = await this._load(def); t = 0;
         const m = await this._prepModel(g, def, rest);

@@ -1,5 +1,6 @@
 import { installEarlyPictures, uploadPictures } from './pictures.js';
 import { startCover } from './cover.js';
+import { countMemory, memory, dropArrays } from './phoneMem.js';
 import { prepareShops } from './shops.js';
 import { prepareRazzakova } from './razzakova.js';
 import { SIDEWALK_Y } from './config.js';
@@ -131,6 +132,7 @@ async function boot() {
   const canvas = document.getElementById('gl');
   if (params.get('texbudget') !== '0') installTexBudget(canvas);   // ?texbudget=0: full-size model textures (4 GB)
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  countMemory(renderer.getContext());   // phones: src/phoneMem.js
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LIGHT ? 1 : 2.0));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
 
@@ -259,6 +261,7 @@ async function boot() {
   if (params.get('split') !== '0') { const s = splitWide(builder.root, new Set(builder.inner)); console.log(`Split: ${s.meshes.length} wide meshes, +${s.made} cells: ${s.meshes.join(', ')}`); }
   const crowns = CITY ? cityTrees(data, uptown) : null;   // before release(): it lets go of the tree lists
   uptown?.release(data);
+  if (LITE && !CAM) { data.ctx_buildings = []; dropArrays(THREE, ['ContextBuildings', 'Buildings', 'Landmarks', 'AlaTooRange', 'Foothills', 'BlockSurface', 'Kerbs', 'Roads', 'ContextRoads', 'RoadPaint', 'BuildingSites'].map((n) => builder.root.getObjectByName(n))); }
   car.setLife(life);
   bike.setLife(life);
   car.onImpact((imp) => { delivery.notifyImpact(imp); player.addShake(Math.min(0.42, imp * 0.032)); });
@@ -951,7 +954,7 @@ async function boot() {
     builder.lampSpots.push(...street.lots.lights);
     sheep = new Flocks({ scene, physics, life, places: street.lots.sheep });
   }
-  Object.assign(window.__CHUY__.dbg, { street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race });
+  Object.assign(window.__CHUY__.dbg, { memory, street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race });
   const city = CITY ? new CityLight(renderer, physics.polys, crowns) : null;
   if (city) { cityUniforms.uCity.value.z = 1; window.__CITYU__ = cityUniforms; Object.assign(window.__CHUY__.dbg, { city, cityU: cityUniforms.uCity.value }); }
   const toMenu = !CAM && !AUTO_START && !BACK && (TITLE || !(PLAY || params.has('race')));

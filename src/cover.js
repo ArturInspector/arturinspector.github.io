@@ -12,7 +12,7 @@ export function startCover(el) {
   let stop = () => {}, over = false;
   Object.assign(v, { muted: true, playsInline: true, autoplay: true, preload: 'auto', src: tall ? '/web-assets/flight_tall.mp4' : LITE ? '/web-assets/flight_small.mp4' : '/web-assets/flight.mp4' });
   v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.className = 'film';
-  const pictures = () => { if (over || !v.isConnected) return; v.remove(); el.classList.remove('film'); stop = slides(el, tall); };
+  const pictures = () => { if (over || !v.isConnected) return; v.remove(); el.classList.remove('film'); if (!LITE) stop = slides(el, tall); };      // on a phone the first picture stays: each of the others is 5 MB just when memory is short
   v.addEventListener('playing', () => { v.classList.add('on'); el.classList.add('film'); }, { once: true });
   v.addEventListener('timeupdate', () => { if (v.currentTime > 6.5) el.classList.remove('film'); });   // the word itself is out of the picture: the name comes back in letters
   v.addEventListener('ended', () => { v.currentTime = WAIT; v.play().catch(() => {}); });

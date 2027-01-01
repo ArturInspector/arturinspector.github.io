@@ -1,3 +1,4 @@
+import { fit } from './phoneMem.js';
 import * as THREE from 'three';
 import { poleAds } from './poleAds.js';
 import { busy } from './busy.js';
@@ -114,7 +115,7 @@ export function board(kind, shared) {
       g.save(); g.translate(X + W / 2, Y + H / 2 + 4); g.font = 'bold 100px "DejaVu Sans Condensed", "Arial Narrow", Arial'; const a = Math.min((W * 0.86) / (g.measureText(t).width / Math.min(1.25, Math.max(0.8, k))), 1.15), sx = a / Math.min(1.25, Math.max(0.8, k)); g.scale(sx, a); g.fillStyle = ink; g.fillText(t, 0, 0); g.restore();
       for (let q = 0; q < 26; q++) { const u = rnd(q, j * 7 + i), v = rnd(j + 3, q + i * 5); g.fillStyle = `rgba(20,16,12,${0.05 + 0.10 * u})`; g.fillRect(X + v * W, Y, 2 + 5 * u, H * (0.2 + 0.7 * rnd(q, 9))); }   // rain streaks
     }));
-    const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+    const map = new THREE.CanvasTexture(fit(cv)); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
     const m = boardMat = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, roughness: 0.4 }), rows = names.length.toFixed(1); m.customProgramCacheKey = () => 'stall-board';
     m.onBeforeCompile = (s) => {
       s.uniforms.uNight = shared.uNight || { value: 0 };

@@ -1,3 +1,4 @@
+import { LITE } from './phoneMem.js';
 import { CITY_ALT, height, liftAt } from './terrain.js';
 import * as THREE from 'three';
 import { fmtMoney, DEBT_TOTAL } from './config.js';
@@ -94,7 +95,7 @@ export class HudSystem {
 
     this.mapImg = new Image();
     this.mapImg.onload = () => this.forceDrawMap();
-    this.mapImg.src = '/assets/chuy/minimap.png';
+    this.mapImg.src = LITE && window.__PHONE__?.includes('/assets/chuy/minimap.png') ? '/assets/chuy/minimap.m.png' : '/assets/chuy/minimap.png';
     if (data.uptown_map) {
       this.map2 = { img: new Image(), rect: data.uptown_map.rect };
       this.map2.img.src = data.uptown_map.url;

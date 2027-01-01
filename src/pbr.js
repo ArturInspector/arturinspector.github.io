@@ -3,10 +3,12 @@
 import { earlyPicture } from './pictures.js';
 import * as THREE from 'three';
 import { FX_CFG } from './config.js';
+import { LITE } from './phoneMem.js';
 
 const BASE = '/web-assets/materials/';
 
-function loadImage(url) {
+function loadImage(file) {
+  const url = THREE.DefaultLoadingManager.resolveURL(file);   // phones have smaller copies (main.js)
   return earlyPicture(url).then((early) => early || new Promise((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -57,6 +59,7 @@ export async function loadLayers(files, aniso, srgb = false) {
   tex.format = THREE.RGBAFormat;
   tex.type = THREE.UnsignedByteType;
   setupRepeat(tex, srgb, aniso);
+  if (LITE) tex.onUpdate = () => { tex.onUpdate = null; tex.image.data = null; };
   return tex;
 }
 

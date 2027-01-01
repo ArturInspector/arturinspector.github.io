@@ -1,4 +1,5 @@
 import { clamp, lerp } from './config.js';
+import { LITE } from './phoneMem.js';
 
 // Port of ChuyAudio.gd using Web Audio API:
 // - Hard limiter (DynamicsCompressorNode)
@@ -9,6 +10,14 @@ import { clamp, lerp } from './config.js';
 const N_TRAFFIC = 4;
 // Safari before 18.4 cannot read .ogg: the hosted build keeps an .mp3 next to each of them (scripts/web/build_static.mjs)
 const EXT = new Audio().canPlayType('audio/ogg; codecs="vorbis"') ? 'ogg' : 'mp3';
+
+// phones have one small speaker: two channels of the same street are twice the memory
+function mono(b) {
+  if (b.numberOfChannels < 2) return b;
+  const m = new AudioBuffer({ length: b.length, numberOfChannels: 1, sampleRate: b.sampleRate }), o = m.getChannelData(0), L = b.getChannelData(0), R = b.getChannelData(1);
+  for (let i = 0; i < o.length; i++) o[i] = (L[i] + R[i]) * 0.5;
+  return m;
+}
 
 function dbToLin(db) {
   return Math.pow(10, db / 20);
@@ -146,13 +155,22 @@ export class AudioSystem {
     }
   }
 
+  // The beds of the city are a minute long each and lie in memory unpacked: six of them took 128 MB. Under the engine nobody hears
+  // what is above 12 kHz, so they are unpacked at half the rate. (Old Safari refuses such a rate: then as before.)
+  async _decode(name, arr) {
+    if (name.startsWith('amb_') || LITE) {
+      try { const b = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(arr.slice(0)); return LITE ? mono(b) : b; } catch { /* below */ }
+    }
+    return this.ctx.decodeAudioData(arr);
+  }
+
   async _load(name) {
     if (!this.ctx || !this.available.has(name) || this.buffers.has(name)) return this.buffers.get(name) || null;
     try {
       const res = await fetch(`/assets/audio/chuy/${name}.${EXT}`);
       if (!res.ok) return null;
       const arr = await res.arrayBuffer();
-      const buf = await this.ctx.decodeAudioData(arr);
+      const buf = await this._decode(name, arr);
       this.buffers.set(name, buf);
       return buf;
     } catch {
@@ -167,7 +185,7 @@ export class AudioSystem {
       const res = await fetch(`/web-assets/audio_extra/${file.replace('.ogg', `.${EXT}`)}`);
       if (!res.ok) return null;
       const arr = await res.arrayBuffer();
-      const buf = await this.ctx.decodeAudioData(arr);
+      const buf = await this._decode(name, arr);
       this.buffers.set(name, buf);
       return buf;
     } catch {

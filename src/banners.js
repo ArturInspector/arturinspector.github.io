@@ -1,5 +1,6 @@
 // The cloths hung in the arches round the square in September 2024: snowy range on blue over a red field with a white horn
 // ornament; on the towers the emblem and the Day of the Kyrgyz language. Drawn here, no photo is used and nobody is portrayed.
+import { fit } from './phoneMem.js';
 import * as THREE from 'three';
 import { makeRng } from './config.js';
 
@@ -49,7 +50,7 @@ export function bannerTexture() {
   cell(6, () => { sky(g, '#0e58b4', '#4ba4e6'); horns(g, 90, 80, 0.55, 'rgba(255,255,255,0.35)'); horns(g, 425, 80, 0.55, 'rgba(255,255,255,0.35)'); sun(g, 256, 205, 128); g.fillStyle = RED; g.fillRect(0, 392, CW, CH);
     g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.font = 'bold 50px sans-serif'; g.fillText('23-СЕНТЯБРЬ', 256, 470); g.font = 'bold 34px sans-serif'; ['КЫРГЫЗ', 'ТИЛИНИН КҮНҮ'].forEach((t, i) => g.fillText(t, 256, 522 + i * 44)); g.fillStyle = '#ffd35a'; g.fillRect(156, 600, 200, 5); });
   cell(7, () => { g.fillStyle = '#e3051b'; g.fillRect(0, 0, CW, CH); g.fillStyle = g.strokeStyle = '#ffc400'; g.save(); g.translate(256, 300); for (let i = 0; i < 40; i++) { g.save(); g.rotate(i * Math.PI / 20); g.beginPath(); g.moveTo(-7, -124); g.lineTo(0, -178); g.lineTo(7, -124); g.fill(); g.restore(); } g.beginPath(); g.arc(0, 0, 116, 0, 7); g.fill(); g.strokeStyle = '#e3051b'; g.lineWidth = 9; g.beginPath(); g.arc(0, 0, 90, 0, 7); g.stroke(); g.restore(); });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  const t = new THREE.CanvasTexture(fit(c)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
 // one cloth, w x h, its top left corner at (x, y): hangs from a bar, bellies a little, rucks at the ropes

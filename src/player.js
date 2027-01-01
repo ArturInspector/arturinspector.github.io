@@ -1,7 +1,7 @@
 import { height } from './terrain.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { draco } from './draco.js';
 import { PLAYER_CFG, lerp, lerpAngle, clamp } from './config.js';
 import { createCarShadowMaterial } from './shaders.js';
 import { cleanMintIdleClip, rebindMintToStandingFrame, fixMintLegWeights } from './peds.js';
@@ -197,7 +197,7 @@ export class PlayerController {
     this.lookSens = 1;
     this._skinSeq = 0;
     this._loader = new GLTFLoader();
-    this._loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
+    this._loader.setDRACOLoader(draco());
     this._tmpV1 = new THREE.Vector3();
     this._tmpV2 = new THREE.Vector3();
     this._tmpV3 = new THREE.Vector3();

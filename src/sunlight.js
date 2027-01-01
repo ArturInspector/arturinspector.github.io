@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LITE } from './phone.js';
+import { thinShadow } from './phoneMem.js';
 
 // Sunlight of the city: how strong the sky is against the sun, and sun shadows as far as the eye can see.
 // Both ride on a second directional light that is never evaluated as a light. Its colour is the tint of the diffuse sky
@@ -107,6 +108,7 @@ export class SunExtra {
     s.mapSize.set(SIZE, SIZE); s.radius = 1.4; s.bias = -0.00025; s.normalBias = 0.45;
     s.autoUpdate = false; s.needsUpdate = true;
     c.left = c.bottom = -HALF; c.right = c.top = HALF; c.near = 10; c.far = 2000;
+    if (LITE) thinShadow(THREE, s);
     look.scene.add(l, l.target);
     this.reset();
   }

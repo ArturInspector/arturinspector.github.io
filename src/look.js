@@ -11,11 +11,12 @@ import { LUTPass } from 'three/addons/postprocessing/LUTPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { LIGHT } from './comeback.js';
+import { LITE, thinShadow } from './phoneMem.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { LOOK_CFG, FX_CFG, clamp, lerp } from './config.js';
-import { LITE, RICH } from './phone.js';
+import { RICH } from './phone.js';
 import { winterSky } from './winterSky.js';
 import { goldenSky } from './goldenSky.js';
 import { sunsetSky } from './sunsetSky.js';
@@ -173,6 +174,13 @@ void main() {
   rt.texture.mapping = THREE.EquirectangularReflectionMapping;
   return rt.texture;
 }
+// three.js draws a sky off a cube with sides as high as the picture: 1024 px for a picture that has 512 px for each side. On a phone
+// that was 50 MB for nothing, and 17 MB more for the picture it was made of. So: a cube of the true size, and the picture goes.
+export function skyCube(renderer, tex) {
+  const rt = new THREE.WebGLCubeRenderTarget(tex.image.height / 2, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, depthBuffer: false }).fromEquirectangularTexture(renderer, tex);
+  tex.renderTarget?.dispose(); tex.dispose();
+  return rt.texture;
+}
 const ENV_W = LITE ? 1024 : 2048;   // phones: a quarter of the video memory, 6 instead of 25 MB for each sky
 const SKY_PAIR = ((q) => q.get('lite') === '1' && q.get('early') !== '0')(new URLSearchParams(globalThis.location?.search));
 
@@ -236,6 +244,7 @@ export class LookSystem {
     this.sun.shadow.camera.far = 520;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.035;
+    if (LITE) thinShadow(THREE, this.sun.shadow);
     scene.add(this.sun);
     scene.add(this.sun.target);
     this.sun.shadow.autoUpdate = false;                  // render() says when
@@ -384,16 +393,19 @@ export class LookSystem {
       '/assets/hdri/kloofendal_48d_partly_cloudy_puresky_2k.hdr',
     );
     this.envDay = this.reflection(dayTex);
-    this.skyDay = gradeSky(dayTex, LOOK_CFG.day.fogColor);
+    this.skyDay = this._back(gradeSky(dayTex, LOOK_CFG.day.fogColor));
     this.apply(this.evening);
   }
+
+  _back(tex) { return LITE ? skyCube(this.renderer, tex) : tex; }
+  _once(tex) { const env = this.reflection(tex); if (LITE) { tex.renderTarget?.dispose(); tex.dispose(); } return env; }      // a sky painted for the reflections alone
 
   // The evening sky is painted with the first evening, not at the start
   loadEvening() {
     this._eveningSky ??= (async () => {
       const E = LOOK_CFG.evening, west = sunDir(E.glowAzDeg, 1);
-      this.envEvening = this.reflection(sunsetSky(this.renderer, west, E.fogColor, false, true));
-      this.skyEvening = sunsetSky(this.renderer, west, E.fogColor, false, true, 2048);
+      this.envEvening = this._once(sunsetSky(this.renderer, west, E.fogColor, false, true));
+      this.skyEvening = this._back(sunsetSky(this.renderer, west, E.fogColor, false, true, 2048));
       await this.eveningHdri?.();   // fx.js
       if (this.evening) this.apply(true);
     })().catch((e) => { console.warn('Evening sky not loaded', e); this._eveningSky = null; });
@@ -702,17 +714,17 @@ export class LookSystem {
     this.scene.environment = (evening && this.envEvening) || this.envDay;
     this.scene.environmentIntensity = cfg.envIntensity * (1.0 - this.smog * 0.18);
     if (frost && this.skyDay) {
-      if (!this.skyFrost) { this.skyFrost = winterSky(this._sunVec); this.envFrost = this.reflection(winterSky(this._sunVec, 0.62)); }
+      if (!this.skyFrost) { this.skyFrost = this._back(winterSky(this._sunVec)); this.envFrost = this._once(winterSky(this._sunVec, 0.62)); }
       this.scene.background = this.skyFrost; this.scene.environment = this.envFrost;
     }
     if (this.clearSunset) {
-      this.skySunset ??= sunsetSky(this.renderer, this._sunVec, cfg.fogColor, true, false, RICH ? 1024 : 2048);
-      this.envSunset ??= this.reflection(sunsetSky(this.renderer, this._sunVec, cfg.fogColor, false));
+      this.skySunset ??= this._back(sunsetSky(this.renderer, this._sunVec, cfg.fogColor, true, false, RICH ? 1024 : 2048));
+      this.envSunset ??= this._once(sunsetSky(this.renderer, this._sunVec, cfg.fogColor, false));
       this.scene.background = this.skySunset; this.scene.environment = this.envSunset; this.scene.backgroundIntensity = 1;
     } else if (golden) {
       const key = this.snow > 0.3 ? 'skyGoldSnow' : 'skyGold';
-      this[key] ??= this.reflection(goldenSky(this._sunVec, false, this.snow));
-      this.scene.background = this.skyGoldBack ??= goldenSky(this._sunVec, true, 1);
+      this[key] ??= this._once(goldenSky(this._sunVec, false, this.snow));
+      this.scene.background = this.skyGoldBack ??= this._back(goldenSky(this._sunVec, true, 1));
       this.scene.environment = this[key]; this.scene.backgroundIntensity = 1; this.scene.environmentIntensity = cfg.envIntensity;
     }
     const d = golden ? 120 : frost ? 100 : this.highQuality ? 66 : 52, sc = this.sun.shadow.camera;   // low sun: long shadows need a wider box

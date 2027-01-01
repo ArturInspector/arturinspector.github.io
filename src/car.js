@@ -3,8 +3,8 @@ import { grade } from './terrain.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CAR_CFG, clamp, lerp } from './config.js';
+import { draco } from './draco.js';
 import { steadyLamps } from './cheapPixel.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { heroCar } from './fleet.js';
 import { kerb } from './chassis.js';
 import { Drive } from './drive.js';
@@ -55,7 +55,7 @@ export class PlayerCar {
 
   async setup(spawn) {
     const loader = new GLTFLoader();
-    loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
+    loader.setDRACOLoader(draco());
     const hero = this.hero = await heroCar(loader, this.shared, 'camry70', new THREE.Color().setRGB(0.70, 0.72, 0.74, THREE.SRGBColorSpace), [0.3, 0.45, 7, 0]);
     this.bodyTilt.add(hero.body);
 

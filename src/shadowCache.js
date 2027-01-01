@@ -45,7 +45,7 @@ export class ShadowCache {
   kept(like) {
     if (this.keep?.width === like.width) return this.keep;
     this.keep?.depthTexture.dispose(); this.keep?.dispose();
-    const t = this.keep = new THREE.WebGLRenderTarget(like.width, like.height), d = t.depthTexture = new THREE.DepthTexture(like.width, like.height, like.depthTexture.type);
+    const t = this.keep = new THREE.WebGLRenderTarget(like.width, like.height, { format: like.texture.format }), d = t.depthTexture = new THREE.DepthTexture(like.width, like.height, like.depthTexture.type);
     d.format = like.depthTexture.format; d.minFilter = d.magFilter = THREE.NearestFilter;
     this.renderer.initRenderTarget(t);
     return t;
