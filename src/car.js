@@ -14,6 +14,7 @@ import { humps } from './grip.js';
 import { lampColor } from './headlamp.js';
 import { Skids } from './skids.js';
 import { Dents } from './dents.js';
+import { SoftBus } from './softBus.js';
 import { getCarShadowParts } from './cars.js';
 
 const POWER = 430;      // of a headlamp, cd by the scale of this city
@@ -54,6 +55,7 @@ export class PlayerCar {
     this.drive = new Drive();
     this.skids = new Skids(scene);
     this.dents = new Dents(this);
+    this.soft = new SoftBus(this);      // the city bus bends as a whole instead (softBus.js)
     this.impact = new Impact(this);
     this.underfoot = null;                               // what the tyres stand on (underfoot.js)
     this._rev = false;
@@ -116,16 +118,16 @@ export class PlayerCar {
   }
 
   // everything that makes it this very car: the body with its dents, the wheels, the paint, what is broken
-  pack() { return { name: this.model, color: this.color, hero: this.hero, paint: this.paint, wheels: this.wheels, parts: this.dents.parts, sum: this.dents.sum, broken: this.broken, bent: this.bent, look: this.look, harm: this.harm, dead: this.dead }; }
+  pack() { return { name: this.model, color: this.color, hero: this.hero, paint: this.paint, wheels: this.wheels, parts: this.dents.parts, sum: this.dents.sum, soft: this.soft.save(), broken: this.broken, bent: this.bent, look: this.look, harm: this.harm, dead: this.dead }; }
   unpack(o) {
     const { hero } = o, I = hero.info, S = SPECS[o.name];
     this.hero = hero; this.model = o.name; this.spec = S; this.paint = o.paint; if (o.color !== undefined) this.color = o.color;
     this.bodyTilt.add(hero.body);
     this.wheels = o.wheels; for (const w of o.wheels) { this.root.add(w.pivot); w.pivot.position.copy(w.basePos); w.gy = undefined; w.climb = 0; }
-    this.size = { len: I.length, wid: I.width, W: Math.min(0.94, I.width / 2), END: I.length / 2 - 0.02 };
-    this.proxy.scale.set(Math.min(1.8, I.width - 0.06), I.height - 0.3, I.length - 0.26); this.proxy.position.set(0, I.height / 2 + 0.05, 0);
-    this.shadow.scale.set(0.98 * Math.min(1.08, I.width / 1.84), 1, (0.98 * I.length) / 4.885);
-    const v = this.speed; this.drive.use(S, I.hubs); this.impact.use(I, hero.geos, S.m, this.drive.IZ); this.drive.reset(v); this._sus = null; this.tumble?.reset(); this.air = this.high = this.vy = this._climb = this._rise = 0; this.dents.parts = o.parts || null; this.dents.ahead(2); this.dents.sum = o.sum || 0; this.dents.crushed = 0; this.broken = o.broken || null; this.bent = o.bent || null;
+    this.size = { len: I.length, wid: I.width, W: Math.min(I.bus ? 1.3 : 0.94, I.width / 2), END: I.length / 2 - 0.02 };
+    this.proxy.scale.set(Math.min(I.bus ? 2.6 : 1.8, I.width - 0.06), I.height - 0.3, I.length - 0.26); this.proxy.position.set(0, I.height / 2 + 0.05, 0);
+    this.shadow.scale.set(0.98 * Math.min(I.bus ? 1.5 : 1.08, I.width / 1.84), 1, (0.98 * I.length) / 4.885);
+    const v = this.speed; this.drive.use(S, I.hubs); this.impact.use(I, hero.geos, S.m, this.drive.IZ); this.drive.reset(v); this._sus = null; this.tumble?.reset(); this.air = this.high = this.vy = this._climb = this._rise = 0; this.dents.parts = o.parts || null; this.dents.ahead(2); this.dents.sum = o.sum || 0; this.dents.crushed = 0; this.soft.load(o.soft, I.bus); this.broken = o.broken || null; this.bent = o.bent || null;
     this.look = o.look || null; this.harm = o.harm || 0; this.dead = o.dead || false;
     this.headSpots.forEach((sp, i) => { if (sp.parent === this.bodyTilt) this._lampAt(sp, i ? 1 : -1); });
   }
@@ -147,7 +149,7 @@ export class PlayerCar {
   // as good as new: the sheet metal, the lamps, the engine
   mend() {
     if (this.dead && this.hero) for (const o of [...this.hero.body.children, ...this.wheels.map((w) => w.pivot)]) { o.visible = true; o.traverse((m) => { if (m.userData.was) { m.material = m.userData.was; m.userData.was = null; } }); }      // was burnt out (blast.js)
-    this.dents.mend(); this.broken = null; this.bent = null; this.look = null; this.hero?.dirty(0.3); this.harm = 0; this.dead = false; this.wear?.mend(); }
+    this.dents.mend(); this.soft.mend(); this.broken = null; this.bent = null; this.look = null; this.hero?.dirty(0.3); this.harm = 0; this.dead = false; this.wear?.mend(); }
 
   // v m/s: with the wheels and the gearbox already at that speed
   reset(v = 0) { this.drive.reset(v); this._rev = false; }
@@ -249,7 +251,7 @@ export class PlayerCar {
     if (this.shadow) this.shadow.position.y = 0.025 - this.high;
     if (this.vy > 0 || pos.y > (g + mean) / 2) return pos.y;
     const v = -this.vy, T = this.air, d = Math.hypot(pos.x - this._from[0], pos.z - this._from[1]); pos.y = mean; this._gy = mean; this._climb = 0; this.air = 0; this.high = 0; if (this.shadow) this.shadow.position.y = 0.025; for (const w of this.wheels) w.gy = undefined;
-    s.y = mean + 0.05; s.vy = -Math.min(4.5, v) * 0.9; this.jolt = v * 0.10; this.vx *= 1 - Math.min(0.12, v * 0.012); this.vz *= 1 - Math.min(0.12, v * 0.012); this.onLand?.(v, T, d); this.tumble?.land(v, T); return mean;
+    s.y = mean + 0.05; s.vy = -Math.min(4.5, v) * 0.9; this.jolt = v * 0.10; this.vx *= 1 - Math.min(0.12, v * 0.012); this.vz *= 1 - Math.min(0.12, v * 0.012); this.onLand?.(v, T, d); this.soft.land(v); this.tumble?.land(v, T); return mean;
   }
 
   // Wheels against kerbs. Climbing 15 cm takes about 0.7 of what the wheel carries for a quarter of a metre: from a standstill the
@@ -317,7 +319,7 @@ export class PlayerCar {
     if (thr && vWas > -0.8) this._rev = false; else if (rev && vWas < 0.8) this._rev = true;
     const back = this._rev, gas = back ? rev : thr, stop = back ? thr : rev, idle = !this.active || (!gas && !stop && Math.abs(vWas) < 0.6);
     const inp = this._inp ??= {};
-    inp.thr = gas && !foot && !this.dead ? 1 - 0.55 * clamp((this.harm - 55) / 40, 0, 1) : 0;   // a beaten engine pulls worse
+    inp.thr = gas && !foot && !this.dead ? 1 - 0.55 * clamp((this.harm - 70) / 30, 0, 1) : 0;   // a beaten engine pulls worse
     inp.brk = stop || foot ? 1 : idle ? 0.4 : 0; inp.hand = hand; inp.dir = back ? -1 : 1; inp.steer = steerIn;
     const lamp = stop || foot ? 1 : 0;
     const slope = this.active && (gas || this.speed > 0.4) ? grade(here.x, here.z, fx, fz) : 0;
@@ -330,7 +332,7 @@ export class PlayerCar {
 
     // Step + contacts, by the outline of this very car (impact.js): a corner hit turns it, a graze only rubs, a lighter one is thrown aside
     const pos = this.root.position; let impactAmt = this.air || over ? 0 : this._kerbs(dt);
-    this.rub = null; this.dents.step(dt);
+    this.rub = null; this.dents.step(dt); this.soft.step(dt);
     const H = this.impact.hull, bits = Math.max(1, Math.ceil((this.speed * dt) / 0.5));     // at 300 km/h a frame is two metres long: no wall is skipped
     for (let i = 0; i < bits; i++) {
       pos.x += (this.vx * dt) / bits;
@@ -366,10 +368,11 @@ export class PlayerCar {
       this._spin[i] += this.drive.w[i].om * dt;
       w.pivot.rotation.order = 'ZYX';      // the roll of a car going over (tumble.js) is the outermost turn
       w.pivot.rotation.z = phi;
-      w.pivot.rotation.y = w.front ? this.steer : 0;
+      w.pivot.rotation.y = (w.front ? this.steer : 0) + (w.oyaw || 0);
       w.pivot.rotation.x = this._spin[i];
       const wy = w.basePos.y + clamp(w.gy - this.root.position.y, this.air ? -0.9 : -0.16, this.air ? 0.9 : 0.16) - (this.flat?.[i] ? 0.045 : 0);      // a cut tyre: on the rim
-      w.pivot.position.x = w.basePos.x * cp - wy * sp; w.pivot.position.y = phi ? w.basePos.x * sp + wy * cp + up : wy;
+      const bx = w.basePos.x + (w.ox || 0);      // a bent bus carries its wheels with it
+      w.pivot.position.x = bx * cp - wy * sp; w.pivot.position.y = phi ? bx * sp + wy * cp + up : wy; if (w.oz !== undefined) w.pivot.position.z = w.basePos.z + w.oz;
     }
 
     // rubber: dark on dry asphalt, faint in the wet, a scrape through snow

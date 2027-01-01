@@ -797,10 +797,11 @@ export class PlayerController {
       // GTA V style low heroic chase framing: Camry anchors lower third, horizon at upper 35-40%
       const ahead = clamp(spd * 0.14, 0.0, 2.2);
       tgtX = this.car.position.x + Math.sin(this.car.yaw) * ahead;
-      tgtY = this.car.position.y + 1.56;
+      const big = Math.max(0, (this.car.size?.len || 4.6) - 5.6);      // a bus: the camera stands further back and higher, or it would sit among the seats
+      tgtY = this.car.position.y + 1.56 + big * 0.28;
       tgtZ = this.car.position.z + Math.cos(this.car.yaw) * ahead;
       pitch = clamp(this.camPitch, -0.38, 0.12) - 0.02;
-      targetDist = clamp(PLAYER_CFG.camSpringCar + this._zoomOffset, 4.8, 10.5);
+      targetDist = clamp(PLAYER_CFG.camSpringCar + this._zoomOffset, 4.8, 10.5) + big * 1.15;
       targetFov = PLAYER_CFG.camFov + clamp(spd * 0.42, 0, PLAYER_CFG.camFovBoost);
       dampRate = 9.5;
     } else if (this.biking && this.bike) {

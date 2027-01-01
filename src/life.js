@@ -15,7 +15,7 @@ import { drawPlate } from './plates.js';
 // - 60 AI cars (incl. green Zhongtong CNG buses) recycled into 80–260m ring around player
 // - 70 animated pedestrians recycled into 40–130m ring; far ones freeze mixers & shadows!
 const Q = new URLSearchParams(globalThis.location?.search || ''), THRIFT = Q.get('lite') === '1' && Q.get('thrift') !== '0';   // phones: a car beyond 80 m thinks every other frame, for two
-const CAR_COUNT = Number(Q.get('cars')) || (Q.get('lite') === '1' ? 30 : 76);   // ?cars=N. Was 46 and 124: the avenues read as a jam
+const CAR_COUNT = Number(Q.get('cars')) || (Q.get('lite') === '1' ? 24 : 58);   // ?cars=N. Was 46 and 124, then 30 and 76: the avenues read as a jam
 // how often a car set down on a street of this kind stays there: the avenues are full, the lanes between houses are not
 const BUSY = { primary: 1, secondary: 0.8, primary_link: 0.5, secondary_link: 0.5, tertiary: 0.5, residential: 0.13, living_street: 0.08, unclassified: 0.15 };
 const PED_COUNT = 70;
@@ -358,6 +358,7 @@ export class StreetLife {
       const node = new THREE.Group();
       const vis = proto.scene.clone(true);
       let paint = randomPaint(this.rng);
+      if (isBus && entry.fleet) { const q = mix.next(); paint = q < 0.7 ? [0.05, 0.42, 0.16] : q < 0.86 ? [0.86, 0.62, 0.04] : [0.04, 0.24, 0.58]; }      // the city buses are green, a few yellow and blue
       if (marsh) { const q = mix.next(); paint = q < 0.85 ? [0.86, 0.86, 0.84] : q < 0.93 ? [0.62, 0.64, 0.66] : [0.30, 0.05, 0.07]; }   // nearly all of them are white
       const exColor = EXOTIC_PAINTS[i % EXOTIC_PAINTS.length];
       let exMat = null;
@@ -427,7 +428,7 @@ export class StreetLife {
 
       const shadowMesh = new THREE.Mesh(sh.geo, sh.mat);
       shadowMesh.position.y = 0.03;
-      if (isBus) shadowMesh.scale.set(1.15, 1, 1.95);
+      if (isBus) shadowMesh.scale.set(entry.fleet ? 1.4 : 1.15, 1, entry.fleet ? (entry.length || 12) / 4.7 : 1.95);
       if (marsh) shadowMesh.scale.set(1.05, 1, 1.16);
       node.add(shadowMesh);
 

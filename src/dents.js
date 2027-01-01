@@ -41,6 +41,7 @@ export class Dents {
   // the blow: where it came, metres to the left and ahead of the middle, the way it pushes (nx, nz of the world), how hard, m/s
   hit(lx, lz, nx, nz, speed) {
     if (speed < 2.6 || (this.t > 0 && speed < this.last * 1.3)) return null;
+    if (this.car.soft?.on) { this.t = 0.18; this.last = speed; return this.car.soft.hit(lx, lz, nx, nz, speed); }      // the bus does not dent, it bends (softBus.js)
     if (!this.parts && !this._take()) return null;
     this.t = 0.18; this.last = speed;
     const { W, END } = this.car.size, c = Math.cos(this.car.yaw), s = Math.sin(this.car.yaw), dx = c * nx - s * nz, dz = s * nx + c * nz;

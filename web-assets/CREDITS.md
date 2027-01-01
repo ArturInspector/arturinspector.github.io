@@ -109,6 +109,23 @@ Downloaded 2026-12-24 as glb, unchanged; clothes are recoloured at runtime.
 | fleet/mo_ybr*.glb.gz | Yamaha YBR 125 (мотоцикл) | Peter Tilley | https://sketchfab.com/3d-models/125cc-naked-motorcycle-c8c2a4c00c464c99969b1fc7503b14d2 |
 | fleet/mo_fz09*.glb.gz | Yamaha MT-09 (мотоцикл) | Jamie Hamel-Smith | https://sketchfab.com/3d-models/three-cylinder-naked-street-bike-0897a975845647919728095d117a6255 |
 | fleet/mo_panigale*.glb.gz | Ducati Panigale V4 (мотоцикл) | ROY | https://sketchfab.com/3d-models/ducati-panigale-v4-47f87e3d70f644289e34cbff91255d0c |
+| fleet/aventador*.glb.gz | Lamborghini Aventador LP750-4 SV | Hari Prasath R | https://sketchfab.com/3d-models/lamborghini-aventador-lp750-4-sv-fec3fec276d240f6b8a660e2a7874435 |
+| fleet/centenario*.glb.gz | Lamborghini Centenario LP-770 | SDC PERFORMANCE | https://sketchfab.com/3d-models/lamborghini-centenario-lp-770-interior-sdc-d679af35b5694301a185c7454a700c73 |
+| fleet/sian*.glb.gz | Lamborghini Sián FKP 37 | Hari Prasath R | https://sketchfab.com/3d-models/2020-lamborghini-sian-fkp-37-texture-reupload-f59fafa2f66841988cd35a089c3067ca |
+| fleet/countach*.glb.gz | Lamborghini Countach LP500 S | SDC PERFORMANCE | https://sketchfab.com/3d-models/lamborghini-countach-lp500s-special-500k-views-32e9ee8d129e4c2992e1753b4fc3094c |
+| fleet/chiron*.glb.gz | Bugatti Chiron Pur Sport | crxw.cgi | https://sketchfab.com/3d-models/20-bugatti-chiron-pursport-widebody-ec42872c0e974f0087af9fe113c34e67 |
+| fleet/veyron*.glb.gz | Bugatti Veyron 16.4 Super Sport | andikapratamaw | https://sketchfab.com/3d-models/bugatti-veyron-164-super-sport-lowpoly-0ee4c65face949efa4500deb17c79150 |
+| fleet/m720s*.glb.gz | McLaren 720S | Andrew Deltoro | https://sketchfab.com/3d-models/mclaren-720s-ac20678eb5fc451a98de7ae6b42e66c7 |
+| fleet/gt3*.glb.gz | Porsche 911 GT3 | ChevroletSS | https://sketchfab.com/3d-models/porsche-911-gt3-78d5c47ab2554c2592b7e499179a0792 |
+| fleet/gtr*.glb.gz | Nissan GT-R (2018) | Tanvir.Ahmed | https://sketchfab.com/3d-models/nissan-gtr-2018-e595ef868dd94f77b83c332f9d5c6f5d |
+| fleet/r8*.glb.gz | Audi R8 | IPfuentes | https://sketchfab.com/3d-models/audi-r8-3d-model-d999506c52cf4313aad5220f4af2da6c |
+| fleet/c8*.glb.gz | Chevrolet Corvette C8 Stingray | Hari Prasath R | https://sketchfab.com/3d-models/2019-chevrolet-corvette-c8-stingray-790c40ccff6843eab0b7b4bd18421ff8 |
+| fleet/challenger*.glb.gz | Dodge Challenger SRT | SDC PERFORMANCE | https://sketchfab.com/3d-models/free-dodge-challenger-srt-38a1fd572beb433fa2d26d8c1070c8fa |
+| fleet/supra*.glb.gz | Toyota Supra (Mk4) | Willy Decarpentrie | https://sketchfab.com/3d-models/toyota-supra-d316c7fee53d42208c391ea5693ae252 |
+| fleet/rx7*.glb.gz | Mazda RX-7 FD | Lexyc16 | https://sketchfab.com/3d-models/mazda-rx-7-fd-d35ff630df614771b82e7b2f59035b1e |
+| fleet/nsx*.glb.gz | Honda NSX (1990) | Lexyc16 | https://sketchfab.com/3d-models/honda-nsx-1990-1cc15628a00a4739a6b6c01128927c8d |
+| fleet/zonda*.glb.gz | Pagani Zonda Revolución | Yuniesque | https://sketchfab.com/3d-models/pagani-zonda-revolucion-86a9a131abc74ceea43608851c759cc6 |
+| fleet/bus*.glb.gz | городской автобус («Generic Town Bus»; перекрашен в зелёный, жёлтый и синий с белой полосой) | own.guest | https://sketchfab.com/3d-models/generic-town-bus-14fe03d792914d51b6c6250b393c44fd |
 
 ## fleet: маршрутка
 | Файл | Что | Происхождение | Лицензия |

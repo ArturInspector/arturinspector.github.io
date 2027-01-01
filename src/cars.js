@@ -206,13 +206,14 @@ export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
     return [];
   }
   const fleet = await loadFleet(loader, shared);
-  metas = metas.filter((m) => !fleet.has(m.name));
-  const lib = [...fleet.values()].map((f) => ({ name: f.name, ...f.info, isBus: false, isExotic: Boolean(f.info.sport), fleet: f, levels: f.levels, farParts: f.levels.at(-1).parts }));
+  const OLD = fleet.has('bus') ? ['bus_zhongtong', 'yutong_cng'] : [];      // the city bus of the fleet stands in for the two old ones
+  metas = metas.filter((m) => !fleet.has(m.name) && !OLD.includes(m.name));
+  const lib = [...fleet.values()].map((f) => ({ name: f.name, ...f.info, isBus: Boolean(f.info.bus), isExotic: Boolean(f.info.sport), fleet: f, levels: f.levels, farParts: f.levels.at(-1).parts }));
   // every file is asked for at once: one after another they take a round trip each
   const early = new Map(), first = (url) => { const p = loader.loadAsync(url); p.catch(() => {}); early.set(url, p); };
   const take = (url) => { const p = early.get(url); early.delete(url); return p || loader.loadAsync(url); };
   for (const m of metas) first(READY_CAR_OVERRIDES[m.name] || m.lods?.[2] || m.lods?.[1] || m.lods?.[0]);
-  for (const e of EXTRA_BISHKEK_FLEET) if (!e.isExotic) first(e.trafficUrl);
+  for (const e of EXTRA_BISHKEK_FLEET) if (!e.isExotic && !OLD.includes(e.name)) first(e.trafficUrl);
   for (const meta of metas) {
     try {
       const lodUrls = meta.lods || [];
@@ -241,6 +242,7 @@ export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
     }
   }
   for (const extra of EXTRA_BISHKEK_FLEET) {
+    if (OLD.includes(extra.name)) continue;
     if (extra.isExotic) {
       // Exotics stay as full articulated multi-mesh traffic prototypes (with native spinning wheels + clearcoat PBR!)
       lib.push({ ...extra, midParts: [], farParts: [] });

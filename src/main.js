@@ -1021,6 +1021,7 @@ async function boot() {
   car.onTumble = (what, a, face) => {
     const p = car.root.position;
     if (what === 'slam') {
+      car.soft.slam(face, a);      // the bus: the roof comes down, the body twists
       if (face === 'wheels') { chaos.sfx.punch(p.x, p.z, clamp(a * 0.2, 0.3, 1)); return; }
       chaos.sfx.crack('metal', p.x, p.z, clamp(a * 0.25, 0.4, 1)); player.addShake(Math.min(0.3, a * 0.05));
       fx.sparks(p.x, p.y + 0.15, p.z, car.vx, car.vz, Math.min(30, Math.round(a * 5)), 2);

@@ -88,5 +88,66 @@ Object.assign(SPECS, {
     loose: 0.40, grip: 1.12, cda: 0.5 * 1.2 * 0.34 * 2.1, df: 0.4, dive: 0.0026, roll: 0.0038, ride: 1.6, brake: [2800, 1400], lsd: 1200, tint: 0.3, voice: 1.08,
     colors: [as('blue', [0.02, 0.12, 0.56]), as('silver'), as('white'), as('black'), as('violet'), as('orange')] }),
 });
+// more of the fast ones: each with its own weight, gearbox, driven wheels and engine (eng: what engineSynth.js builds its sound from)
+const V12 = [3.91, 2.44, 1.81, 1.46, 1.19, 0.97, 0.84], SSG = [3.98, 2.61, 1.91, 1.48, 1.16, 0.91, 0.69];
+Object.assign(SPECS, {
+  aventador: car({ name: 'Lamborghini Aventador SV', m: 1700, front: 0.43, cg: 0.42, pull: 0.30, gears: V12, rev: 2.93, final: 3.0, vmax: 350, tq: [[900, 340], [2000, 500], [3500, 600], [5500, 690], [7000, 670], [8400, 627], [8700, 500], [8850, 0]], line: 8400, cruise: 2300, shift: 0.06, inertia: 0.17, dct: 1,
+    loose: 0.26, grip: 1.28, cda: 0.5 * 1.2 * 0.36 * 2.08, df: 1.2, dive: 0.0013, roll: 0.0020, ride: 2.15, brake: [3400, 2200], lsd: 1600, tint: 0.55, voice: 1.45,
+    colors: [as('red', [0.72, 0.03, 0.02]), as('yellow'), as('white'), as('black'), as('lime'), as('blue', [0.02, 0.16, 0.55])] }),
+  centenario: car({ name: 'Lamborghini Centenario', m: 1690, front: 0.43, cg: 0.41, pull: 0.30, gears: V12, rev: 2.93, final: 3.0, vmax: 350, tq: [[900, 340], [2000, 505], [3500, 605], [5500, 690], [7000, 675], [8500, 636], [8750, 500], [8900, 0]], line: 8500, cruise: 2300, shift: 0.055, inertia: 0.17, dct: 1,
+    loose: 0.27, grip: 1.32, cda: 0.5 * 1.2 * 0.39 * 2.08, df: 1.7, dive: 0.0012, roll: 0.0018, ride: 2.25, brake: [3500, 2250], lsd: 1650, tint: 0.5, voice: 1.45,
+    colors: [as('graphite', [0.10, 0.10, 0.11]), as('silver'), as('white'), as('yellow'), as('red'), as('sky')] }),
+  sian: car({ name: 'Lamborghini Sián', m: 1770, front: 0.43, cg: 0.42, pull: 0.30, gears: V12, rev: 2.93, final: 3.0, vmax: 355, tq: [[900, 380], [2000, 540], [3500, 640], [5500, 705], [6750, 720], [8500, 650], [8750, 520], [8900, 0]], line: 8500, cruise: 2300, shift: 0.05, inertia: 0.17, dct: 1,
+    loose: 0.25, grip: 1.30, cda: 0.5 * 1.2 * 0.37 * 2.1, df: 1.4, dive: 0.0013, roll: 0.0020, ride: 2.15, brake: [3500, 2250], lsd: 1600, tint: 0.55, voice: 1.45,
+    colors: [as('green', [0.10, 0.28, 0.10]), as('bronze', [0.45, 0.33, 0.12]), as('white'), as('black'), as('violet'), as('orange')] }),
+  countach: car({ name: 'Lamborghini Countach LP500 S', m: 1570, front: 0.42, cg: 0.44, pull: 0, gears: [2.256, 1.769, 1.31, 0.99, 0.775], rev: 2.13, final: 4.09, vmax: 290, tq: [[900, 240], [2000, 330], [3500, 390], [4500, 410], [6000, 395], [7000, 376], [7600, 330], [7900, 0]], line: 7400, cruise: 2400, shift: 0.24, inertia: 0.19, dct: 1,
+    loose: 0.62, grip: 1.08, cda: 0.5 * 1.2 * 0.42 * 1.85, df: 0.3, dive: 0.0024, roll: 0.0034, ride: 1.6, brake: [2500, 1500], lsd: 900, tint: 0.3, voice: 1.2,
+    colors: [as('white'), as('red', [0.70, 0.02, 0.02]), as('black'), as('yellow'), as('blue', [0.02, 0.10, 0.45]), as('orange')] }),
+  chiron: car({ name: 'Bugatti Chiron Pur Sport', m: 2030, front: 0.44, cg: 0.44, pull: 0.35, gears: [3.60, 2.45, 1.82, 1.42, 1.13, 0.92, 0.766], rev: 2.9, final: 3.2, vmax: 350, tq: [[900, 500], [1500, 1050], [2000, 1600], [6000, 1600], [6700, 1572], [6900, 1380], [7050, 0]], line: 6750, cruise: 1700, shift: 0.07, inertia: 0.26, dct: 1,
+    loose: 0.22, grip: 1.34, cda: 0.5 * 1.2 * 0.40 * 2.07, df: 1.7, dive: 0.0013, roll: 0.0019, ride: 2.1, brake: [4300, 2700], lsd: 1800, tint: 0.55, voice: 0.75,
+    colors: [as('blue', [0.03, 0.16, 0.50], [0.014, 0.014, 0.016]), as('white', undefined, [0.014, 0.014, 0.016]), as('red', undefined, [0.014, 0.014, 0.016]), as('yellow', undefined, [0.014, 0.014, 0.016]), as('sky', undefined, [0.02, 0.06, 0.22]), as('black', undefined, [0.24, 0.25, 0.26])] }),
+  veyron: car({ name: 'Bugatti Veyron Super Sport', m: 1920, front: 0.45, cg: 0.45, pull: 0.38, gears: [3.50, 2.40, 1.77, 1.37, 1.09, 0.87, 0.68], rev: 2.9, final: 3.08, vmax: 415, tq: [[900, 450], [1500, 900], [2200, 1300], [3000, 1500], [5000, 1500], [6400, 1317], [6600, 1150], [6750, 0]], line: 6450, cruise: 1700, shift: 0.09, inertia: 0.26, dct: 1,
+    loose: 0.20, grip: 1.26, cda: 0.5 * 1.2 * 0.36 * 2.07, df: 0.9, dive: 0.0015, roll: 0.0022, ride: 1.9, brake: [4200, 2600], lsd: 1700, tint: 0.55, voice: 0.75,
+    colors: [as('orange', [0.86, 0.26, 0.01], [0.014, 0.014, 0.016]), as('black', undefined, [0.45, 0.02, 0.02]), as('white', undefined, [0.03, 0.14, 0.45]), as('silver', undefined, [0.014, 0.014, 0.016]), as('red', undefined, [0.014, 0.014, 0.016]), as('sky', undefined, [0.02, 0.06, 0.22])] }),
+  m720s: car({ name: 'McLaren 720S', m: 1500, front: 0.42, cg: 0.41, pull: 0, gears: SSG, rev: 2.8, final: 3.31, vmax: 341, tq: [[900, 300], [2000, 520], [3000, 650], [4500, 740], [5500, 770], [6500, 770], [7500, 675], [8200, 590], [8500, 0]], line: 8100, cruise: 2200, shift: 0.06, inertia: 0.14, dct: 1,
+    loose: 0.34, grip: 1.32, cda: 0.5 * 1.2 * 0.35 * 1.98, df: 1.4, dive: 0.0013, roll: 0.0019, ride: 2.1, brake: [3400, 2100], lsd: 1300, tint: 0.5, voice: 1.1,
+    colors: [as('orange', [0.88, 0.32, 0.01]), as('sky', [0.05, 0.40, 0.72]), as('white'), as('black'), as('violet'), as('lime')] }),
+  gt3: car({ name: 'Porsche 911 GT3 RS', m: 1510, front: 0.39, cg: 0.44, pull: 0, gears: [3.75, 2.38, 1.72, 1.34, 1.11, 0.96, 0.84], rev: 3.42, final: 4.19, vmax: 312, tq: [[900, 250], [2500, 375], [4000, 425], [6000, 470], [7500, 455], [8250, 443], [8800, 395], [9000, 345], [9150, 0]], line: 8850, cruise: 2300, shift: 0.06, inertia: 0.11, dct: 1,
+    loose: 0.36, grip: 1.38, cda: 0.5 * 1.2 * 0.36 * 2.07, df: 2.0, dive: 0.0012, roll: 0.0018, ride: 2.3, brake: [3300, 2300], lsd: 1500, tint: 0.35, voice: 1.5,
+    colors: [as('lime', [0.36, 0.62, 0.03]), as('white'), as('orange', [0.86, 0.28, 0.01]), as('violet', [0.32, 0.06, 0.50]), as('silver'), as('black')] }),
+  gtr: car({ name: 'Nissan GT-R', m: 1830, front: 0.54, cg: 0.48, pull: 0.30, gears: [4.056, 2.301, 1.595, 1.248, 1.001, 0.796], rev: 3.38, final: 3.7, vmax: 315, tq: [[900, 250], [2000, 430], [3300, 637], [5800, 637], [6800, 588], [7000, 540], [7150, 0]], line: 6900, cruise: 2000, shift: 0.08, inertia: 0.16, dct: 1,
+    loose: 0.24, grip: 1.26, cda: 0.5 * 1.2 * 0.26 * 2.3, df: 0.5, dive: 0.0020, roll: 0.0030, ride: 1.8, brake: [3700, 2200], lsd: 1500, off: 0.1, tint: 0.5, voice: 1.0,
+    colors: [as('silver', [0.50, 0.52, 0.55]), as('white'), as('black'), as('red', [0.55, 0.02, 0.02]), as('blue', [0.02, 0.14, 0.50]), as('orange')] }),
+  r8: car({ name: 'Audi R8 V10', m: 1700, front: 0.44, cg: 0.44, pull: 0.25, gears: [4.373, 2.709, 1.925, 1.502, 1.239, 1.035], rev: 3.71, final: 3.08, vmax: 316, tq: [[900, 270], [2000, 380], [3500, 450], [5000, 505], [6500, 530], [8000, 461], [8500, 400], [8700, 0]], line: 8300, cruise: 2300, shift: 0.14, inertia: 0.14, dct: 1,
+    loose: 0.28, grip: 1.22, cda: 0.5 * 1.2 * 0.36 * 2.0, df: 0.5, dive: 0.0018, roll: 0.0026, ride: 1.9, brake: [3200, 2000], lsd: 1300, tint: 0.5, voice: 1.4,
+    colors: [as('silver'), as('white'), as('red', [0.60, 0.02, 0.02]), as('black'), as('blue', [0.02, 0.18, 0.55]), as('yellow')] }),
+  c8: car({ name: 'Chevrolet Corvette C8', m: 1730, front: 0.40, cg: 0.45, pull: 0, gears: [2.91, 1.76, 1.22, 0.88, 0.65, 0.51, 0.40, 0.33], rev: 2.5, final: 5.17, vmax: 296, tq: [[800, 330], [2000, 500], [3500, 580], [5150, 637], [6000, 600], [6450, 546], [6600, 500], [6750, 0]], line: 6500, cruise: 1700, shift: 0.09, inertia: 0.18, dct: 1,
+    loose: 0.40, grip: 1.24, cda: 0.5 * 1.2 * 0.32 * 2.05, df: 0.6, dive: 0.0018, roll: 0.0027, ride: 1.85, brake: [3300, 2000], lsd: 1300, tint: 0.5, voice: 0.68,
+    colors: [as('red', [0.66, 0.03, 0.03]), as('yellow'), as('white'), as('black'), as('blue', [0.02, 0.20, 0.60]), as('orange')] }),
+  challenger: car({ name: 'Dodge Challenger SRT Hellcat', m: 2100, front: 0.57, cg: 0.54, pull: 0, gears: [4.71, 3.14, 2.10, 1.67, 1.29, 1.0, 0.84, 0.67], rev: 3.3, final: 2.62, vmax: 320, tq: [[800, 450], [2000, 700], [3500, 830], [4800, 881], [6000, 839], [6200, 780], [6350, 0]], line: 6100, cruise: 1600, shift: 0.16, inertia: 0.24,
+    loose: 0.64, grip: 1.06, cda: 0.5 * 1.2 * 0.38 * 2.42, df: 0.2, dive: 0.0040, roll: 0.0058, ride: 1.2, brake: [3700, 1800], lsd: 1200, tint: 0.5, voice: 0.62,
+    colors: [as('violet', [0.30, 0.04, 0.46]), as('red', [0.62, 0.02, 0.02]), as('black'), as('white'), as('orange'), as('green', [0.05, 0.34, 0.08])] }),
+  supra: car({ name: 'Toyota Supra Mk4', m: 1590, front: 0.53, cg: 0.49, pull: 0, gears: [3.827, 2.36, 1.685, 1.312, 1.0, 0.793], rev: 3.28, final: 3.133, vmax: 285, tq: [[800, 180], [2000, 320], [3000, 400], [4000, 441], [5000, 430], [5600, 414], [6500, 350], [6800, 300], [6950, 0]], line: 6600, cruise: 2100, shift: 0.18, inertia: 0.15, dct: 1,
+    loose: 0.52, grip: 1.10, cda: 0.5 * 1.2 * 0.32 * 2.0, df: 0.5, dive: 0.0028, roll: 0.0040, ride: 1.5, brake: [2900, 1500], lsd: 1000, tint: 0.4, voice: 1.0,
+    colors: [as('orange', [0.86, 0.30, 0.01]), as('white'), as('black'), as('red', [0.58, 0.02, 0.02]), as('silver'), as('yellow')] }),
+  rx7: car({ name: 'Mazda RX-7', m: 1360, front: 0.50, cg: 0.46, pull: 0, gears: [3.483, 2.015, 1.391, 1.0, 0.719], rev: 3.29, final: 4.1, vmax: 255, tq: [[900, 140], [2500, 230], [3500, 285], [5000, 314], [6500, 303], [7500, 270], [8000, 235], [8150, 0]], line: 7700, cruise: 2500, shift: 0.18, inertia: 0.08, dct: 1,
+    loose: 0.50, grip: 1.12, cda: 0.5 * 1.2 * 0.31 * 1.8, df: 0.4, dive: 0.0026, roll: 0.0038, ride: 1.6, brake: [2600, 1350], lsd: 1000, tint: 0.4, voice: 1.5,
+    colors: [as('red', [0.62, 0.02, 0.02]), as('yellow'), as('white'), as('black'), as('blue', [0.02, 0.12, 0.50]), as('silver')] }),
+  nsx: car({ name: 'Honda NSX', m: 1450, front: 0.42, cg: 0.45, pull: 0, gears: [3.071, 1.727, 1.23, 0.967, 0.771], rev: 3.19, final: 4.062, vmax: 270, tq: [[900, 170], [2500, 235], [4000, 260], [5400, 284], [6500, 278], [7300, 263], [8000, 235], [8150, 0]], line: 7800, cruise: 2300, shift: 0.18, inertia: 0.10, dct: 1,
+    loose: 0.44, grip: 1.14, cda: 0.5 * 1.2 * 0.32 * 1.78, df: 0.3, dive: 0.0024, roll: 0.0035, ride: 1.65, brake: [2600, 1500], lsd: 1000, tint: 0.4, voice: 1.35,
+    colors: [as('red', [0.64, 0.02, 0.02]), as('white'), as('black'), as('silver'), as('yellow'), as('blue', [0.02, 0.14, 0.48])] }),
+  zonda: car({ name: 'Pagani Zonda Revolución', m: 1150, front: 0.46, cg: 0.38, pull: 0, gears: [2.86, 2.08, 1.60, 1.28, 1.06, 0.90], rev: 2.6, final: 3.4, vmax: 350, tq: [[1000, 380], [2500, 560], [4000, 660], [5800, 730], [7000, 722], [8000, 702], [8200, 640], [8350, 0]], line: 8050, cruise: 2600, shift: 0.03, inertia: 0.12, dct: 1,
+    loose: 0.32, grip: 1.50, cda: 0.5 * 1.2 * 0.45 * 2.0, df: 3.0, dive: 0.0009, roll: 0.0014, ride: 2.6, brake: [3600, 2400], lsd: 1800, tint: 0.3, voice: 1.5,
+    colors: [as('blue', [0.02, 0.10, 0.40]), as('white'), as('black'), as('red', [0.60, 0.02, 0.02]), as('silver'), as('violet')] }),
+  // a twelve-metre city bus: heavy, slow, a diesel six at the back, air brakes, long overhangs and a wide turn
+  bus: car({ name: 'Автобус', m: 12000, front: 0.36, cg: 1.15, pull: 0, gears: [3.36, 1.91, 1.42, 1.0, 0.72, 0.62], rev: 4.24, final: 4.88, vmax: 95, tq: [[600, 480], [1000, 800], [1300, 950], [1700, 950], [2100, 800], [2300, 640], [2500, 0]], line: 2100, cruise: 1200, shift: 0.6, inertia: 1.4,
+    loose: 0.03, grip: 0.82, cda: 0.5 * 1.2 * 0.62 * 7.2, dive: 0.0050, roll: 0.0090, ride: 0.9, brake: [11000, 9000], tint: 0.25, voice: 0.45,
+    colors: [as('green', [0.05, 0.42, 0.16], [0.86, 0.86, 0.84]), as('yellow', [0.86, 0.62, 0.04], [0.86, 0.86, 0.84]), as('blue', [0.04, 0.24, 0.58], [0.86, 0.86, 0.84]), as('red', [0.62, 0.04, 0.04], [0.86, 0.86, 0.84]), as('white', undefined, [0.05, 0.42, 0.16])] }),
+});
+// which engine each of the fast ones has: cylinders, firing order, exhaust
+const ENG = { huracan: 'lam_v10', r8: 'lam_v10', veneno: 'lam_v12', aventador: 'lam_v12', centenario: 'lam_v12', sian: 'lam_v12', countach: 'lam_v12c', zonda: 'amg_v12', chiron: 'bug_w16', veyron: 'bug_w16', p1: 'mcl_v8', m720s: 'mcl_v8',
+  amggt: 'amg_v8', g63: 'amg_v8', x6m: 'bmw_v8', m3gtr: 'gtr_v8', mustang: 'us_v8', c8: 'us_v8', challenger: 'hemi_sc', p930: 'por_f6t', gt3: 'por_f6', e46: 'bmw_i6', m2: 'bmw_i6t', r34: 'jz_i6t', supra: 'jz_i6t', gtr: 'vr_v6t', nsx: 'nsx_v6', rx7: 'rot2' };
+for (const [k, e] of Object.entries(ENG)) SPECS[k].eng = e;
 // dear and fast ones after the everyday ones
-export const GARAGE = ['camry70', 'fit2009', 'nexia', 'vaz2104', 'damas', 'marshrutka', 'w124', 'audia4', 'tucson', 'w212', 'q7', 'g63', 'x6m', 'e46', 'm2', 'r34', 'm3gtr', 'mustang', 'p930', 'amggt', 'huracan', 'veneno', 'p1'];
+export const GARAGE = ['camry70', 'fit2009', 'nexia', 'vaz2104', 'damas', 'marshrutka', 'w124', 'audia4', 'tucson', 'w212', 'q7', 'g63', 'x6m', 'e46', 'm2', 'r34', 'm3gtr', 'mustang', 'p930', 'amggt', 'huracan', 'veneno', 'p1',
+  'rx7', 'nsx', 'supra', 'challenger', 'c8', 'gtr', 'r8', 'gt3', 'countach', 'm720s', 'aventador', 'centenario', 'sian', 'zonda', 'veyron', 'chiron', 'bus'];

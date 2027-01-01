@@ -57,7 +57,7 @@ const Q = new URLSearchParams(location.search), FIRST = new Set(['HMnuH5geEG', '
 const FEW = Q.get('lite') === '1' && !Q.has('cam') && Q.get('early') !== '0';
 const CAP_FITS = /^(?:Business_Male_01|Male_Adult_(?:02|05|10))$/;   // the others wear a cap or big hair already
 const THRIFT = new URLSearchParams(location.search).get('lite') === '1' && new URLSearchParams(location.search).get('thrift') !== '0';   // phones: whoever is beyond 40 m moves every other frame, for two
-const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 380;   // ?peds=N (phones: 90). Was 640: too many for a city of this size
+const TOTAL = Number(new URLSearchParams(location.search).get('peds')) || 170;   // ?peds=N (phones: 56). Was 640, then 380: still a crowd on every pavement
 const REAL_SHARE = Number(new URLSearchParams(location.search).get('real') ?? 1);
 const NEAR_MAX = TOTAL > 300 ? 44 : 32;
 // V-12: the near tier is only Mint people; a low-poly Quaternius walker turns into one before it gets
@@ -76,7 +76,8 @@ const RECYCLE_FAR = 275;
 // V-9: keep the street around the player busy: at least NEAR_TARGET people within NEAR_RING m;
 // the farthest ones are moved in, out of sight, a few per frame
 const NEAR_RING = 60;
-const NEAR_TARGET = TOTAL > 300 ? 56 : 30;      // was 96 and 42
+const NEAR_TARGET = Math.max(8, Math.min(56, Math.round(TOTAL * 0.1)));      // was 96 and 42, then 56 and 30
+const APART = 6.5;        // nobody is put down closer than this to another: people are spread, not heaped
 const POST_R = 150;       // chairs, benches and counters within this are taken first
 const WALK_F = 16;
 const IDLE_F = 8;
@@ -1241,13 +1242,13 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
     const cam = { x: cx, z: cz };
     if (this.riders?.take(p, cx, cz, initial)) return;
     const roll = this.rng.next();
-    for (let k = 0; k < 14 && this.nearActs?.length; k++) { const q = this.nearActs[this.rng.int(0, this.nearActs.length - 1)], d = Math.hypot(q.x - cx, q.z - cz); if (!q.used && (initial || d > 120 || (d > 25 && !this._inView(q.x, q.z, cam))) && this._takePost(p, q)) return; }
+    for (let k = 0; k < 14 && this.nearActs?.length && roll > 0.6; k++) { const q = this.nearActs[this.rng.int(0, this.nearActs.length - 1)], d = Math.hypot(q.x - cx, q.z - cz); if (!q.used && (initial || d > 120 || (d > 25 && !this._inView(q.x, q.z, cam))) && this._takePost(p, q)) return; }
     // keep re-spawns out of sight so nobody pops in
     const ok = (x, z) => {
       const d = Math.hypot(x - cx, z - cz);
       if (d > RING) return false;
       if (this._resolveWall(x, z, WALL_R).hit) return false;
-      if (this._tooClose(x, z, 1.15, p)) return false;
+      if (this._tooClose(x, z, APART, p)) return false;
       if (initial) return true;
       return d > 150 || (!this._inView(x, z, cam) && d > 25);
     };
@@ -1488,7 +1489,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       const x = e.a.x + (e.b.x - e.a.x) * t, z = e.a.z + (e.b.z - e.a.z) * t;
       const d = Math.hypot(x - cx, z - cz);
       if (d < 10 || d > NEAR_RING || this._inView(x, z, cam)) continue;
-      if (this._resolveWall(x, z, WALL_R).hit || this._tooClose(x, z, 1.15, p)) continue;
+      if (this._resolveWall(x, z, WALL_R).hit || this._tooClose(x, z, APART, p)) continue;
       if (p.near) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
       p.follow = null;
       this._putOnEdge(p, e, t);

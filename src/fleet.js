@@ -144,17 +144,24 @@ float _fl =`);
 
 // a car in two colours: the green of its vertices says where the second one lies, the edge between them stays sharp at any distance
 let _two = null;
+const _fixed = new Map();
+function twoMade(shared, at, lit) {
+  const m = createCarpaintMaterial(null, null, true, shared); m.userData.second = at; m.vertexColors = true; m.side = THREE.FrontSide;
+  return patch(m, 'paint2', lit, (sh) => {
+    paintEdit(sh); sh.uniforms.uSecond = at;
+    sh.vertexShader = sh.vertexShader.replace('varying float vAO;', 'varying float vAO;\nvarying float vTwo;').replace('vAO = color.r;', 'vAO = color.r; vTwo = color.g;');
+    sh.fragmentShader = sh.fragmentShader.replace('varying float vAO;', 'varying float vAO;\nvarying float vTwo;\nuniform vec3 uSecond;').replace('float _fl =', '{ float _w = max(fwidth(vTwo), 0.02); _pbase = mix(_pbase, uSecond, smoothstep(0.5 - _w, 0.5 + _w, vTwo)); }\nfloat _fl =');
+  });
+}
 function twoPaint(shared, second) {
-  if (!_two) {
-    const m = createCarpaintMaterial(null, null, true, shared), at = m.userData.second = { value: new THREE.Vector3() }; m.vertexColors = true; m.side = THREE.FrontSide;
-    _two = patch(m, 'paint2', true, (sh) => {
-      paintEdit(sh); sh.uniforms.uSecond = at;
-      sh.vertexShader = sh.vertexShader.replace('varying float vAO;', 'varying float vAO;\nvarying float vTwo;').replace('vAO = color.r;', 'vAO = color.r; vTwo = color.g;');
-      sh.fragmentShader = sh.fragmentShader.replace('varying float vAO;', 'varying float vAO;\nvarying float vTwo;\nuniform vec3 uSecond;').replace('float _fl =', '{ float _w = max(fwidth(vTwo), 0.02); _pbase = mix(_pbase, uSecond, smoothstep(0.5 - _w, 0.5 + _w, vTwo)); }\nfloat _fl =');
-    });
-  }
+  _two ||= twoMade(shared, { value: new THREE.Vector3() }, true);
   _two.userData.second.value.set(...second);
   return _two;
+}
+// the same for a whole kind in the traffic (the city bus): the second colour is one for all of them
+function twoFixed(shared, second, lit) {
+  const k = `${second.join()}|${lit}`; if (!_fixed.has(k)) _fixed.set(k, twoMade(shared, { value: new THREE.Vector3(...second) }, lit));
+  return _fixed.get(k);
 }
 
 const _mats = new Map();
@@ -286,7 +293,8 @@ export async function loadFleet(loader, shared) {
   return new Map(await Promise.all(Object.entries(db).filter(([, i]) => i.load !== false && (!LITE || i.phone !== false)).map(async ([name, info]) => {      // a phone keeps fewer kinds in memory
     const g = await loader.loadAsync(`${URL}${name}.glb`), G = {};
     g.scene.traverse((o) => { if (o.isMesh) G[o.name] = floats(o.geometry); });
-    const plate = plates(info.plate, G.L0_paint, G.L0_trim), sign = info.sign && signs(), man = info.seat && driver(info.seat), lit = materials(shared, true), still = materials(shared, false);
+    const plate = plates(info.plate, G.L0_paint, G.L0_trim), sign = info.sign && signs(), man = info.seat && driver(info.seat), L1 = materials(shared, true), S1 = materials(shared, false);
+    const lit = info.second ? { ...L1, paint: twoFixed(shared, info.second, true) } : L1, still = info.second ? { ...S1, paint: twoFixed(shared, info.second, false) } : S1;
     const wheels = (L) => info.hubs.map(([x, y, z, rr]) => { const w = G[`${L}_wheel`].clone().scale(rr / info.r, rr / info.r, rr / info.r); if (x < 0) w.rotateY(Math.PI); return w.translate(x, y, z); });
     // moving: wheels apart. standing: wheels are part of the trim
     const move = ['L0', 'L1', 'L2'].map((L, i) => [

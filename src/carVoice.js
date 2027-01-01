@@ -1,4 +1,5 @@
 import { clamp, lerp } from './config.js';
+import { ENGINES } from './engineSynth.js';
 
 // What a recording of an engine does not give. The exhaust is muffled with the foot off and opens under load, it cracks on the overrun,
 // a turbo sighs when the throttle shuts, a gear change is heard as a gap, the wind and the tyres grow with speed, and a car that
@@ -95,4 +96,4 @@ export class CarVoice {
   }
 }
 
-export const turbo = (spec) => TURBO.test(spec.name || '');
+export const turbo = (spec) => (spec.eng && ENGINES[spec.eng] ? Boolean(ENGINES[spec.eng].turbo) : TURBO.test(spec.name || ''));

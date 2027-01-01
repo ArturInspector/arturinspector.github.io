@@ -118,23 +118,23 @@ export class CarWear {
   dent(d, took) {
     const C = this.car, { W, END } = C.size, panes = this._panes();
     // ---- glass
-    if (took > 6.5) {
+    if (took > 9) {
       if (panes.length) {
         const reach = 0.9 + took * 0.06; let any = false;
         for (const p of panes) {
           if (p.st > 1 || Math.hypot(p.x - d.left, p.z - d.ahead) > reach + p.r * 0.6) continue;
-          p.st = took > 12 || p.st === 1 ? 2 : 1; any = true;
+          p.st = took > 16 || p.st === 1 ? 2 : 1; any = true;
           if (p.st === 2) p.o.visible = false; else p.o.material = this._crazed(p.was);
         }
         if (any) this._shards(d.x, d.y + 0.55, d.z, Math.min(40, Math.round(took * 2.5)));
       } else {
         const side = Math.abs(d.ahead) > END - 0.9 ? (d.ahead > 0 ? 'f' : 'b') : d.left > 0 ? 'l' : 'r';
         if (this.crack(side, d.left, d.ahead)) this._shards(d.x, d.y + 0.55, d.z, 8, 0.6);
-        if (took > 9 && !this.gone[side]) { this.gone[side] = 1; this._shards(d.x, d.y + 0.55, d.z, 30); if (took > 12) this.crack(side, d.left + 0.3, d.ahead); }
+        if (took > 12 && !this.gone[side]) { this.gone[side] = 1; this._shards(d.x, d.y + 0.55, d.z, 30); if (took > 15) this.crack(side, d.left + 0.3, d.ahead); }
       }
     }
     // ---- a bumper stays on the road
-    if (took > 10.5 && Math.abs(d.ahead) > END - 0.6) {
+    if (took > 14 && Math.abs(d.ahead) > END - 0.6) {
       const end = d.ahead > 0 ? 'bf' : 'bb';
       if (!this.gone[end]) {
         this.gone[end] = 1;
@@ -148,9 +148,9 @@ export class CarWear {
       }
     }
     // ---- a blow right on a wheel cuts the tyre
-    if (took > 8.5) {
+    if (took > 11) {
       let k = -1, best = 0.8; C.wheels.forEach((w, i) => { const dd = Math.hypot(w.basePos.x - d.left, w.basePos.z - d.ahead); if (dd < best) { best = dd; k = i; } });
-      if (k >= 0 && took > 13.5 && best < 0.7 && Math.random() < 0.3 + (took - 13.5) * 0.1) this.lose(k);
+      if (k >= 0 && took > 18 && best < 0.7 && Math.random() < 0.3 + (took - 18) * 0.1) this.lose(k);
       else if (k >= 0 && Math.random() < 0.45 + (took - 8.5) * 0.08) this.pop(k);
     }
   }

@@ -222,7 +222,7 @@ export const Drivers = {
     if (c.sus) { c.sus.vp -= along * 0.10; c.sus.vr += (dx * n - dz * s) * 0.13; }     // rocks on its springs
     if (!(c.touchT > this._now)) c.wait = Math.max(c.wait, 0.8);          // one pause per touch, or it would stand there for ever
     c.touchT = this._now + 6;
-    if (v > 7 && (x - b.x) * s + (z - b.z) * n > c.len * 0.2) c.steam = this._now + 16 + 12 * this.rng.next();      // a real blow: the radiator is gone, it stands there steaming (main.js)
+    if (v > 11 && (x - b.x) * s + (z - b.z) * n > c.len * 0.2) c.steam = this._now + 16 + 12 * this.rng.next();      // a real blow: the radiator is gone, it stands there steaming (main.js)
     if (v > 2.2 && this._now > (c.hurtAt || 0)) {
       c.hurtAt = this._now + 6;
       c.hazard = this._now + 6 + 4 * this.rng.next();

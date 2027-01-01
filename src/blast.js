@@ -92,7 +92,7 @@ export class Blast {
   // took: metres a second lost in the blow
   hurt(took) {
     const C = this.car; if (C.dead) return;
-    C.harm = Math.min(this.race()?.on ? 60 : 100, C.harm + Math.max(0, took - 3) ** 1.3 * 0.9 * Math.sqrt(1500 / (C.spec?.m || 1500)));
+    C.harm = Math.min(this.race()?.on ? 60 : 100, C.harm + Math.max(0, took - 5) ** 1.3 * 0.45 * Math.sqrt(1500 / (C.spec?.m || 1500)));
     if (C.harm >= 100) this.ignite();
   }
   ignite(T = 6.5) {
@@ -157,9 +157,9 @@ export class Blast {
     const C = this.car, P = this.player;
     if (this.scared?.size) for (const p of this.scared) if ((p.panic -= dt) <= 0) { p.speed = p.calm || 1.3; if (p.pose === 'run') p.pose = null; if (!p.fight && !p.role) p.over = null; this.scared.delete(p); }
     // steam and smoke of the one he drives: the engine first
-    if (!C.dead && C.harm > 40 && C.harm < 100 && P.driving) {
-      const s = Math.sin(C.yaw), c = Math.cos(C.yaw), k = (C.harm - 40) / 60; this.puffT = (this.puffT || 0) + dt * (4 + 8 * k);
-      while (this.puffT > 1) { this.puffT -= 1; const l = C.size.END - 0.75, x = C.position.x + s * l + rnd(0.3), z = C.position.z + c * l - rnd(0.3); if (C.harm < 65) this.fx.puff('steam', x, C.position.y + 0.95, z, C.vx * 0.55, 0.9, C.vz * 0.55, 0.9, 0.4 + k); else this.put(1, x, C.position.y + 1.0, z, C.vx * 0.5 + rnd(0.2), 1.4, C.vz * 0.5 + rnd(0.2), 0.14, 0.5 + k * 0.35, 1.0 + k * 0.6, 0, 0.8, 0.5); }
+    if (!C.dead && C.harm > 55 && C.harm < 100 && P.driving) {
+      const s = Math.sin(C.yaw), c = Math.cos(C.yaw), k = (C.harm - 55) / 45; this.puffT = (this.puffT || 0) + dt * (4 + 8 * k);
+      while (this.puffT > 1) { this.puffT -= 1; const l = C.size.END - 0.75, x = C.position.x + s * l + rnd(0.3), z = C.position.z + c * l - rnd(0.3); if (C.harm < 78) this.fx.puff('steam', x, C.position.y + 0.95, z, C.vx * 0.55, 0.9, C.vz * 0.55, 0.9, 0.4 + k); else this.put(1, x, C.position.y + 1.0, z, C.vx * 0.5 + rnd(0.2), 1.4, C.vz * 0.5 + rnd(0.2), 0.14, 0.5 + k * 0.35, 1.0 + k * 0.6, 0, 0.8, 0.5); }
     }
     for (let i = this.burning.length - 1; i >= 0; i--) {
       const b = this.burning[i], w = this._where(b); if (!b.wet) b.t += dt;

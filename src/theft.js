@@ -36,7 +36,7 @@ export class Theft {
     if (Math.hypot(x - B.position.x, z - B.position.z) < Math.min(2.6, bd + 1.2)) return { kind: 'bike' };
     for (const h of this.left) if (!h.old.dead && h.old.harm < 100) near(beside(x, z, h.b.cx, h.b.cz, Math.atan2(h.b.sin, h.b.cos), h.b.hx, h.b.hz) - 0.2, { kind: 'left', h, name: h.old.name });
     for (const c of this.life.cars) {
-      if (c.lane < 0 || !c.fleet || c.bus || c.v > SLOW || !c.node.visible || Math.abs(c.y - P.y) > 1.6) continue;
+      if (c.lane < 0 || !c.fleet || c.v > SLOW || !c.node.visible || Math.abs(c.y - P.y) > 1.6) continue;
       const q = c.node.position; if (Math.abs(q.x - x) > 5 || Math.abs(q.z - z) > 5 || !SPECS[c.fleet.name]) continue;
       near(beside(x, z, q.x, q.z, c.yaw, c.width / 2, c.len / 2) - Math.min(0.9, c.v * 0.2), { kind: 'drive', c, name: c.fleet.name });
     }
@@ -53,7 +53,7 @@ export class Theft {
   hint() {
     const g = this.target; if (!g || this.act) return '';
     const name = MOTOS[g.name]?.name || SPECS[g.name]?.name;
-    return g.kind === 'own' || g.kind === 'bike' ? '' : `F — ${t(g.kind === 'left' ? 'сесть в' : 'угнать')} ${t(name === 'Маршрутка' ? 'маршрутку' : name)}`;
+    return g.kind === 'own' || g.kind === 'bike' ? '' : `F — ${t(g.kind === 'left' ? 'сесть в' : 'угнать')} ${t(name === 'Маршрутка' ? 'маршрутку' : name === 'Автобус' ? 'автобус' : name)}`;
   }
 
   // ------------------------------------------------------------------ taking it
