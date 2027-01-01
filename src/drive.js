@@ -7,7 +7,7 @@ import { tyreOn } from './grip.js';
 // car is in carSpecs.js. Flat world: x left, z ahead in the car's frame, SI units.
 const G = 9.81, RPM = 60 / (2 * Math.PI), ETA = 0.9;
 // Tyres hold a hard road almost twice as well as real ones, the engine pulls an eighth harder, the brakes bite a third harder and the body
-// is lighter to turn: the car answers every key at once and clearly, like in the games people know, and a bend at city speed is taken, not ploughed through.
+// is lighter to turn: a bend at city speed is taken, not ploughed through, like in the games people know.
 const ROAD = 1.85, PUNCH = 1.12, BITE = 1.32, SPIN = 1.45;
 
 function torque(curve, rpm) {
@@ -35,9 +35,17 @@ export function iceAt(x, z) {
 
 const soft = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-// The faster it goes on a hard road, the more the tyres hold: a corner of the city is taken at a speed a real car would leave it at.
+// The faster it goes on a hard road, the more the tyres hold, up to 1.75 times from 125 km/h on: a corner of the city is taken at a speed a real car would leave it at.
 // Not so in life, but a wheel that does nothing at 120 km/h is no game (nothing of it on earth, snow or ice).
-const HOLD = Number(new URLSearchParams(globalThis.location?.search || '').get('hold') ?? 0.45);
+const HOLD = Number(new URLSearchParams(globalThis.location?.search || '').get('hold') ?? 0.75);
+
+// Hands on the wheel, for keys that are only ever pressed or not. Pairs of numbers: up to 30 km/h, from 135 km/h on (seconds, shares).
+// A press turns the wheels in two steps: quickly to FIRST of what the tyres can use, then slowly to all of it. So a tap is a small
+// correction, a short press a lane change, and only a held key is the tightest turn the car can make. Letting go is quicker than
+// turning in, and a press the other way takes the wheel through the middle faster still: left and right taps of the same length
+// put the car in the next lane, pointing straight again.
+const T_FIRST = [0.14, 0.24], FIRST = [0.6, 0.5], T_REST = [0.36, 0.50], T_BACK = [0.24, 0.32], ACROSS = 2.5;
+const USE = 0.9;            // how much of the tyres' grip a held key asks for: a little below all of it, so the front does not scrub
 
 export class Drive {
   constructor() { this.use(SPECS.camry70); this.reset(); }
@@ -55,7 +63,7 @@ export class Drive {
   reset(v = 0) {
     const { gears, final } = this.s, R = this.Rf;
     this.gear = 1; this.ratio = gears[0]; this.rpm = 750; this.shift = 0; this.hold = 0;
-    this.pedal = 0; this.brake = 0; this.demand = 0; this.trc = 1; this.ax = 0; this.ay = 0; this.handT = 0; this.slid = false; this.skid = 0; this.torque = 0;
+    this.pedal = 0; this.brake = 0; this.demand = 0; this.trc = 1; this.hands = 0; this.ax = 0; this.ay = 0; this.handT = 0; this.slid = false; this.skid = 0; this.torque = 0;
     this.w = [0, 1, 2, 3].map((k) => ({ om: v / R, abs: 1, mu: 1, kp: 0.1, ap: 0.135, C: 1.5, B: 1.732, loose: 0, rr: 0.013, n: 0, slide: 0, front: k < 2 }));
     if (v > 3) { while (this.gear < gears.length && (v / R) * gears[this.gear - 1] * final * RPM > 2600) this.gear++; this.ratio = gears[this.gear - 1]; this.rpm = Math.max(750, (v / R) * this.ratio * final * RPM); }
   }
@@ -79,13 +87,19 @@ export class Drive {
     this.pedal = go(this.pedal, inp.thr, 3.5, 8); this.brake = go(this.brake, inp.brk, 7, 14);
     this.handT = inp.hand ? 1.2 : Math.max(0, this.handT - dt);
 
-    // Steering. The hands turn the front wheels as far as the tyres can use at this speed, and in a slide the wheel runs
-    // back by itself towards where the car is going.
-    const lim = Math.min(CAR_CFG.steerLowRad, Math.atan((L * mu * G) / Math.max(v0 * v0, 1)) + W[0].ap * 0.8);
+    // Steering. A key is pressed or it is not, a wheel is turned: the hands between the two take time, the longer the faster the car goes
+    // (a tap at 150 km/h moves it within the lane, a held key builds up to all the tyres can take), and they let go quicker than they
+    // turn in. The wheels are turned as far as the tyres can use at this speed, and in a slide they run back towards where the car is going.
+    const quick = clamp((v0 - 8) / 30, 0, 1), heavy = clamp((1550 / M) ** 0.5, 0.6, 1.1), was = this.hands, first = lerp(FIRST[0], FIRST[1], quick);
+    const into = Math.abs(inp.steer) > Math.abs(was) && inp.steer * was >= 0;
+    const pace = heavy * dt * (!into ? (inp.steer * was < 0 ? ACROSS : 1) / lerp(T_BACK[0], T_BACK[1], quick) : Math.abs(was) < first ? first / lerp(T_FIRST[0], T_FIRST[1], quick) : (1 - first) / lerp(T_REST[0], T_REST[1], quick));
+    this.hands = was + clamp(inp.steer - was, -pace, pace);
+    const ask = this.hands, full = CAR_CFG.steerLowRad;
+    const grab = Math.sqrt(Math.max(0.3, 1 - (this.ax / (mu * G)) ** 2));      // what braking or pulling away leaves of the grip for the turn
+    const ack = Math.min(full, Math.atan((L * (vf < -1 ? 0.3 : USE) * grab * mu * G) / Math.max(v0 * v0, 1)));      // the arc the tyres hold at this speed; backwards a third of it, or the nose swings round
     const beta = vf > 2.5 ? Math.atan2(vl - w * L * S.front, vf) : 0, own = Math.sign(beta) * Math.max(0, Math.abs(beta) - 0.09) * 0.85;
-    const want = clamp(inp.steer * lim + own, -CAR_CFG.steerLowRad, CAR_CFG.steerLowRad);
-    const quick = (Math.abs(want) > Math.abs(car.steer) ? 3.2 : 3.8) * clamp((1550 / M) ** 0.6, 0.62, 1.15) * dt;      // a heavy car answers the wheel more slowly
-    car.steer += clamp(want - car.steer, -quick, quick);
+    car.steer = clamp(ask * Math.min(full, ack + W[0].ap * 0.25) + own, -full, full);
+    const turn = Math.tan(ask * ack) / L;                                 // the turn asked for, rad per metre driven
     const cs = Math.cos(car.steer), sn = Math.sin(car.steer);
 
     // Automatic: high revs under load, 1500 when cruising
@@ -132,7 +146,8 @@ export class Drive {
       const lk = (a, b, t) => clamp((b.om - a.om) * 90, -t, t), dr = lk(W[2], W[3], S.lsd), df = S.pull > 0 && S.pull < 1 ? lk(W[0], W[1], S.lsd * 0.4) : 0, dc = S.pull > 0 && S.pull < 1 ? clamp((W[2].om + W[3].om - W[0].om - W[1].om) * 25, -350, 350) : 0;
       for (let k = 0; k < 4; k++) {
         const t = W[k], { x: a0, z: b0 } = wh[k].basePos, a = Math.sign(a0) * this.half, b = b0 - CG, f = b0 > 0;
-        t.n = Math.max(60, (f ? A - dz / 2 : B + dz / 2) - Math.sign(a) * dx * (f ? 0.58 : 0.42));
+        const half = f ? A - dz / 2 : B + dz / 2, room = Math.max(0, half - 60);      // the outer wheel takes what the inner one gives up and no more: a lifted wheel adds no weight
+        t.n = Math.max(60, half - Math.sign(a) * clamp(dx * (f ? 0.58 : 0.42), -room, room));
         const R = f ? this.Rf : this.Rr, Tk = f ? Td * S.pull + (k === 0 ? df : -df) + dc : Td * (1 - S.pull) + (k === 2 ? dr : -dr) - dc;
         const pf = vf - w * a, pl = vl + w * b, u = f ? pf * cs + pl * sn : pf, s = f ? pl * cs - pf * sn : pl;
         const m = t.mu * (1.03 - 0.075 * (t.n / (M * G / 4) - 1)), d = Math.max(Math.abs(u), 1.6);
@@ -156,13 +171,13 @@ export class Drive {
         Fx += X; Fy += Y; Mz += b * Y - a * X;
       }
       // traction control lets the tyres work a little past the peak, no more
-      this.trc = clamp(this.trc + (this.pedal > 0.05 && kap > (1.5 + S.loose * 2.5) * (1 - 0.4 * Math.abs(inp.steer) * S.pull) + earth * 1.3 + drift * (1 - S.pull) * 9 ? -9 : 3.5) * h, 0.04, 1);
-      // stability control brakes single wheels when the tail runs away; the handbrake is a clear wish, so then it waits
+      this.trc = clamp(this.trc + (this.pedal > 0.05 && kap > (1.5 + S.loose * 2.5) * (1 - 0.4 * Math.abs(this.hands) * S.pull) + earth * 1.3 + drift * (1 - S.pull) * 9 ? -9 : 3.5) * h, 0.04, 1);
+      // The car is held to the turn the wheel asks for, the way a stability system does it with single brakes, only without losing speed:
+      // it starts to turn at once, stops turning when the key is let go and does not swing. The handbrake is a clear wish, so then it waits.
       if (inp.hand && v0 > 5) this.slid = true;                            // it stays a slide until the car runs straight again
-      if (!this.handT && !this.slid && vf > 5) {
-        const ref = clamp((vf * Math.tan(car.steer)) / (L + 0.0020 * L * vf * vf), -(mu * G) / vf, (mu * G) / vf), e = w - ref;
-        if (Math.abs(e) > free && w * e > 0) { const T = clamp(-(e - Math.sign(e) * free) * M * 9, -0.45 * mu * M * G, 0.45 * mu * M * G); Mz += T; Fx -= Math.abs(T) * 0.5; }
-        else if (ref * e < 0 && Math.abs(e) > 0.03 && inp.steer) { const T = clamp(-e * M * 6, -0.3 * mu * M * G, 0.3 * mu * M * G); Mz += T; Fx -= Math.abs(T) * 0.12; }   // the nose runs wide: the inner rear wheel is braked and it goes in
+      if (!this.handT && !this.slid && Math.abs(vf) > 2) {
+        const e = vf * turn - w, dead = free * 0.3, stop = e * w < 0, lim = (stop ? 0.6 : 0.35) * mu * M * G;      // it is quicker to stop a turn than to start one: the nose never runs ahead of the road
+        Mz += clamp((e - clamp(e, -dead, dead)) * IZ * (stop ? 22 : 8), -lim, lim) * Math.min(1, (Math.abs(vf) - 2) / 4);
       }
       // A slide is asked for with the handbrake; without it the car holds its line and the wheel is for turning, not for drifting.
       // Holding a slide on three keys needs a good driver, so he is there: steering into the slide keeps it at some 40 degrees, a free wheel lets it
@@ -170,7 +185,12 @@ export class Drive {
       if (!inp.hand && vf > 1 && vf * vf + vl * vl > 20) {
         const be = Math.atan2(vl, vf), sd = Math.sign(be), a = Math.abs(be);
         if (a < 0.1) this.slid = false; drift = this.slid ? clamp((a - 0.2) * 5, 0, 1) : 0;
-        if (a > 0.08) { const into = -inp.steer * sd, most = into > 0 ? (this.slid ? 0.60 : 0.12) : into < 0 ? 0.05 : 0.17, grow = sd * (this.ay / Math.max(vf, 5) - w); Mz += sd * IZ * clamp((a - most) * (this.slid ? 11 : 17) + grow * 4.2, 0, this.slid ? 6.5 : 9.5) * Math.min(1, (a - 0.08) * 7) * Math.min(1, mu * 1.2); }
+        if (this.slid) { if (a > 0.08) { const into = -inp.steer * sd, most = into > 0 ? 0.60 : into < 0 ? 0.05 : 0.17, grow = sd * (this.ay / Math.max(vf, 5) - w); Mz += sd * IZ * clamp((a - most) * 11 + grow * 4.2, 0, 6.5) * Math.min(1, (a - 0.08) * 7) * Math.min(1, mu * 1.2); } }
+        else {
+          // the tail: how far the rear axle slides sideways (in a tight turn at walking pace the middle of the car moves sideways too, that is no slide)
+          const br = Math.atan2(vl - w * L * S.front, vf), sr = Math.sign(br), ar = Math.abs(br);
+          const most = 0.10 + free * 0.06; if (ar > most) Mz += sr * IZ * clamp((ar - most) * 90 + sr * (this.ay / Math.max(vf, 5) - w) * 8, 0, 16) * Math.min(1, mu * 1.2);
+        }
       }
       Fx -= vf * Math.abs(vf) * S.cda + M * G * slope;
       ax = Fx / M; ay = Fy / M;

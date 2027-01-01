@@ -558,7 +558,11 @@ export class PlayerController {
   onMouseDelta(dx, dy) {
     this.camYaw -= dx * PLAYER_CFG.mouseSens * this.lookSens;
     this.camPitch = clamp(this.camPitch - dy * PLAYER_CFG.mouseSens * this.lookSens, -0.95, 0.42);
-    this._mouseMovedAt = performance.now();
+    // A hand that only rests on the mouse or a palm on the trackpad moves it by a pixel now and then: that is no wish to look round,
+    // and the camera behind the car must not let go of it for that.
+    const now = performance.now(); if (now - (this._nudgeAt || 0) > 160) this._nudge = 0;
+    this._nudge = (this._nudge || 0) + Math.abs(dx) + Math.abs(dy); this._nudgeAt = now;
+    if (this._nudge > 5 || !(this.driving || this.biking)) this._mouseMovedAt = now;
   }
 
   enterCar() {
@@ -786,14 +790,19 @@ export class PlayerController {
     let tgtX, tgtY, tgtZ, pitch, targetDist, targetFov, dampRate;
 
     if (this.driving && this.car) {
-      const spd = Math.abs(this.car.speed);
+      const spd = Math.abs(this.car.speed), c = this.car;
+      // how far the car has turned since the last frame (nothing after a pause or when it was set down elsewhere)
+      const turned = now - (this._carSeenAt || 0) < 250 ? clamp(Math.atan2(Math.sin(c.yaw - this._carYawWas), Math.cos(c.yaw - this._carYawWas)), -0.12, 0.12) : 0;
+      this._carYawWas = c.yaw; this._carSeenAt = now;
       if (now - this._mouseMovedAt > 1200 && spd > 1.2) {
         // half way between where the car points and where it goes: a slide is seen from the side
-        const c = this.car, vf = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw), vl = c.vx * Math.cos(c.yaw) - c.vz * Math.sin(c.yaw);
+        const vf = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw), vl = c.vx * Math.cos(c.yaw) - c.vz * Math.sin(c.yaw);
         const off = vf > 4 ? clamp(Math.atan2(vl, vf), -0.9, 0.9) * 0.6 : 0;
-        // it comes round behind the car a little later than the car turns: the turn is seen, the car shows its side in a bend
-        this.camYaw = lerpAngle(this.camYaw, c.yaw + off + Math.PI, 1 - Math.exp(-(2.5 + Math.min(0.9, spd * 0.03)) * dt));
-      }
+        // Half of every turn the camera makes with the car at once, the other half it comes round a little later: the turn is seen and
+        // the car shows its side in a bend, but the road ahead stays in the picture and the view is still again soon after the bend.
+        this.camYaw += turned * 0.5;
+        this.camYaw = lerpAngle(this.camYaw, c.yaw + off + Math.PI, 1 - Math.exp(-(3.0 + Math.min(1.0, spd * 0.03)) * dt));
+      } else if (spd > 1.2) this.camYaw += turned;      // looking round with the mouse: the view turns with the car and does not stay behind in the street
       // GTA V style low heroic chase framing: Camry anchors lower third, horizon at upper 35-40%
       const ahead = clamp(spd * 0.14, 0.0, 2.2);
       tgtX = this.car.position.x + Math.sin(this.car.yaw) * ahead;
