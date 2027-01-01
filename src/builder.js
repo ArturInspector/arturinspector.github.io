@@ -22,6 +22,8 @@ import { buildMountains } from './mountains.js';
 import { uptownOwner } from './uptownOwner.js';
 import { onErkindik } from './erkindik.js';
 import { FX_CFG } from './config.js';
+import { BARE } from './phone.js';
+import { steadyLamps } from './cheapPixel.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import {
@@ -47,8 +49,8 @@ import { loadMs } from './weather.js';
 import { buildSovietHouses } from './sovietHouses.js';
 import { hidesDoor } from './shopFronts.js';
 
-const HEROES = !/[?&](lite=1|heroskin=0)/.test(globalThis.location?.search || '');   // src/heroes.js
-const LITE_GLASS = /[?&](lite=1|rooms=0)/.test(globalThis.location?.search || '');
+const HEROES = !BARE && !/[?&]heroskin=0/.test(globalThis.location?.search || '');   // src/heroes.js
+const LITE_GLASS = BARE || /[?&]rooms=0/.test(globalThis.location?.search || '');
 
 // Boxes [[size], [centre], [r, g, b]] merged into one vertex-coloured geometry (far-LOD proxies).
 function colouredBoxes(boxes) {
@@ -334,7 +336,7 @@ export class CityBuilder {
     // Create clustered dynamic PointLight pool (10 warm/cool street lights following player at night)
     for (let i = 0; i < 10; i++) {
       const pl = new THREE.PointLight(0xffb45c, 0, 42, 1.1);
-      pl.visible = false;
+      pl.visible = steadyLamps.on;
       this.scene.add(pl);
       this.lampPool.push(pl);
     }
@@ -2334,7 +2336,7 @@ if (uSnow > 0.01) {
     this.shared.uNight.value = f;
     if (this.signMat) this.signMat.emissiveIntensity = f * 1.6;
     if (this.squareGlobeMat) this.squareGlobeMat.emissiveIntensity = f * 4.0;
-    for (const pl of this.lampPool) pl.visible = f > 0.5;
+    for (const pl of this.lampPool) { pl.visible = steadyLamps.on || f > 0.5; if (f <= 0.5) pl.intensity = 0; }
     (this.nightLamps ??= new NightLamps(this.scene)).update(this.lampSpots, f);
   }
 

@@ -5,6 +5,7 @@ import { SIDEWALK_Y } from './config.js';
 import { clad, Skin } from './cladding.js';
 import { squareMaterials, worldMat } from './alatoo.js';
 import { Plot } from './plot.js';
+import { WASH, WASH_PARS, washUniforms } from './wallWash.js';
 import { figure } from './victory.js';
 
 const glowing = (m, shared, day, night) => { const b = m.onBeforeCompile; m.onBeforeCompile = (s) => { b?.call(m, s); s.uniforms.uNight = shared.uNight; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <opaque_fragment>', `outgoingLight *= mix(${day.toFixed(2)}, ${night.toFixed(2)}, uNight);\n#include <opaque_fragment>`); }; m.customProgramCacheKey = () => `glowing-${day}-${night}`; return m; };
@@ -70,6 +71,6 @@ export function operaGroup(b, holder, light) {
   const lyre = new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(699.45, 28.95, Z); for (const s of [-1, 1]) S.add(new THREE.TorusGeometry(0.34, 0.045, 8, 20, Math.PI * 1.05).rotateZ(s > 0 ? -Math.PI / 2 : Math.PI / 2).translate(s * 0.05, 0, 0), 0xffffff, lyre); for (let i = -2; i <= 2; i++) S.box(0.014, 0.62, 0.014, i * 0.075, 0.02, 0, 0xffffff, lyre); S.box(0.62, 0.06, 0.06, 0, 0.35, 0, 0xffffff, lyre);
   for (const s of [-1, 1]) figure(S, 2.75, at(Z + s * 1.62, 25.83), { turn: s * 0.5, arms: [[[[.098, .785, 0], [.170, .84, .01], [.215, .93, .02], [.225, 1.02, .03]], .032, .018], [[[-.098, .785, 0], [-.165, .73, .01], [-.215, .66, .04], [-.255, .60, .06]], .032, .018]] });
   for (const z of [-209.2, -175.2]) { S.box(1.1, 0.6, 1.1, 699.4, 21.3, z); figure(S, 2.5, at(z, 21.6, 699.4), { turn: z < -192 ? -0.2 : 0.2, arms: [[[[.098, .785, 0], [.135, .69, .01], [.125, .60, .06], [.06, .62, .10]], .033, .018], [[[-.098, .785, 0], [-.135, .70, 0], [-.150, .60, .01], [-.140, .47, .03]], .033, .018]] }); }
-  const m = worldMat(b.shared, 'opera-statues', { color: 0xddd6c6, roughness: 0.78, vertexColors: true, side: THREE.DoubleSide }, 'diffuseColor.rgb *= (0.82 + 0.3 * vnoise(vW.zy * 3.1 + vW.x)) * mix(1.0, 0.72, smoothstep(0.55, 0.9, vnoise(vec2(vW.z * 7.0, vW.y * 0.8))));', { emissive: `if (uNight > 0.01) { vec3 gl = vec3(0.0), n = normalize(vWN); float a = vW.z, h = 2.0; ${light} totalEmissiveRadiance += diffuseColor.rgb * gl * 0.55 * uNight; } totalEmissiveRadiance += diffuseColor.rgb * 0.07 * (1.0 - uNight);` });
+  const m = worldMat(b.shared, 'opera-statues', { color: 0xddd6c6, roughness: 0.78, vertexColors: true, side: THREE.DoubleSide }, 'diffuseColor.rgb *= (0.82 + 0.3 * vnoise(vW.zy * 3.1 + vW.x)) * mix(1.0, 0.72, smoothstep(0.55, 0.9, vnoise(vec2(vW.z * 7.0, vW.y * 0.8))));', { head: WASH_PARS, uniforms: washUniforms(light), emissive: `if (uNight > 0.01) { vec3 gl = vec3(0.0), n = normalize(vWN); float a = vW.z, h = 2.0; ${WASH} totalEmissiveRadiance += diffuseColor.rgb * gl * 0.55 * uNight; } totalEmissiveRadiance += diffuseColor.rgb * 0.07 * (1.0 - uNight);` });
   const o = S.mesh(m, 'OperaStatues'); holder.add(o); return o;
 }

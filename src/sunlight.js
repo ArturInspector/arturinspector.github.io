@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LITE } from './phone.js';
 
 // Sunlight of the city: how strong the sky is against the sun, and sun shadows as far as the eye can see.
 // Both ride on a second directional light that is never evaluated as a light. Its colour is the tint of the diffuse sky
@@ -6,8 +7,8 @@ import * as THREE from 'three';
 // Its shadow map is the second cascade: HALF metres each way instead of 66 m round the player. The city stands still, so
 // the map is drawn again only after STEP metres of travel, on a frame in which the near map rests. The lighting chunk
 // evaluates light 0 only and takes its shadow from the near map, fading into the far one towards the edge of the box.
-//   ?farsh=0  no second cascade; phones and lite mode go without it too
-const HALF = 340, STEP = 64, SIZE = 2048;
+//   ?farsh=0  no second cascade
+const HALF = 340, STEP = LITE ? 120 : 64, SIZE = LITE ? 1536 : 2048;   // phones: a smaller map, drawn half as often
 export const farShadow = { on: false };
 
 // Must run before the first material compiles. The text of getDirectionalLightInfo(...) stays: winterYard.js looks for it.
@@ -41,7 +42,12 @@ float cloudShade( vec2 p, float k ) { float a = fract( k ); if ( a < 0.02 ) retu
 		vec2 _edge = abs( vDirectionalShadowCoord[ 0 ].xy - 0.5 ) * 2.0;
 		float _far = smoothstep( 0.84, 0.97, max( _edge.x, _edge.y ) ), _sh = 1.0;
 		if ( _far < 1.0 ) _sh = ${near(0)};
+		#ifdef SHADOWMAP_TYPE_PCF
+		// one look instead of five: far off the soft edge is not seen, and this stands in every one of 250 shaders
+		if ( _far > 0.0 ) { vec3 _q = vDirectionalShadowCoord[ 1 ].xyz / vDirectionalShadowCoord[ 1 ].w; _q.z += directionalLightShadows[ 1 ].shadowBias; vec3 _in = abs( _q - 0.5 ); _sh = mix( _sh, max( _in.x, _in.y ) < 0.5 && _q.z <= 1.0 ? texture( directionalShadowMap[ 1 ], _q ) : 1.0, _far ); }
+		#else
 		if ( _far > 0.0 ) _sh = mix( _sh, ${near(1).replace(/directionalLightShadows\[ 1 \]\.shadowIntensity/, '1.0')}, _far );
+		#endif
 		#else
 		float _sh = ${near(0)};
 		#endif
@@ -140,8 +146,8 @@ export class SunExtra {
   }
 
   end() {
-    for (const o of this.lent) o.castShadow = false;
-    for (const o of this.held) o.castShadow = true;
+    for (const o of this.lent || []) o.castShadow = false;   // shadowCache.js may have ended it already
+    for (const o of this.held || []) o.castShadow = true;
     this.lent = this.held = null;
   }
 }

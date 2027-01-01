@@ -46,7 +46,7 @@ function shrub(rng, s) {
 
 export function buildAgroprom(shared, physics) {
   const base = materials(shared), B = { marble: [], painted: [], glass: [], gold: [], lamp: [], screen: [], banner: [] };
-  const mats = { ...base, marble: ALATOO ? marble(shared, { seam: 1.86, tone: 1.10, key: 'agro', slab: ['0.93', '0.62'], bounce: 1.7 }) : Object.assign(base.marble.clone(), { color: new THREE.Color(0xe4e2dc) }), screen: screenMaterial() };
+  const mats = { ...base, marble: ALATOO ? marble(shared, { seam: 1.86, tone: 1.10, slab: [0.93, 0.62], bounce: 1.7 }) : Object.assign(base.marble.clone(), { color: new THREE.Color(0xe4e2dc) }), screen: screenMaterial() };
   // a wall frame: x along the wall, z out of the building (away from `inside`)
   const face = (a, b, inside) => {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]); let u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], o = a;

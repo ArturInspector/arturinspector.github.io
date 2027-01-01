@@ -6,6 +6,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { inApron } from './square.js';
+import { RICH } from './phone.js';
 import { lighter } from './lod.js';
 import { SIDEWALK_Y, MANAS_POS, makeRng, lerpAngle } from './config.js';
 import { PedNav } from './pedNav.js';
@@ -483,7 +484,8 @@ export class Crowd {
     const idle = (def.tex && !def.rb && rawIdle) ? cleanMintIdleClip(rawIdle) : rawIdle;
     const sit = findClip(anims, /^(sit|sitidle|man_sitting|sitting)$/i);
     const clips = { walk, idle: idle || walk, sit };
-    if (def.act && TOTAL > 200) { const run = findClip(anims, /^run$/i); if (run) clips.run = run; Object.assign(clips, makePoses(root, clips)); if (!clips.pedal || !run) for (const k in POSES) delete clips[k]; }
+    if (def.act && (TOTAL > 200 || (RICH && FIRST.has(def.id)))) {   // phones: a man and a woman ride and run, the poses of all seven would take 40 MB
+      const run = findClip(anims, /^run$/i); if (run) clips.run = run; Object.assign(clips, makePoses(root, clips)); if (!clips.pedal || !run) for (const k in POSES) delete clips[k]; }
 
     // bake walk / idle / sit into vertex animation textures
     const N = merged.attributes.position.count;

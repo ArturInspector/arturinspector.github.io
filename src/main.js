@@ -23,6 +23,7 @@ import { Balls } from './yardGame.js';
 import { Smoke } from './smoke.js';
 import { Flocks } from './flocks.js';
 import { SkyLife } from './skyLife.js';
+import { BARE } from './phone.js';
 import { StreetAir } from './streetAir.js';
 import { Podezd } from './podezd.js';
 import { Ask } from './ask.js';
@@ -72,10 +73,12 @@ import { holdStill } from './still.js';
 import { ShadowCache, GRID } from './shadowCache.js';
 import { primeAll } from './prime.js';
 import { splitWide } from './split.js';
-import { skipFarLamps } from './cheapPixel.js';
+import { skipFarLamps, steadyLamps } from './cheapPixel.js';
 import { installCompressor } from './gpuCompress.js';
 import { BACK, LIGHT, TITLE, remember, toTitle } from './comeback.js';
 import { loaded, playing } from './stats.js';
+import { LoadClock } from './loadClock.js';
+import { Ahead } from './ahead.js';
 
 const params = new URLSearchParams(window.location.search);
 const FRESH_SAVE = params.get('new') === '1';
@@ -108,10 +111,9 @@ const loadText = document.getElementById('loading-text');
 const loadFill = document.getElementById('loading-fill');
 const welcomeEl = document.getElementById('welcome');
 
-function progress(p, msg) {
-  loadFill.style.width = `${Math.round(p * 100)}%`;
-  if (msg) loadText.textContent = tr(msg);
-}
+const lineEl = document.getElementById('menu-line'), barEl = document.getElementById('menu-fill');
+const clock = new LoadClock((text, k) => { for (const e of [loadText, lineEl]) if (e.textContent !== text) e.textContent = text; for (const e of [loadFill, barEl]) e.style.transform = `scaleX(${k.toFixed(3)})`; });
+const progress = (p) => clock.part(p / 0.9);   // the city itself; after it the clock is told about shaders and pictures by lookAhead()
 
 async function boot() {
   // the hosted build has smaller copies of the heavy textures and models for phones (tools/slim_build.py)
@@ -119,13 +121,13 @@ async function boot() {
   if (small) THREE.DefaultLoadingManager.setURLModifier((u) => { const [p, q] = u.split('?'); return small.has(p) ? p.replace(/\.(\w+)$/, '.m.$1') + (q ? `?${q}` : '') : u; });
   installEarlyPictures();
   patchHeightFog();   // ?fx=1: before any material compiles
-  patchSunlight(!LITE);   // sun / shade balance, shadows of the whole district; same rule
-  if (!LITE) patchStreet();   // houses and trees in the reflections; same rule
+  patchSunlight(!BARE);   // sun / shade balance, shadows of the whole district; same rule
+  if (!BARE) patchStreet();   // houses and trees in the reflections; same rule
   if (params.get('cheap') !== '0') skipFarLamps();
   const FRONTS = params.get('fronts') !== '0';   // ?fronts=0 = shops as they were
   const CITY = params.get('citylight') !== '0'; if (CITY) patchCityLight();   // ?citylight=0: before; light that knows the houses and crowns around (src/cityLight.js)
   if (!LITE && params.get('uptown') !== '0') patchTerrain();   // hills (src/terrain.js)
-  if (!LITE && params.get('crisp') !== '0') patchCrisp();   // no sparkle on bent normals (src/cladding.js)
+  if (!BARE && params.get('crisp') !== '0') patchCrisp();   // no sparkle on bent normals (src/cladding.js)
   const canvas = document.getElementById('gl');
   if (params.get('texbudget') !== '0') installTexBudget(canvas);   // ?texbudget=0: full-size model textures (4 GB)
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -183,6 +185,13 @@ async function boot() {
   if (uptown && params.get('at')) uptown.spawnAt(data, params.get('at'));
   const at0 = (CAM && (params.get('cpos') || params.get('campos'))?.split(',').map(Number)) || BACK?.pos || [data.spawn.x, 0, data.spawn.z];
   data.start = { x: at0[0], z: at0[2] };   // what is near it is loaded first, the rest on approach
+  const ahead = new Ahead({ renderer, scene, camera, target: () => look.composer.readBuffer, pictures: !LITE });   // phones have little video memory: only what was in sight is sent ahead
+  if (!CAM && steadyLamps.on && params.get('early') !== '0') {
+    const lamps = Array.from({ length: 10 }, () => new THREE.PointLight(0, 0)), heads = [0, 1].map(() => new THREE.SpotLight(0, 0));   // as many as builder.js and car.js will make
+    ahead.first = ahead.early(new THREE.Vector3(at0[0], 1, at0[2]), () => [...(builder.lampPool.length ? [] : lamps), ...(scene.getObjectByProperty('isSpotLight', true) ? [] : heads)],
+      () => (!look.gradePass ? [] : look.composer.passes.filter((p) => (p.enabled || p === look.bloomPass) && p !== look.renderPass).flatMap((p, i, a) => [...new Set([...Object.values(p).flat(), p._fsQuad?.material, p.quad?.material].filter((m) => m?.isShaderMaterial))].map((m) => [m, i === a.length - 1]))))
+      .catch((e) => console.warn('early', e));
+  }
   await builder.build(data, progress);
   look.sunExtra.leaf = builder.mats.leafDepth;
   if (uptown) {
@@ -277,62 +286,59 @@ async function boot() {
     renderer.setRenderTarget(rt);
     return ready;
   };
-  // The first frame used to send every picture and mesh to the video card at once: the game froze for 3 s right after the
-  // start. Do it behind the loading screen: pictures one by one, so the bar keeps moving, then a look around from the start.
-  const warmUp = async () => {
-    const seen = new Set(), pause = () => new Promise((r) => { setTimeout(r, 0); });
-    const add = (t) => { if (t?.isTexture && !t.isRenderTargetTexture && t.version > 0 && t.image) seen.add(t); };
-    // phones have little video memory: there only what the first look around needs
-    if (!LITE) scene.traverse((o) => {
-      for (const m of [o.material, o.customDepthMaterial].flat()) {
-        if (!m) continue;
-        for (const v of Object.values(m)) add(v);
-        // the renderer knows the uniforms of the built shader, also those added in onBeforeCompile
-        for (const u of Object.values(renderer.properties.get(m).uniforms || m.uniforms || {})) for (const v of [u?.value].flat()) add(v);
-      }
-    });
-    progress(0.97, 'Загружаем текстуры…');
-    await uploadPictures(renderer, seen, (k) => progress(0.97 + 0.02 * k));
-    for (let k = 0; packer.step(4); k++) if (k % 4 === 3) await pause();
-    const turn = player.camYaw;
-    for (let k = 0; k < 4; k++) {
-      player.camYaw = turn + k * Math.PI / 2;
-      player._updateCamera(1);
-      camera.updateMatrixWorld();
-      const focus = player.getFocusPosition();
-      look.update(0.001, focus);
-      builder.updateLod(camera.position);
-      builder.updateNightLights(focus);
-      for (let n = 0; n < 2; n++) look.render();   // two: the shadow map is drawn in every second frame
-      await pause();
-    }
-    player.camYaw = turn;
-    player._updateCamera(1);
+  // The start waits for what is ahead of the player at the place where it begins, and well to the sides: shaders and pictures in small pieces, then a
+  // first look. What is behind his back comes next, and then the rest of the city, while the menu is read and on the first metres (src/ahead.js).
+  const lookAhead = async () => {
+    const had = ahead.pile?.length > 12 ? 0.3 : 0;
+    clock.stage('shaders'); await ahead.endEarly((k) => clock.part(k * had));
+    player._updateCamera(1); camera.updateMatrixWorld();
+    const focus = player.getFocusPosition();
+    look.update(0.001, focus); builder.updateLod(camera.position); builder.updateNightLights(focus);
+    const all = ahead.seen(true);
+    await ahead.need(all, { shaders: (k) => clock.part(had + k * (1 - had)), pictures: (k) => { clock.stage('pictures'); clock.part(k); } });
+    clock.stage('look'); ahead.hide();
+    for (let k = 0; packer.step(4); k++) if (k % 4 === 3) await new Promise((r) => { setTimeout(r, 0); });
+    const every = look.shadowEveryFrame; look.shadowEveryFrame = true;
+    await ahead.slices(() => look.render(), 10, (k) => clock.part(k * 0.9));
+    look.shadowEveryFrame = every;
+    for (let k = 1; k <= 2; k++) { look.render(); await ahead.through(); clock.part(0.9 + k * 0.05); }   // two: the shadow map is drawn in every second frame
+    ahead.note('looked ahead');
+    return all.size;
+  };
+  // Shaders are finished one by one: the first question about a program waits until the driver is done with it, so it is asked here
+  // and not in the middle of the first frame that needs a hundred of them. A broken program is left alone.
+  const settled = new WeakSet();
+  const collect = (mats, queue) => { for (const m of mats) for (const p of renderer.properties.get(m).programs?.values() || []) if (!settled.has(p)) { settled.add(p); queue.push(p); } };
+  const settle = (queue, ms) => {
+    const gl = renderer.getContext(), t = performance.now();
+    do { const k = queue.findIndex((p) => p.isReady()); if (k < 0) return; const [p] = queue.splice(k, 1); if (p.program && gl.getProgramParameter(p.program, gl.LINK_STATUS)) p.getUniforms(); } while (queue.length && performance.now() - t < ms);
   };
   // Something that comes after the start: its pictures and shaders go to the video card one by one, before anybody sees it
   const prime = async (o, more = []) => {
     const seen = new Set(more.filter(Boolean)), next = () => new Promise((r) => { requestAnimationFrame(r); });
     o.traverse((c) => { for (const m of [c.material].flat()) for (const v of Object.values(m || {})) if (v?.isTexture && !v.isRenderTargetTexture && v.version > 0 && v.image) seen.add(v); });
     for (const t of seen) { await uploadPictures(renderer, [t]); await next(); }
-    const rt = renderer.getRenderTarget();
+    const rt = renderer.getRenderTarget(), queue = [];
     renderer.setRenderTarget(look.composer.readBuffer);
-    const ready = renderer.compileAsync(o, camera, scene);
+    const mats = renderer.compile(o, camera, scene);
     renderer.setRenderTarget(rt);
-    await ready; await next();
+    collect(mats, queue);
+    while (queue.length) { await next(); settle(queue, 4); }
+    await next();
   };
-  // The first evening adds 12 lights, so every material needs a new shader: build them in the background, then switch
   const applyEvening = async (on) => {
     eveningWanted = on;
     if (on && !eveningReady) {
       await look.loadEvening();
-      const lights = [...builder.lampPool, ...car.headSpots], was = lights.map((l) => l.visible);
-      const bg = scene.environment;
-      for (const l of lights) l.visible = true;
-      scene.environment = look.envEvening || bg;
-      const ready = compileAll();
-      scene.environment = bg;
-      lights.forEach((l, i) => { l.visible = was[i]; });
-      await ready;
+      if (!steadyLamps.on) {   // ?cheap=0: the lamps are not there yet, every material needs a new shader for them. Build them in the background, then switch
+        const lights = [...builder.lampPool, ...car.headSpots], was = lights.map((l) => l.visible), bg = scene.environment;
+        for (const l of lights) l.visible = true;
+        scene.environment = look.envEvening || bg;
+        const ready = compileAll();
+        scene.environment = bg;
+        lights.forEach((l, i) => { l.visible = was[i]; });
+        await ready;
+      }
       eveningReady = true;
       if (!eveningWanted) return;
     }
@@ -449,20 +455,6 @@ async function boot() {
   };
 
   // Старт: камера сама гуляет по городу, поверх только название и кнопка
-  const TOUR = ['ala_too', 'cinema', 'chuy_east', 'tsum'];
-  let tourT = 0;
-  const tourPos = { x: 0, z: 0 };
-  const tour = (dt) => {
-    tourT += dt;
-    const [p, l] = SHOTS[TOUR[Math.floor(tourT / 9) % TOUR.length]], k = (tourT % 9) / 9 - 0.5;
-    const dx = l[0] - p[0], dz = l[2] - p[2], n = Math.hypot(dx, dz) || 1;
-    // медленный проезд вбок и немного вперёд
-    const x = p[0] - (dz / n) * k * 3 + (dx / n) * k * 5, z = p[2] + (dx / n) * k * 3 + (dz / n) * k * 5;
-    player.lockCamera([x, p[1], z], l);
-    tourPos.x = x; tourPos.z = z;
-    return tourPos;
-  };
-
   // Перенестись к месту: на дорогу рядом, лицом к нему
   const goTo = ({ x, z, look: at }) => {
     const d = nav.closestDriveNode(x, z), rx = -Math.cos(d.yaw), rz = Math.sin(d.yaw);
@@ -486,9 +478,7 @@ async function boot() {
   free = new FreeRide({ sights: SIGHTS, nav, physics, guide, story, dialogue, player, delivery, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
   const startGame = async (freeDrive, onBike = false) => {
     welcomeEl.classList.add('hidden');
-    stopCover();
-    loadEl.classList.add('gone');   // and melts into the city
-    setTimeout(() => loadEl.classList.add('hidden'), 1000);
+    ahead.playing = true;
     player.unlockCamera();
     hud.show();
     story.setup(nav, delivery, dialogue, player, FRESH_SAVE, freeDrive);
@@ -500,15 +490,21 @@ async function boot() {
     if (onBike && !BACK) { const x = bike.position.x + Math.sin(bike.yaw) * 14, z = bike.position.z + Math.cos(bike.yaw) * 14; bike.position.set(x, physics.groundHeight(x, z), z); player._pivInit = false; }   // away from the cars parked at the start point
     if (onBike) car.teleport(bike.position.x - Math.sin(bike.yaw) * 17, bike.position.z - Math.cos(bike.yaw) * 17, bike.yaw);   // not under the camera
     // the sounds may take a while on a slow line: the mouse, the radio and the audio itself need the click that started all this
-    const sounds = audio.unlock({ camera, player, car, life, nav, signals, hud, delivery, dialogue, guide });
+    const sounds = wakeSound();
     if (!AUTO_START) {
       playing(() => !pause.open);
-      radio.attach(audio.ctx);
-      radio.start();
       safePointerLock();
     }
     await sounds;
   };
+  // the browser allows sound only in the press itself, and the city may need a few seconds more after it: the song fills them
+  let awake = null;
+  const wakeSound = () => (awake ??= (() => {
+    const sounds = audio.unlock({ camera, player, car, life, nav, signals, hud, delivery, dialogue, guide });
+    if (!AUTO_START) { radio.attach(audio.ctx); radio.start(); }
+    return sounds;
+  })());
+  const melt = () => { stopCover(); loadEl.classList.add('gone'); setTimeout(() => loadEl.classList.add('hidden'), 1000); };   // the title melts into the city
 
   // The first order: on foot a few steps from the cafe door, the moped at the kerb behind him. -> the cafe
   story.placeFirst = () => {
@@ -538,12 +534,16 @@ async function boot() {
   };
 
   // the page was lost in the middle of a ride (comeback.js): the same place, vehicle and job
-  const comeBack = () => {
+  const putBack = () => {
     const [x, y, z, yaw] = BACK.pos;
-    if (![x, y, z, yaw].every(Number.isFinite)) return;
+    if (![x, y, z, yaw].every(Number.isFinite)) return false;
     if (BACK.car) car.teleport(x, z, yaw, y);
     else { bike.yaw = yaw; bike.speed = 0; bike.position.set(x, physics.groundHeight(x, z, y), z); }
     player.camYaw = yaw + Math.PI; player._pivInit = false;
+    return true;
+  };
+  const comeBack = () => {
+    if (!putBack()) return;
     if (BACK.work) { hud.setMode(true); story.startWork(false); }
     if (BACK.crashed) hud.showToast('Видеокарта перегрузилась. Едем дальше с того же места, картинка чуть легче', 7);
   };
@@ -777,13 +777,23 @@ async function boot() {
 
   const $id = (id) => document.getElementById(id);
   // the start screen: three ways into the city. Nothing waits for the sounds
-  const begin = (what) => {
+  let chosen = '', cityReady = () => {};
+  const ready = new Promise((r) => { cityReady = r; });
+  const toRide = () => { const d = nav.closestDriveNode(150, 50); car.teleport(d.x, d.z, d.yaw, d.y); player.camYaw = d.yaw + Math.PI; player._pivInit = false; };
+  const begin = async (what) => {
+    if (chosen) return;
+    chosen = what;
+    wakeSound();
+    welcomeEl.classList.add('waiting');   // the buttons go, the line with the time stays
+    await ready;
     startGame(true, what === 'work');
     // a drive is a drive: the Camry on the avenue, by the square, and the moped of the courier out of sight
-    if (what === 'ride') { const d = nav.closestDriveNode(150, 50); car.teleport(d.x, d.z, d.yaw, d.y); player.camYaw = d.yaw + Math.PI; player._pivInit = false; }
+    if (what === 'ride') toRide();
     if (what === 'work') work(false);
     else if (what === 'race') race.menu(TITLE ? '' : params.get('race') || '');
     else hud.showToast(MOBILE ? 'Води левым пальцем: вверх — газ, вбок — руль' : 'W A S D — ехать. Tab — места, гонка и работа', 7);
+    if (what === 'work') { loadEl.classList.remove('ready', 'open'); loadText.textContent = tr('Уже чуть-чуть'); await lookAhead(); }   // the first order begins at another place
+    melt();
   };
   $id('btn-play').addEventListener('click', () => begin('ride'));
   $id('btn-deliver').addEventListener('click', () => begin('work'));
@@ -914,10 +924,10 @@ async function boot() {
   }
   fx = new WheelFx(scene, physics, look, shared);
   if (window.__CHUY__?.dbg) window.__CHUY__.dbg.fx = fx;
-  if (params.get('lite') !== '1' && params.get('far') !== '0') farTraffic = new FarTraffic(scene, shared, data.lanes);
+  if (!BARE && params.get('far') !== '0') farTraffic = new FarTraffic(scene, shared, data.lanes);
   if (street && params.get('air') !== '0') air = new StreetAir({ scene, physics, shared, life, spots: street.spots });
-  if (!OLD_PEDS && !LITE && params.get('riders') !== '0') new Riders({ crowd, life, signals, physics, loader: builder.gltfLoader });
-  if (street && params.get('dogs') !== '0' && !LITE) dogs = new Dogs({ scene, physics, life, spots: street.spots, path: street.path });
+  if (!OLD_PEDS && !BARE && params.get('riders') !== '0') new Riders({ crowd, life, signals, physics, loader: builder.gltfLoader });
+  if (street && params.get('dogs') !== '0' && !BARE) dogs = new Dogs({ scene, physics, life, spots: street.spots, path: street.path });
   // a hard blow: sparks, splinters of the lamps, a cloud of dust
   car.onDent = (d, v) => {
     if (v > 13) chaos.slow(0.7, 0.3);   // a real crash is seen in slow motion
@@ -933,7 +943,7 @@ async function boot() {
   wild = new WildJobs({ scene, physics, nav, roads, chaos, player, bike, guide, free, story, delivery, dialogue, ask, hud, audio, blocked: () => menus() || Boolean(race?.panel) || police.stars > 0 });
   race = new Race({ scene, camera, physics, roads, life, player, car, guide, free, story, police, wild, chaos, ask, hud, audio, keys, stopWork: quitWork, freeMouse: () => { if (document.pointerLockElement) document.exitPointerLock(); } });
   document.getElementById('btn-race').addEventListener('click', () => race.menu());
-  if (!LITE && params.get('sky') !== '0') skyLife = new SkyLife({ scene, shared });
+  if (!BARE && params.get('sky') !== '0') skyLife = new SkyLife({ scene, shared });
   if (street?.lots) {
     balls = new Balls(scene, street.lots.games, physics, (x, z, v) => audio.play3d('bump_1', x, z, v > 7 ? -9 : -15, 1.5 + Math.random() * 0.3));
     smoke = new Smoke({ scene, shared, sources: [...street.lots.smoke, ...(uptown?.chimneys || [])] }); smoke.setSeason(season);
@@ -944,15 +954,19 @@ async function boot() {
   Object.assign(window.__CHUY__.dbg, { street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race });
   const city = CITY ? new CityLight(renderer, physics.polys, crowns) : null;
   if (city) { cityUniforms.uCity.value.z = 1; window.__CITYU__ = cityUniforms; Object.assign(window.__CHUY__.dbg, { city, cityU: cityUniforms.uCity.value }); }
+  const toMenu = !CAM && !AUTO_START && !BACK && (TITLE || !(PLAY || params.has('race')));
+  if (toMenu && !settings.saved.time && params.get('golden') !== '0') applyGolden(true);   // the title is filmed at sunset: the ride begins in the same light
+  if (toMenu) { welcomeEl.classList.remove('hidden'); loadEl.classList.add('open'); }   // the city stands: choose what to do, the rest is made ready meanwhile
   if (!CAM && params.get('warm') !== '0') {
     // without this the shaders were built while driving: stalls of 0.2-0.5 s at the first tree, parked car or wire (?warm=0 = before)
-    progress(0.96, 'Готовим шейдеры…');
     primeAll();
-    await compileAll();
+    // the picture that is made ready first is the one the game begins with: behind the Camry, as the title ends, or where the ride was broken off
+    if (toMenu || PLAY === 'ride') { player.enterCar(); toRide(); } else if (BACK) { if (BACK.car) player.enterCar(); else player.enterBike(); putBack(); } else if (AUTO_START) { if (FREE_DRIVE) player.enterCar(); else player.enterBike(); }
     if (city) while (city.update(camera.position.x, camera.position.z, look._sunVec, 24)) await new Promise((r) => { setTimeout(r, 0); });
-    if (params.get('warm') !== '1') await warmUp();
+    Object.assign(window.__CHUY__.dbg, { ahead, first: await lookAhead() });
+    setTimeout(() => ahead.rest().catch((e) => console.warn('ahead', e)), 0);
   }
-  progress(1.0, 'Готово!');
+  clock.finish();
   if (!CAM && !AUTO_START) loaded();
   window.__EARLY__?.left.clear();
   setTimeout(() => uptown?.loadLate(renderer), 1500);
@@ -1023,25 +1037,22 @@ async function boot() {
   if (AUTO_START) {
     await startGame(FREE_DRIVE);
   } else if (BACK) {
-    startGame(true, !BACK.car);             // back to the same place, no questions
+    startGame(true, !BACK.car); melt();     // back to the same place, no questions
     comeBack();
     if (params.has('race')) race.menu(params.get('race'));
   } else if (!TITLE && (PLAY || params.has('race'))) {
     begin(params.has('race') ? 'race' : PLAY);   // came by a link to a room or to a mode
-  } else {
-    welcomeEl.classList.remove('hidden');
   }
 
   if (params.get('still') !== '0') {
     scene.updateMatrixWorld(true); scene.matrixAutoUpdate = false;      // else the scene tells all its children, every frame, that it has moved
     for (const n of ['ChuyBlock', 'SegmentLayouts', 'EdgeDressing']) holdStill(scene.getObjectByName(n));
-    if (LITE && params.get('thrift') !== '0') { window.__CHUY__.dbg.shadows = new ShadowCache(renderer, scene, look.sun); look.shadowGrid = GRID; look.shadowEveryFrame = true; }   // ?thrift=0 = all shadows anew every other frame, far cars and people think every frame
+    if (LITE && params.get('thrift') !== '0') { window.__CHUY__.dbg.shadows = new ShadowCache(renderer, scene, look.sun, look.sunExtra); look.shadowGrid = GRID; look.shadowEveryFrame = true; }   // ?thrift=0 = all shadows anew every other frame, far cars and people think every frame
   }
 
   let last = performance.now();
   let physAccum = 0;
   let nightTick = 0, pausedMs = 0, pausedDraw = 0;
-  const titleSince = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);
     if (pause.open && !(race?.on && !race.solo)) {   // the city stands still; a few frames a second, so that a new season or evening shows behind the menu
@@ -1049,8 +1060,7 @@ async function boot() {
       if (now - pausedDraw > 120) { pausedDraw = now; const p = player.getFocusPosition(); look.update(0.12, p); builder.updateNightLights(p); look.render(); }
       return;
     }
-    // behind the title pictures nobody sees the city: a few seconds to warm it up, then two frames a second
-    if (!welcomeEl.classList.contains('hidden') && now - titleSince > 3000 && now - last < 500) return;
+    if (!welcomeEl.classList.contains('hidden')) { last = now; return; }   // behind the title nobody sees the city: the video card builds the rest of the shaders
     governor.frame(now - last);
     if (governor.count(now - last) && !fpsEl.hidden) fpsEl.textContent = `${governor.fps} FPS · ${Math.round(look.pixelScale * 100)}%`;
     const dtReal = Math.min(0.1, Math.max(0.001, (now - last) / 1000)), dt = chaos.clock(dtReal);
@@ -1101,7 +1111,7 @@ async function boot() {
       audio.update(dt);
     }
 
-    const focus = welcomeEl.classList.contains('hidden') ? player.getFocusPosition() : tour(dt);
+    const focus = player.getFocusPosition();
     { const v = player.driving ? Math.abs(car.speed) / 34 : player.biking ? Math.abs(bike.speed) / 20 : 0; look.rush ||= 0; look.rush += (Math.min(1.2, Math.max(0, (v - 0.35) / 0.65)) - look.rush) * (1 - Math.exp(-3 * dt)); }
     look.update(dt, focus);
     city?.update(camera.position.x, camera.position.z, look._sunVec, 1, season === 'winter' ? 0.2 : 1);
@@ -1116,9 +1126,11 @@ async function boot() {
     race?.after(renderer.domElement);
   }
   requestAnimationFrame(frame);
+  cityReady();
 }
 
 boot().catch((err) => {
   console.error(err);
+  clock.finish(); loadEl.classList.remove('open'); welcomeEl.classList.add('hidden');
   loadText.textContent = tr(`Ошибка запуска: ${err.message}`);
 });

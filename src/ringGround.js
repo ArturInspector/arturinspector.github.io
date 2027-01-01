@@ -2,8 +2,9 @@
 // The map is drawn here from what is known about the place: pavements along the roads, a strip of slabs round each house, asphalt
 // yards, paths, lawns between them. The ground shader reads it like the measured one, blade grass grows by it too (src/realYard.js).
 import * as THREE from 'three';
+import { LITE } from './phone.js';
 
-const STEP = 1.5;                                // metres of one pixel; the shader's noise breaks the edges
+const STEP = LITE ? 2.5 : 1.5;                   // metres of one pixel; the shader's noise breaks the edges
 const rnd = (a, b = 0) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
 
 export function ringZone(data, strip) {

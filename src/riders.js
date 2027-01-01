@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lighter } from './lod.js';
+import { LITE } from './phone.js';
 import { kickScooter, vertexMat } from './dressing.js';
 import { bike } from './busy.js';
 
@@ -43,7 +44,7 @@ export class Riders {
     crowd.riders = this;
   }
 
-  _quota(k) { return this.crowd.season === 'winter' ? GEAR[k].w : GEAR[k].n; }
+  _quota(k) { return Math.ceil((this.crowd.season === 'winter' ? GEAR[k].w : GEAR[k].n) * (LITE ? 0.35 : 1)); }
   _short(k) { return this.count[k] < this._quota(k); }
 
   _give(p, k) {

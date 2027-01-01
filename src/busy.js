@@ -1,3 +1,4 @@
+import { BARE } from './phone.js';   // ?rich=0: half of the things, none in the yards
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lighter } from './lod.js';
@@ -175,7 +176,6 @@ function flagMat(shared) {
 const cloths = () => mergeGeometries([1, -1].map((s) => new THREE.PlaneGeometry(0.72, 1.7, 5, 10).translate(s * 0.47, 5.0, 0)));
 const arms = () => join([1, -1].flatMap((s) => [5.87, 4.14].map((y) => rod([0, y, 0], [s * 0.87, y, 0], 0.014, 0x9a9da1, 0.4, 0.7))));
 
-const LITE = new URLSearchParams(globalThis.location?.search).get('lite') === '1';   // phones: half of the things, none in the yards
 const EVERY = { primary: 9, secondary: 11, tertiary: 15, residential: 32, living_street: 32, unclassified: 40 };
 // name, radius, height of the collider, share on a big street, on a small one, where the seller is, how many buyers
 const KINDS = [
@@ -193,7 +193,7 @@ export function busy(dr, F, mat, lists) {
   const free = (x, z) => !ph.resolveCircle(x, z, 0.3, SIDEWALK_Y).hit && !dr.path.any(x, z, 0.1) && ph.groundHeight(x, z) > 0.1;
   const buyers = (x, z, yaw, r, n, seed) => { for (let k = 0; k < n; k++) { if (rnd(seed + k, x) < 0.25) continue; const [a, b] = spot(x, z, yaw, (k - (n - 1) / 2) * 0.85 + (rnd(k, z) - 0.5) * 0.3, r + 0.55 + rnd(z, k) * 0.35); if (free(a, b)) posts.push({ x: a, z: b, yaw: yaw + PI + (rnd(a, b) - 0.5) * 0.7, kind: 'stand', still: true }); } };
   (d.lanes || []).forEach((l, li) => {
-    const every = EVERY[l.hw] * (LITE ? 2 : 1); if (!every || !l.pts || l.pts.length < 2) return;
+    const every = EVERY[l.hw] * (BARE ? 2 : 1); if (!every || !l.pts || l.pts.length < 2) return;
     const big = l.hw === 'primary' || l.hw === 'secondary'; let s = every * rnd(li, 5), run = 0, n = 0;
     for (let i = 1; i < l.pts.length; i++) {
       const [ax, az] = l.pts[i - 1], [bx, bz] = l.pts[i], len = Math.hypot(bx - ax, bz - az); if (len < 0.5) continue;
@@ -229,7 +229,7 @@ export function busy(dr, F, mat, lists) {
   });
   // along the walks of squares, parks and yards: somewhere to sit, flowers, somebody with sunflower seeds
   const WALK = [['bench', 34], ['bed', 17], ['bowl', 17], ['SL_bikes', 7], ['SL_seeds_summer', 6], ['SL_balloon_summer', 2], ['SL_ice_summer', 3], ['SL_cabinet', 5], ['SL_water', 4]], all = WALK.reduce((s, k) => s + k[1], 0);
-  if (!LITE) (d.ped_paths || []).forEach((l, li) => {
+  if (!BARE) (d.ped_paths || []).forEach((l, li) => {
     if (l.low || l.quiet) return; let s = 21 * rnd(li, 3), run = 0, n = 0;
     for (let i = 1; i < l.length; i++) {
       const [ax, az] = l[i - 1], [bx, bz] = l[i], len = Math.hypot(bx - ax, bz - az); if (len < 0.5) continue;
