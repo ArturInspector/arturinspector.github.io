@@ -10,6 +10,21 @@
 - **AmbientCG Paving Textures** (`textures/paving/`) — CC0 1.0 Public Domain (`ambientcg.com`).
 - **Oculus Audio Pack 1** (`audio_extra/amb_*.ogg`, `flag_flap.ogg`, `eng_sport_*.ogg`, `car_*.ogg`) — CC BY 4.0 (`github.com/facebookincubator/Meta-open-sound`).
 - **OpenGameArt Engine/Motor SFX** (`audio_extra/eng_race_*.ogg`, `eng_scooter.ogg`, `horn_alt.mp3`) — CC0 (`opengameart.org`).
+- **Моторы спорткаров** (`audio_extra/eng_r_*.ogg`), записи настоящих машин с freesound.org. Изменено: вырезаны участки ровных оборотов, тон выровнен, сделаны бесшовные петли.
+  - `eng_r_v10_*` — «Audi R8 Idling Reving Backfire», Jonas_Jocys, CC BY 4.0, https://freesound.org/s/457733/
+  - `eng_r_i6_*` — «BMWM3_01», ikbenraar, CC BY 4.0, https://freesound.org/s/415276/
+  - `eng_r_v12_*` — «Supercar rev», richwise, CC0, https://freesound.org/s/478756/
+  - `eng_r_fv8_a` — «Ferrari_motor_idle», jtvdb, CC0, https://freesound.org/s/857147/
+  - `eng_r_fv8_b` — «Ferrari 360 Spider - engine sound», PritzProductions, CC0, https://freesound.org/s/241083/
+  - `eng_r_cv8_*` — «Car Engine: Maserati GranTurismo Switch to Sport Mode and Launch», myeclecticself, CC0, https://freesound.org/s/585215/
+  - `eng_r_usv8_a`, `eng_r_usv8_b` — «Big Cam C6 Corvette», Angel_soto, CC0, https://freesound.org/s/712593/
+  - `eng_r_usv8_c` — «Tuned 2023 Corvette Sting Ray in parking lot», Quold, CC0, https://freesound.org/s/711565/
+  - `eng_r_mus_b` — «Muscle Car Throttle Blips and Take Off», joeffl, CC0, https://freesound.org/s/842630/
+  - `eng_r_f6_a`, `eng_r_f6_b` — «porsche_911», mharo, CC0, https://freesound.org/s/55727/
+  - `eng_r_f6_c` — «Porsche», mmplisskin, CC0, https://freesound.org/s/90404/
+  - `eng_r_jdm_*` — «Import car revs on Chassis Dyno with Turbo», editboy23, CC0, https://freesound.org/s/496171/
+  - `eng_r_v6_*` — «3008gtrevving», Mihacappy, CC0, https://freesound.org/s/865222/
+- **Сирена** (`audio_extra/siren_wail.ogg`) — «Whelen Wail», Jefflix, CC0, https://freesound.org/s/157867/ (вырезаны два цикла, петля).
 
 ## City buildings (`landmarks/<name>/` with `"group": "city"`, `typical/`)
 

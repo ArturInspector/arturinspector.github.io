@@ -1,6 +1,6 @@
 import { clamp, lerp } from './config.js';
 import { CarVoice, turbo } from './carVoice.js';
-import { EngineSynth } from './engineSynth.js';
+import { EngineReal } from './engineReal.js';
 import { LANG } from './i18n.js';
 
 // Port of ChuyAudio.gd using Web Audio API:
@@ -123,7 +123,7 @@ export class AudioSystem {
       // lines of the street that have been recorded by a voice: voice.json lists them as pool_index (story/*/script.txt)
       fetch('/web-assets/audio_extra/voice.json').then((r) => (r.ok ? r.json() : null)).then((j) => { this.spoken = new Set(j?.clips || []); }).catch(() => {});
       this.voice = new CarVoice(this, [this.engIdle, this.engDrive, this.engLow, this.engHigh, this.engScooter]);
-      this.synth = new EngineSynth(this, this.voice.shelf);      // the engine of a sports car is made from its cylinders (engineSynth.js)
+      this.synth = new EngineReal(this, this.voice.shelf);      // the engine of a sports car: recordings of a real one (engineReal.js)
 
       for (let i = 0; i < N_TRAFFIC; i++) {
         this.traffic.push({

@@ -88,7 +88,7 @@ Object.assign(SPECS, {
     loose: 0.40, grip: 1.12, cda: 0.5 * 1.2 * 0.34 * 2.1, df: 0.4, dive: 0.0026, roll: 0.0038, ride: 1.6, brake: [2800, 1400], lsd: 1200, tint: 0.3, voice: 1.08,
     colors: [as('blue', [0.02, 0.12, 0.56]), as('silver'), as('white'), as('black'), as('violet'), as('orange')] }),
 });
-// more of the fast ones: each with its own weight, gearbox, driven wheels and engine (eng: what engineSynth.js builds its sound from)
+// more of the fast ones: each with its own weight, gearbox, driven wheels and engine (eng: whose recordings engineReal.js plays)
 const V12 = [3.91, 2.44, 1.81, 1.46, 1.19, 0.97, 0.84], SSG = [3.98, 2.61, 1.91, 1.48, 1.16, 0.91, 0.69];
 Object.assign(SPECS, {
   aventador: car({ name: 'Lamborghini Aventador SV', m: 1700, front: 0.43, cg: 0.42, pull: 0.30, gears: V12, rev: 2.93, final: 3.0, vmax: 350, tq: [[900, 340], [2000, 500], [3500, 600], [5500, 690], [7000, 670], [8400, 627], [8700, 500], [8850, 0]], line: 8400, cruise: 2300, shift: 0.06, inertia: 0.17, dct: 1,

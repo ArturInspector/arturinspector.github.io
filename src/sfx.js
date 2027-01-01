@@ -1,4 +1,4 @@
-// Sounds made on the spot, no files: a yell, a ram, a siren, a car alarm, things breaking.
+// Sounds made on the spot, no files: a yell, a ram, a car alarm, things breaking. The siren alone is a recording.
 export class Sfx {
   constructor(audio) { this.audio = audio; }
   get ctx() { const c = this.audio.ctx; return c && c.state === 'running' && this.audio.out ? c : null; }
@@ -132,11 +132,12 @@ export class Sfx {
     return { at: (x, y, z) => { out._p.positionX.value = x; out._p.positionY.value = y; out._p.positionZ.value = z; }, stop: () => { l.stop(); b.stop(); w.stop(); s.stop(); out.disconnect(); } };
   }
 
+  // a recording of a real siren (audio_extra/siren_wail, CREDITS.md), kept soft: it is heard, it does not hurt
   siren() {
     const c = this.ctx; if (!c) return null;
-    const o = c.createOscillator(), l = c.createOscillator(), lg = c.createGain(), f = c.createBiquadFilter(), out = this._out(0, 0, 0.16, 18);
-    o.type = 'sawtooth'; o.frequency.value = 900; l.type = 'triangle'; l.frequency.value = 0.55; lg.gain.value = 420; f.type = 'bandpass'; f.frequency.value = 1300; f.Q.value = 0.8;
-    l.connect(lg).connect(o.frequency); o.connect(f).connect(out); o.start(); l.start();
-    return { at: (x, z) => { out._p.positionX.value = x; out._p.positionZ.value = z; }, stop: () => { o.stop(); l.stop(); out.disconnect(); } };
+    const f = c.createBiquadFilter(), out = this._out(0, 0, 0.5, 16); f.type = 'lowpass'; f.frequency.value = 3200; f.Q.value = 0.5; f.connect(out);
+    let src = null, over = false;
+    this.audio._loadExtra('siren_wail.ogg').then((buf) => { if (over || !buf) return; src = c.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(f); src.start(0, Math.random() * buf.duration); });
+    return { at: (x, z) => { out._p.positionX.value = x; out._p.positionZ.value = z; }, stop: () => { over = true; try { src?.stop(); } catch { /* over */ } out.disconnect(); } };
   }
 }

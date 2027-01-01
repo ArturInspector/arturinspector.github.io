@@ -35,6 +35,10 @@ export function iceAt(x, z) {
 
 const soft = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
+// The faster it goes on a hard road, the more the tyres hold: a corner of the city is taken at a speed a real car would leave it at.
+// Not so in life, but a wheel that does nothing at 120 km/h is no game (nothing of it on earth, snow or ice).
+const HOLD = Number(new URLSearchParams(globalThis.location?.search || '').get('hold') ?? 0.45);
+
 export class Drive {
   constructor() { this.use(SPECS.camry70); this.reset(); }
 
@@ -65,7 +69,7 @@ export class Drive {
 
     for (let k = 0; k < 4; k++) {
       const { x: a, z: b } = wh[k].basePos, X = car.root.position.x + fz * a + fx * b, Z = car.root.position.z - fx * a + fz * b;
-      const h = wh[k].gy || 0; tyreOn(W[k], car.underfoot ? car.underfoot.at(X, Z, h) : null, h, car.snow, car.wet, iceOk && car.snow > 0.3 ? iceAt(X, Z) : 0, S.off || 0); W[k].mu *= lerp(S.grip * this.road, 1, W[k].loose); if (car.flat?.[k]) { const off = car.flat[k] === 2; W[k].mu *= off ? 0.34 : 0.58; W[k].rr += off ? 0.2 : 0.075; }      // a cut tyre; 2: the wheel is gone, the hub drags      // a cut tyre (carWear.js): it holds worse and drags
+      const h = wh[k].gy || 0; tyreOn(W[k], car.underfoot ? car.underfoot.at(X, Z, h) : null, h, car.snow, car.wet, iceOk && car.snow > 0.3 ? iceAt(X, Z) : 0, S.off || 0); W[k].mu *= lerp(S.grip * this.road, 1, W[k].loose) * (1 + HOLD * clamp((v0 - 9) / 26, 0, 1) * (1 - W[k].loose)); if (car.flat?.[k]) { const off = car.flat[k] === 2; W[k].mu *= off ? 0.34 : 0.58; W[k].rr += off ? 0.2 : 0.075; }      // a cut tyre; 2: the wheel is gone, the hub drags      // a cut tyre (carWear.js): it holds worse and drags
       W[k].slide = 0;
     }
     const mu = (W[0].mu + W[1].mu) / 2, earth = (W[0].loose + W[1].loose + W[2].loose + W[3].loose) / 4, free = S.loose * clamp((mu / (S.grip * this.road) - 0.45) / 0.55, 0.22, 1) + earth * 0.14; this.earth = earth;      // on a wet road the electronics are stricter
@@ -160,12 +164,13 @@ export class Drive {
         if (Math.abs(e) > free && w * e > 0) { const T = clamp(-(e - Math.sign(e) * free) * M * 9, -0.45 * mu * M * G, 0.45 * mu * M * G); Mz += T; Fx -= Math.abs(T) * 0.5; }
         else if (ref * e < 0 && Math.abs(e) > 0.03 && inp.steer) { const T = clamp(-e * M * 6, -0.3 * mu * M * G, 0.3 * mu * M * G); Mz += T; Fx -= Math.abs(T) * 0.12; }   // the nose runs wide: the inner rear wheel is braked and it goes in
       }
+      // A slide is asked for with the handbrake; without it the car holds its line and the wheel is for turning, not for drifting.
       // Holding a slide on three keys needs a good driver, so he is there: steering into the slide keeps it at some 40 degrees, a free wheel lets it
       // run out, steering against it ends it. Beyond the catch the car spins as it should; with the handbrake pulled nobody helps.
       if (!inp.hand && vf > 1 && vf * vf + vl * vl > 20) {
         const be = Math.atan2(vl, vf), sd = Math.sign(be), a = Math.abs(be);
         if (a < 0.1) this.slid = false; drift = this.slid ? clamp((a - 0.2) * 5, 0, 1) : 0;
-        if (a > 0.08) { const into = -inp.steer * sd, most = into > 0 ? 0.60 : into < 0 ? 0.05 : 0.17, grow = sd * (this.ay / Math.max(vf, 5) - w); Mz += sd * IZ * clamp((a - most) * 11 + grow * 4.2, 0, 6.5) * Math.min(1, (a - 0.08) * 7) * Math.min(1, mu * 1.2); }
+        if (a > 0.08) { const into = -inp.steer * sd, most = into > 0 ? (this.slid ? 0.60 : 0.12) : into < 0 ? 0.05 : 0.17, grow = sd * (this.ay / Math.max(vf, 5) - w); Mz += sd * IZ * clamp((a - most) * (this.slid ? 11 : 17) + grow * 4.2, 0, this.slid ? 6.5 : 9.5) * Math.min(1, (a - 0.08) * 7) * Math.min(1, mu * 1.2); }
       }
       Fx -= vf * Math.abs(vf) * S.cda + M * G * slope;
       ax = Fx / M; ay = Fy / M;
