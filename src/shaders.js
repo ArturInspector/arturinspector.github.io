@@ -36,7 +36,8 @@ float vnoise(vec2 p) {
 float fbm(vec2 p) {
   float s = 0.0;
   float a = 0.5;
-  for (int i = 0; i < 5; i++) {
+  int n = 5 + int(isnan(p.x));   // always 5: a count the driver does not know keeps the loop a loop, unrolled it took twice as long to build
+  for (int i = 0; i < n; i++) {
     s += a * vnoise(p);
     p = p * 2.03 + vec2(1.7, 9.2);
     a *= 0.5;
@@ -46,7 +47,8 @@ float fbm(vec2 p) {
 float fbm3(vec2 p) {
   float s = 0.0;
   float a = 0.5;
-  for (int i = 0; i < 3; i++) {
+  int n = 3 + int(isnan(p.x));   // always 3: a count the driver does not know keeps the loop a loop, unrolled it took twice as long to build
+  for (int i = 0; i < n; i++) {
     s += a * vnoise(p);
     p = p * 2.07 + vec2(3.1, 1.3);
     a *= 0.5;
@@ -196,7 +198,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
   const real = Boolean(tex.real), cut = real || (contextMode && FX_CFG.yard);   // reference-yard look / aryk cut-out
   const grassPbr = tex.grassPbr || null;
   if (grassPbr) mat.defines = { ...(mat.defines || {}), USE_PBR_GRASS: '' };
-  mat.customProgramCacheKey = () => (contextMode ? 'chuy-ground-ctx' : 'chuy-ground-sq') + (grassPbr ? '-pbr' : '') + (real ? '-real' : cut ? '-cut' : '') + (tex.lush ? '-lush' : '') + (contextMode && tex.ring ? '-ring' : '');
+  mat.customProgramCacheKey = () => (contextMode ? 'chuy-ground-ctx' : 'chuy-ground-sq') + (grassPbr ? '-pbr' : '') + (real ? '-real' : cut ? '-cut' : '') + (contextMode && tex.ring ? '-ring' : '');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime;
     shader.uniforms.uWetness = shared.uWetness;
@@ -220,7 +222,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
     shader.uniforms.leaves_albedo = { value: tex.leavesAlbedo };
     shader.uniforms.block_rect = { value: new THREE.Vector4(...blockRect) };
     shader.uniforms.pave_scale = { value: 2.4 };
-    shader.uniforms.context_mode = { value: contextMode ? 1.0 : 0.0 };
+    shader.uniforms.context_mode = { value: contextMode ? 1.0 : 0.0 }; shader.uniforms.uLushLawn = { value: tex.lush ? 1 : 0 };
     if (cut) { lawnUniforms(shader.uniforms); winterUniforms(shader.uniforms); }
     if (grassPbr) {
       shader.uniforms.grass_albedo = { value: grassPbr.albedo };
@@ -266,7 +268,7 @@ uniform vec3 grav_tint;
 uniform sampler2D leaves_albedo;
 uniform vec4 block_rect;
 uniform float pave_scale;
-uniform float context_mode;
+uniform float context_mode; uniform float uLushLawn;
 varying vec3 vWPos;
 #ifdef USE_PBR_GRASS
 uniform sampler2D grass_albedo;
@@ -342,7 +344,7 @@ float _w_grass = smoothstep(0.30, 0.62, _sp.g + (_n1 - 0.5) * 0.55);
 float _bald = smoothstep(0.50, 0.66, fbm3(_p * 0.09 + 7.0)) + smoothstep(0.55, 0.0, _d_road) * 0.5;
 _w_grass *= 1.0 - clamp(_bald, 0.0, 1.0) * ${contextMode && tex.ring ? '(_inside ? 0.25 : 0.85)' : '0.85'};
 ${real ? `vec4 _ls = lawnState(_p, _d_wall);
-${tex.lush ? '_ls = vec4(max(_ls.x, 0.6), _ls.y * 0.4, _ls.z * 0.2, _ls.w);   // watered and mown' : ''}
+if (uLushLawn > 0.5) _ls = vec4(max(_ls.x, 0.6), _ls.y * 0.4, _ls.z * 0.2, _ls.w);   // watered and mown
 _w_grass = smoothstep(0.30, 0.62, _sp.g + (_n1 - 0.5) * 0.55) * (1.0 - _ls.y * 0.92);` : ''}
 float _w_asph = smoothstep(0.35, 0.6, _sp.b + (_n2 - 0.5) * 0.2);
 // Neither paving nor lawn on the map: in a town that is not bare earth but old asphalt or concrete slabs, laid piece by piece

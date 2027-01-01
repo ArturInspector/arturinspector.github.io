@@ -3,13 +3,9 @@
 // their own gloss, blue glass panels. In the evening lamps at the foot wash the walls, worked out in the wall itself.
 import * as THREE from 'three';
 import { clad } from './cladding.js';
+import { WASH, WASH_PARS, washUniforms } from './wallWash.js';
 
-const f = (v) => Number(v).toFixed(3), v3 = (c) => `vec3(${c.map(f).join(', ')})`;
-/** cones of light from lamps in the ground, one every `per` metres; needs a (metres along the wall), h (metres up), n (world normal), out gl */
-export const wash = ({ per = 6, power = 1, col = [1, 0.80, 0.56], reach = 0.2, top = 0 } = {}) => `{ float wy = max(h, 0.0), ws = abs(fract(a / ${f(per)}) - 0.5) * ${f(per)}, wr = 0.40 + wy * ${f(reach)}, up = 1.0 - smoothstep(0.35, 0.75, abs(n.y));
-  gl += ${v3(col)} * ${f(power)} * up * (exp(-ws * ws / (wr * wr)) * 1.7 / (0.7 + wy * ${f(reach * 1.25)}) * smoothstep(-0.2, 0.35, wy) + 0.10);
-  gl += ${v3(col)} * ${f(power)} * max(-n.y, 0.0) * 0.55 * exp(-wy * 0.05);${top ? ` gl += ${v3(col)} * ${f(power * 0.9)} * up * exp(-max(${f(top)} - wy, 0.0) / 2.2);` : ''} }`;
-const cladWash = (y0, o) => `{ float a = P.x, h = vW.y - ${f(y0)}; vec3 n = cN; ${wash(o)} }`;
+const GLOW = `{ float a = P.x, h = vW.y - uClad4.z; vec3 n = cN; ${WASH} }`;
 
 const MARBLE = { w: 1.2, h: 0.6, shift: 0.5, joint: 0.003, bevel: 0.009, dark: 0.42, tones: [0xd2cfc6, 0xe2dfd7, 0xc0bdb5], rare: 0.05, grain: 0.10, gloss: [0.30, 0.52], tilt: 0.014, streak: 0.35, bounce: 0.10,
   code: 'if (s1 > 0.0) { float vn = vnoise(P * 2.1 + 3.0 * vnoise(P * 0.9 + k * 30.0) + k * 50.0); c *= 1.0 - 0.13 * s1 * (1.0 - smoothstep(0.0, 0.06, abs(vn - 0.5))); }' };
@@ -38,8 +34,8 @@ export function heroSign(o, shared) {
   const m = o.material; if (!/sign_letters/.test(m?.name || '') || m.userData.lit) return; m.userData.lit = true; m.emissive.set(0xffffff); m.onBeforeCompile = (s) => { s.uniforms.uNight = shared.uNight; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vec3(1.0, 0.95, 0.86) * 0.95 * uNight;'); }; m.customProgramCacheKey = () => 'hero-sign'; m.needsUpdate = true;
 }
 
-/** the evening light of a landmark for the plaster shader (src/shopGlass.js), or '' */
-export const heroWash = (name) => (HERO[name]?.light ? wash(HERO[name].light) : '');
+/** the evening light of a landmark for the plaster shader (src/shopGlass.js), or null */
+export const heroWash = (name) => HERO[name]?.light || null;
 /** panes of this material get rooms behind them although the model has a picture of glass there */
 export const heroRooms = (name, mat) => { const h = HERO[name]; if (!h?.rooms?.includes(mat.name)) return null; mat.map = null; return { trade: Boolean(h.trade) }; };
 
@@ -48,6 +44,6 @@ const made = new Map();
 export function heroSkin(name, o, shared, y0) {
   const h = HERO[name], s = h?.skin?.[o.material?.name]; if (!s) return false;
   const key = `hero-${name}-${o.material.name}`; let m = made.get(key);
-  if (!m) { m = clad(shared, key, { y0, glow: h.light ? cladWash(y0, h.light) : '', ...s }, { vertexColors: false, side: o.material.side }); m.name = `${o.material.name}_laid`; made.set(key, m); }
+  if (!m) { m = clad(shared, key, { y0, glow: GLOW, pars: WASH_PARS, uniforms: washUniforms(h.light), ...s }, { vertexColors: false, side: o.material.side }); m.name = `${o.material.name}_laid`; made.set(key, m); }
   o.material = m; return true;
 }

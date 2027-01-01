@@ -25,7 +25,7 @@ function lettersTexture() {
 
 export function buildMuseum(outer, shared, physics) {
   const base = materials(shared), sq = squareMaterials(shared), K = {}, rng = makeRng(1984);
-  const mats = { painted: base.painted, glass: base.glass, lamp: base.lamp, granite: sq.granite, leaf: sq.leaf, marble: marble(shared, { seam: 2.4, tone: 1.12, key: 'museum', slab: ['1.20', '0.60'], bounce: 1.5 }),
+  const mats = { painted: base.painted, glass: base.glass, lamp: base.lamp, granite: sq.granite, leaf: sq.leaf, marble: marble(shared, { seam: 2.4, tone: 1.12, slab: [1.20, 0.60], bounce: 1.5 }),
     frieze: worldMat(shared, 'frieze', { map: friezeTexture(), roughness: 0.7 }, 'diffuseColor.rgb *= 0.9 + 0.2 * vnoise(vW.xz * 3.0 + vW.y * 2.0);'), letters: new THREE.MeshStandardMaterial({ map: lettersTexture(), alphaTest: 0.35, roughness: 0.4, metalness: 0.35 }) };
   const [SW, NW, NE, SE] = outer, frame = (a, b) => {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];

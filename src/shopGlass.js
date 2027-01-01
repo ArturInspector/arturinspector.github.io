@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { makeRng } from './config.js';
 import { msUniforms, MS_PARS } from './weather.js';
+import { WASH, WASH_PARS, washUniforms } from './wallWash.js';
 
 // Shop windows with a room behind them (interior mapping): the pane is flat, the ray of the eye goes on through it and meets
 // shelves, a floor and a ceiling with lamps. Four kinds of shop: groceries, clothes, a cafe, household goods.
@@ -139,20 +140,20 @@ vec4 winLook() {                                                   // colour of 
 
 // Walls that have stood in the rain: splashes and dust by the ground, drips from above, a tone that is never quite even
 const plain = new THREE.MeshStandardMaterial().onBeforeCompile;
-export function weathered(mat, ground, light = '', shared = null) {   // light: GLSL of the evening lamps (src/heroes.js)
+export function weathered(mat, ground, light, shared) {   // light: the evening lamps of a landmark (src/heroes.js) or null. One shader for all: ground and lamps are uniforms
   if (mat.userData.aged || mat.onBeforeCompile !== plain || !mat.isMeshStandardMaterial || mat.transparent || mat.emissiveMap || mat.metalness > 0.5 || (mat.emissive?.getHex() && mat.emissiveIntensity > 0)) return; mat.userData.aged = true;
-  const key = `aged-${ground.toFixed(1)}${light ? `-lit${[...light].reduce((q, ch) => (q * 31 + ch.charCodeAt(0)) | 0, 7)}` : ''}`; mat.customProgramCacheKey = () => key;
+  mat.customProgramCacheKey = () => 'aged';
   mat.onBeforeCompile = (s) => {
-    msUniforms(s.uniforms); if (light) s.uniforms.uNight = shared.uNight;
+    msUniforms(s.uniforms); Object.assign(s.uniforms, washUniforms(light), { uNight: shared.uNight, uAgeY: { value: ground } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAgeP; varying vec3 vAgeN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAgeP = (modelMatrix * vec4(position, 1.0)).xyz; vAgeN = mat3(modelMatrix) * objectNormal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 ${MS_PARS}
-vec3 gAgeN = vec3(0.0);${light ? '\nuniform float uNight; vec3 gLit = vec3(0.0);' : ''}
+vec3 gAgeN = vec3(0.0), gLit = vec3(0.0); uniform float uNight, uAgeY; ${WASH_PARS}
 varying vec3 vAgeP; varying vec3 vAgeN;
 float ageH(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
 float ageV(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ageH(i), ageH(i + vec2(1, 0)), f.x), mix(ageH(i + vec2(0, 1)), ageH(i + vec2(1, 1)), f.x), f.y); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-{ vec3 an = normalize(vAgeN + 1e-5); float side = 1.0 - smoothstep(0.35, 0.7, abs(an.y)), h = vAgeP.y - ${ground.toFixed(2)}, a = abs(an.x) > abs(an.z) ? vAgeP.z : vAgeP.x;
+{ vec3 an = normalize(vAgeN + 1e-5); float side = 1.0 - smoothstep(0.35, 0.7, abs(an.y)), h = vAgeP.y - uAgeY, a = abs(an.x) > abs(an.z) ? vAgeP.z : vAgeP.x;
   float far = clamp(1.0 - length(vViewPosition) / 260.0, 0.0, 1.0);
   float tone = ageV(vec2(a, h) * 0.23) * 0.6 + ageV(vec2(a, h) * 0.9 + 7.0) * 0.4;
   float drip = smoothstep(0.52, 0.95, ageV(vec2(a * 3.1, h * 0.16)) * 0.65 + ageV(vec2(a * 9.0, h * 0.35 + 3.0)) * 0.35) * smoothstep(0.35, 0.75, ageV(vec2(a * 0.21, h * 0.12) + 19.0));
@@ -162,9 +163,9 @@ float ageV(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f
   if (side > 0.5) { vec2 ap = vec2(a, h); vec3 grain = vec3(0.0, 0.0, 1.0), at = normalize(vec3(-an.z, 0.0, an.x)); if (abs(an.x) <= abs(an.z)) at *= -sign(an.z); else at *= sign(an.x);
     msConcrete(c, grain, ap * 1.15, 0.55); vec2 w0 = vec2(ageV(ap * 1.3 + 0.12) - ageV(ap * 1.3 - vec2(0.12, -0.12)), ageV(ap * 1.3 + 0.12) - ageV(ap * 1.3 + vec2(0.12, -0.12)));
     msAge(c, ap, h, 0.55); gAgeN = (at * (grain.x + w0.x * 0.35) + vec3(0.0, 1.0, 0.0) * (grain.y + w0.y * 0.35)) * far; }
-  diffuseColor.rgb = c;${light ? `
-  if (uNight > 0.01) { vec3 gl = vec3(0.0), n = an; ${light} gLit = gl * uNight; }` : ''} }`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${light ? '\ntotalEmissiveRadiance += diffuseColor.rgb * gLit;' : ''}`)
+  diffuseColor.rgb = c;
+  if (uNight > 0.01) { vec3 gl = vec3(0.0), n = an; ${WASH} gLit = gl * uNight; } }`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * gLit;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(gAgeN, 0.0)).xyz * 0.8);');
   };
   mat.needsUpdate = true;

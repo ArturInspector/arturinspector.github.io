@@ -16,8 +16,15 @@ export function patchHeadlamps() {
 			spotAttenuation = ( edge * ( 3.4 * exp( - under * 15.0 - side * 17.0 ) + 1.05 * exp( - under * 3.6 - side * 2.1 ) ) + 0.05 * exp( - side * 4.0 - max( a.y, 0.0 ) * 5.0 ) )
 				* smoothstep( spotLight.coneCos, spotLight.penumbraCos, angleCos );
 		}`);
-  // the road takes the light at a grazing angle and is black, a car ahead stands square to it and is white: the eye evens that out, so does this
-  const to = 'getSpotLightInfo( spotLight, geometryPosition, directLight );';
+  evenHeadlamps();
+}
+// The road takes the light at a grazing angle and is black, a car ahead stands square to it and is white: the eye evens that out, so does this.
+// cheapPixel.js writes the loop over the spot lights anew and this line goes with the old one, so main.js calls it once more after that.
+export function evenHeadlamps() {
+  const C = THREE.ShaderChunk, line = 'directLight.color /= 1.0 + 8.0 * clamp( dot( geometryNormal, directLight.direction ), 0.0, 1.0 );';
+  if (C.lights_fragment_begin.includes(line)) return;
+  const to = ['getSpotLightInfo( spotLight, geometryPosition, directLight );', 'getSpotLightInfo( spotLights[ i ], geometryPosition, directLight );'].find((t) => C.lights_fragment_begin.includes(t));
+  if (!to) { console.warn('headlamp: three.js has changed the loop of the spot lights'); return; }
   C.lights_fragment_begin = C.lights_fragment_begin.replace(to, `${to}
 		directLight.color /= 1.0 + 8.0 * clamp( dot( geometryNormal, directLight.direction ), 0.0, 1.0 );`);
 }

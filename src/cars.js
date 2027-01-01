@@ -1,9 +1,10 @@
 import { lighter, shade } from './lod.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { draco } from './draco.js';
 import { CAR_PALETTE, FX_CFG } from './config.js';
-import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { toCreasedNormals, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LITE } from './phoneMem.js';
 import { createCarpaintMaterial, createCarShadowMaterial } from './shaders.js';
 import { loadFleet } from './fleet.js';
 import { drawPlate, plateParts } from './plates.js';
@@ -104,7 +105,8 @@ const HERO_MODELS = {
 // the ready models are stored face by face with flat normals: their glass and paint reflect like a cut stone
 function smooth(g) {
   const q = g.index ? g.toNonIndexed() : g; q.deleteAttribute('tangent');
-  return toCreasedNormals(q, 0.75);
+  const s = toCreasedNormals(q, 0.75);
+  return LITE ? mergeVertices(s) : s;       // on a phone the equal corners are put together again: a third of the memory
 }
 let _plate = null;
 // Kyrgyz plates on the real surface of the bumper: the outermost vertex in the middle of each end
@@ -197,7 +199,7 @@ if (uSnow > 0.01) {
 }
 
 export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
-  loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
+  loader.setDRACOLoader(draco());
   let metas = [];
   try {
     const res = await fetch('/api/cars');
@@ -269,7 +271,7 @@ export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
     await Promise.all(lib.map(async (c, i) => {
       if (c.fleet || !c.farParts?.length) return;
       let parts = c.farParts;
-      try { if (HERO_MODELS[c.name]) { const g = await loader.loadAsync(HERO_MODELS[c.name]); parts = extractParts(g.scene).map((p) => ({ geometry: smooth(p.geometry), material: c.farParts[0].material.map && p.material.map ? Object.assign(p.material, { roughness: 0.24, metalness: 0.24, envMapIntensity: 1.4 }) : p.material })); for (const p of parts) winterCoat(p.material, shared, c.name !== 'lc200'); } } catch (e) { console.warn('No full model for', c.name, e); parts = c.farParts; }
+      try { if (HERO_MODELS[c.name] && !LITE) { const g = await loader.loadAsync(HERO_MODELS[c.name]); parts = extractParts(g.scene).map((p) => ({ geometry: smooth(p.geometry), material: c.farParts[0].material.map && p.material.map ? Object.assign(p.material, { roughness: 0.24, metalness: 0.24, envMapIntensity: 1.4 }) : p.material })); for (const p of parts) winterCoat(p.material, shared, c.name !== 'lc200'); } } catch (e) { console.warn('No full model for', c.name, e); parts = c.farParts; }
       c.heroParts = c.isBus ? parts : [...parts, plates(parts, i)];
     }));
     // standing ones: full near the camera, a third of the triangles from 20 m on, the shadow of the light model

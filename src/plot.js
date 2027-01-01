@@ -1,5 +1,6 @@
 // The ground round a landmark: slabs, lawns with blade grass, beds, planters, a pool, firs. The ring outside the old strip is one
 // plain sheet of earth, so a landmark there gets a block of its own: paving with a kerb, and a map of where grass may grow.
+import { BARE } from './phone.js';
 import * as THREE from 'three';
 import { SIDEWALK_Y, FX_CFG, makeRng, pointInPolygon } from './config.js';
 
@@ -9,7 +10,7 @@ import { squareMaterials, inset, bush, spray, tuft, tuftMaterial, worldMat } fro
 import { spruce } from './alaarcha.js';
 import { InstanceLodSet } from './instanceLod.js';
 
-const Q = new URLSearchParams(globalThis.location?.search || ''), LITE = Q.get('lite') === '1';
+const Q = new URLSearchParams(globalThis.location?.search || '');
 const PX = 4;                                    // pixels of the grass map per metre
 let firMat = null;
 
@@ -28,7 +29,7 @@ export class Plot {
   lawn(ring, h = 0.09) { this.lawns.push(ring); this.edge(ring, 0.14, h); }
 
   sow(ring, y, cols, step = 0.32) {
-    if (LITE) return; const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]), L = this.tufts[cols.join()] ??= { cols, m: [] }, r = this.rng;
+    if (BARE) return; const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]), L = this.tufts[cols.join()] ??= { cols, m: [] }, r = this.rng;
     for (let x = Math.min(...xs); x < Math.max(...xs); x += step) for (let z = Math.min(...zs); z < Math.max(...zs); z += step) { const X = x + r.range(-0.13, 0.13), Z = z + r.range(-0.13, 0.13), s = r.range(0.85, 1.35); if (pointInPolygon(X, Z, ring)) L.m.push(new THREE.Matrix4().makeRotationY(r.range(0, 6.28)).scale(new THREE.Vector3(s, s, s)).setPosition(X, y - 0.04, Z)); }
   }
 
@@ -89,7 +90,7 @@ c *= 0.86 + 0.2 * smoothstep(0.25, 0.7, fbm3(vW.xz * 0.12)); c = mix(c, c * vec3
   _tail(root, shared, ring, y, bare) {
     const { b } = this;
     if (this.jets.length) for (const o of spray(shared, this.jets, [], this.drops)) { o.name = `Plot_${this.name}_${o.name}`; o.frustumCulled = true; o.geometry.computeBoundingSphere(); o.geometry.boundingSphere.radius += 6; root.add(o); }
-    if (!LITE) { const tm = tuftMaterial(shared); Object.values(this.tufts).forEach(({ cols, m }, i) => { if (m.length) b.lodSets.push(new InstanceLodSet(root, `Tufts_${this.name}${i}`, m, [{ parts: [{ geometry: tuft(cols), material: tm }], maxDist: 34, cell: 40 }], { receiveShadow: true })); }); }
+    if (!BARE) { const tm = tuftMaterial(shared); Object.values(this.tufts).forEach(({ cols, m }, i) => { if (m.length) b.lodSets.push(new InstanceLodSet(root, `Tufts_${this.name}${i}`, m, [{ parts: [{ geometry: tuft(cols), material: tm }], maxDist: 34, cell: 40 }], { receiveShadow: true })); }); }
     if (this.firs.length) {
       firMat ??= worldMat(shared, 'plot-fir', { vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }, 'diffuseColor.rgb *= vec3(0.95, 1.02, 1.05) * (0.62 + 0.75 * vnoise(vW.xz * 9.0 + vW.y * 7.0)) * (0.8 + 0.4 * vnoise(vW.xz * 1.3 + vW.y));');
       const M = this.firs.map(([x, z, h]) => { const k = h * this.rng.range(1.15, 1.45); return new THREE.Matrix4().makeRotationY(this.rng.range(0, 6.28)).scale(new THREE.Vector3(k, h, k)).setPosition(x, y - 0.1, z); });

@@ -1,13 +1,27 @@
 import * as THREE from 'three';
 
+export const steadyLamps = { on: false };   // the lamps of the evening are in the scene from the start
+
 // The same picture for less work per pixel. Call before the first material compiles.
 // three.js runs the whole reflection formula for every lamp at every pixel, also where its light does not reach: of the ten street
 // lamps around the player a pixel is lit by one or two.
 export function skipFarLamps() {
-  const C = THREE.ShaderChunk, put = (k, a, b) => { if (!C[k].includes(a)) { console.warn('cheapPixel: three.js has changed', k); return; } C[k] = C[k].replace(a, b); };
-  const [head, tail] = C.lights_fragment_begin.split('#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )');
-  if (!tail) return;
-  C.lights_fragment_begin = `${head.replace('RE_Direct( directLight,', 'if ( directLight.visible ) RE_Direct( directLight,')}#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )${tail.replace('RE_Direct( directLight,', 'if ( directLight.visible ) RE_Direct( directLight,')}`;
+  const C = THREE.ShaderChunk;
+  // A real loop instead of three.js writing the reflection formula out once per lamp: a shader is as quick to build with twelve lamps as
+  // with one. So the lamps are there all day, dark (lamps by day cost one question each), and the evening finds every shader ready:
+  // a changed number of lights makes three.js build all of them anew, that stopped the first evening for seconds. No lamp here casts shadows.
+  for (const [kind, one] of [['POINT', 'Point'], ['SPOT', 'Spot']]) {
+    const part = new RegExp(`(#if \\( NUM_${kind}_LIGHTS > 0 \\) && defined\\( RE_Direct \\))[\\s\\S]*?#pragma unroll_loop_end\\s*#endif`);
+    if (!part.test(C.lights_fragment_begin)) { console.warn('cheapPixel: three.js has changed', kind); return; }
+    C.lights_fragment_begin = C.lights_fragment_begin.replace(part, `$1
+	for ( int i = 0; i < NUM_${kind}_LIGHTS; i ++ ) {
+		if ( ${one.toLowerCase()}Lights[ i ].color == vec3( 0.0 ) ) continue;
+		get${one}LightInfo( ${one.toLowerCase()}Lights[ i ], geometryPosition, directLight );
+		if ( directLight.visible ) RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+	}
+#endif`);
+  }
+  steadyLamps.on = true;
   // written with a regular expression: the built three.js has no blank lines, its sources do
   const lamp = /(float lightDistance = length\( lVector \);)(\s*light\.color = pointLight\.color;)/;
   if (!lamp.test(C.lights_pars_begin)) { console.warn('cheapPixel: three.js has changed lights_pars_begin'); return; }

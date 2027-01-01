@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Tumble } from './tumble.js';
 import { clamp, lerp } from './config.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { draco } from './draco.js';
+import { steadyLamps } from './cheapPixel.js';
 import { heroCar } from './fleet.js';
 import { SPECS } from './carSpecs.js';
 import { kerb } from './chassis.js';
@@ -68,7 +69,7 @@ export class PlayerCar {
 
   async setup(spawn) {
     const loader = new GLTFLoader();
-    loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
+    loader.setDRACOLoader(draco());
     this._loader = loader;
 
     // Low-poly 12-tri shadow caster proxy, sized to the car
@@ -91,7 +92,7 @@ export class PlayerCar {
       tgt.position.set(sx * 0.68, 0.15, 22);
       this.bodyTilt.add(tgt);
       sp.target = tgt;
-      sp.visible = false;
+      sp.visible = steadyLamps.on;
       this.bodyTilt.add(sp);
       this.headSpots.push(sp);
     }
@@ -163,7 +164,7 @@ export class PlayerCar {
   setEveningMode(on) {
     this.lightsOn = on;
     for (const sp of this.headSpots) {
-      sp.visible = on;
+      sp.visible = steadyLamps.on || on;
       sp.intensity = on ? POWER : 0;
     }
   }
@@ -189,7 +190,7 @@ export class PlayerCar {
   toggleLights() {
     this.lightsOn = !this.lightsOn;
     for (const sp of this.headSpots) {
-      sp.visible = this.lightsOn;
+      sp.visible = steadyLamps.on || this.lightsOn;
       sp.intensity = this.lightsOn ? POWER : 0;
     }
     return this.lightsOn;

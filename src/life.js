@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { draco } from './draco.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { SIDEWALK_Y, CAR_PALETTE, makeRng, lerpAngle, clamp, lerp } from './config.js';
 import { createCarpaintMaterial, createCarLightMaterial, createBeamMaterial } from './shaders.js';
@@ -136,7 +136,7 @@ export class StreetLife {
     this._findBoxes(data.junctions || []);
 
     const loader = new GLTFLoader();
-    loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
+    loader.setDRACOLoader(draco());
     const headMat = createCarLightMaterial([1.0, 0.95, 0.85], false, this.shared);
     const tailMatIdle = createCarLightMaterial([1.0, 0.06, 0.03], true, this.shared);
     const tailMatBrake = createCarLightMaterial([1.0, 0.06, 0.03], true, this.shared);

@@ -1,3 +1,4 @@
+import { fit } from './phoneMem.js';
 import { newTower } from './publicHouses.js';
 import { FARWALL_GLSL } from './farWall.js';
 import { eliteLook, genLook, mansard, FAR_LOOK } from './eliteLooks.js';
@@ -1714,7 +1715,7 @@ function makeSignAtlas() {
     g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(name.toUpperCase(), ox + cw / 2, oy + ch / 2 + 3);
   });
-  const t = new THREE.CanvasTexture(c);
+  const t = new THREE.CanvasTexture(fit(c));
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   t.generateMipmaps = true;

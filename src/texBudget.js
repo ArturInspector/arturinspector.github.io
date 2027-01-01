@@ -1,6 +1,7 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { TextureLoader } from 'three';
 import { LIGHT, guard } from './comeback.js';
+import { LITE } from './phoneMem.js';
 
 // Texture memory of GLB models. Generated models carry three 2048 px maps each (22 MB per map on the GPU, the same again
 // in RAM), the car library alone took 1.9 GB. Here every GLB that comes through GLTFLoader is
@@ -13,6 +14,8 @@ const RULES = [
   [/\/landmarks\/|bishkek_hero/, 2048, 1024],
   [/./, 1024, 512],
 ];
+// phones: a screen a hand wide, and one memory for everything (src/phoneMem.js). The same numbers are in tools/slim_build.py
+const PHONE = [[/camry70_player/, 1024, 512], [/./, 512, 256]];
 const COLOR = new Set(['map', 'emissiveMap']);
 const shared = new Map();      // "url|texture index" -> Promise<Texture>
 export const texStats = { count: 0, beforeMB: 0, afterMB: 0 };
@@ -36,7 +39,7 @@ async function shrink(tex, max) {
 }
 
 async function budget(gltf, url) {
-  const [cMax, oMax] = RULES.find((r) => r[0].test(url)).slice(1).map((n) => (LIGHT ? n / 2 : n));
+  const [cMax, oMax] = (LITE ? PHONE : RULES).find((r) => r[0].test(url)).slice(1).map((n) => (LIGHT ? n / 2 : n));
   const share = /\/cars(_\w+)?\//.test(url);
   const slots = new Map();     // Texture -> [[material, slot]]
   gltf.scene?.traverse((o) => {
@@ -62,12 +65,13 @@ async function budget(gltf, url) {
 }
 
 export function installTexBudget(canvas) {
-  if (LIGHT) {      // after a reset of the video card: the big surface pictures at half size (PNGs are shader data, left alone)
+  const top = LITE ? (LIGHT ? 512 : 1024) : 1024;
+  if (LIGHT || LITE) {      // after a reset of the video card: the big surface pictures at half size (PNGs are shader data, left alone)
     const pic = TextureLoader.prototype.load;
     TextureLoader.prototype.load = function (url, onLoad, onProgress, onError) {
       return pic.call(this, url, (t) => {
         const i = t.image, max = Math.max(i?.width || 0, i?.height || 0);
-        if (max > 1024 && /\.(jpe?g|webp)/i.test(url)) {
+        if (max > top && /\.(jpe?g|webp)/i.test(url)) {
           const c = document.createElement('canvas'); c.width = i.width >> 1; c.height = i.height >> 1;
           c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); t.image = c; t.needsUpdate = true;
         }

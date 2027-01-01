@@ -1,3 +1,4 @@
+import { room, own, discard, trim } from './phoneMem.js';
 import { kerbRun } from './kerb.js';
 import { tick } from './fade.js';
 import { lighter, shade } from './lod.js';
@@ -22,8 +23,10 @@ import { buildMountains } from './mountains.js';
 import { uptownOwner } from './uptownOwner.js';
 import { onErkindik } from './erkindik.js';
 import { FX_CFG } from './config.js';
+import { BARE } from './phone.js';
+import { steadyLamps } from './cheapPixel.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { draco } from './draco.js';
 import {
   TYPE_ID, BAY, WIN_SIZE, REVEAL_DEPTH, MARGIN, SIDEWALK_Y, ARYK_DEPTH,
   MANAS_POS, HARDCODED_LANDMARK_IDS, makeRng, hash2, pointInPolygon,
@@ -47,8 +50,8 @@ import { loadMs } from './weather.js';
 import { buildSovietHouses } from './sovietHouses.js';
 import { hidesDoor } from './shopFronts.js';
 
-const HEROES = !/[?&](lite=1|heroskin=0)/.test(globalThis.location?.search || '');   // src/heroes.js
-const LITE_GLASS = /[?&](lite=1|rooms=0)/.test(globalThis.location?.search || '');
+const HEROES = !BARE && !/[?&]heroskin=0/.test(globalThis.location?.search || '');   // src/heroes.js
+const LITE_GLASS = BARE || /[?&]rooms=0/.test(globalThis.location?.search || '');
 
 // Boxes [[size], [centre], [r, g, b]] merged into one vertex-coloured geometry (far-LOD proxies).
 function colouredBoxes(boxes) {
@@ -214,7 +217,7 @@ export class CityBuilder {
   constructor(scene, physics, sharedUniforms, carLib, maxAniso = 16, renderer = null) {
     this.scene = scene;
     this.renderer = renderer;   // for one-off impostor bakes
-    this.pendingLandmarks = [];
+    this.pendingLandmarks = []; this.landHere = [];
     this.lodSets = [];          // InstanceLodSet[], re-bucketed around the camera
     this.physics = physics;
     this.shared = sharedUniforms;
@@ -232,7 +235,7 @@ export class CityBuilder {
     this.squareGlobeMat = null;
     this.landmarkRects = [];  // bboxes of hand-built replaced landmarks
     this.gltfLoader = new GLTFLoader();
-    this.gltfLoader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
+    this.gltfLoader.setDRACOLoader(draco());
     this.texLoader = new THREE.TextureLoader();
     this.roofDishXf = [];
     this.roofMastXf = [];
@@ -334,7 +337,7 @@ export class CityBuilder {
     // Create clustered dynamic PointLight pool (10 warm/cool street lights following player at night)
     for (let i = 0; i < 10; i++) {
       const pl = new THREE.PointLight(0xffb45c, 0, 42, 1.1);
-      pl.visible = false;
+      pl.visible = steadyLamps.on;
       this.scene.add(pl);
       this.lampPool.push(pl);
     }
@@ -404,6 +407,7 @@ export class CityBuilder {
       loadMs(Math.min(A, 4)),
     ]);
 
+    if (lane) lane.format = THREE.RedFormat;   // a distance to the lane, the same in all channels: a quarter of the memory (shaders.js reads .r)
     const texPack = {
       splat, aux, lane, paveAlbedo, paveNormal, paveArm,
       asphOldAlbedo, dirtAlbedo, ...gravelInLeaves(gravelAlbedo, leavesAlbedo),
@@ -1433,7 +1437,7 @@ if (uSnow > 0.01) {
       ]);
       // Curated Poly Haven CC0 studio urban props along Chuy & Erkindik sidewalks (Draco+WebP, zero road intrusion!)
       const phLoader = new GLTFLoader();
-      phLoader.setDRACOLoader(new DRACOLoader().setDecoderPath('/three/examples/jsm/libs/draco/gltf/'));
+      phLoader.setDRACOLoader(draco());
       const loadPh = async (slug, list, radius = 0.45, yOff = SIDEWALK_Y) => {
         const g = await phLoader.loadAsync(`/web-assets/props_ph/${slug}.glb?v=1`);
         for (const [px, pz, pyaw, sc = 1.0] of list) {
@@ -1655,10 +1659,10 @@ if (uSnow > 0.01) {
   // away: distance to the start. Levels that only show nearer than that are left for later: node.userData.later()
   async _loadLandmarkNode(lm, away = 0) {
     const lods = Array.isArray(lm.lods) ? lm.lods : [];
-    if (lods.length < 2) return (await this.gltfLoader.loadAsync(lm.url)).scene;
+    if (lods.length < 2) { const { scene } = await this.gltfLoader.loadAsync(lm.url); return PHONE ? own(scene) : scene; }
     const dir = lm.url.slice(0, lm.url.lastIndexOf('/') + 1);
     const dist = Array.isArray(lm.lod_dist_m) ? lm.lod_dist_m : [0, 220, 600];
-    const from = (i) => Number(dist[i] ?? i * 300), one = (i) => this.gltfLoader.loadAsync(dir + lods[i]).then((g) => g.scene);
+    const from = (i) => Number(dist[i] ?? i * 300), one = (i) => this.gltfLoader.loadAsync(dir + lods[i]).then((g) => (PHONE ? own(g.scene) : g.scene));
     const all = lods.map((_, i) => i), seen = all.findLast((i) => from(i) <= away) ?? 0;
     // a phone starts with the one model that is seen from the start; the finer and the lighter ones come when the player is on the way to them
     const later = all.filter((i) => (PHONE ? i !== seen : i + 1 < lods.length && from(i + 1) < away - 150)), now = all.filter((i) => !later.includes(i));
@@ -1666,17 +1670,26 @@ if (uSnow > 0.01) {
     const lod = new THREE.LOD();
     scenes.forEach((sc, i) => lod.addLevel(sc, from(now[i])));
     lod.name = `LM_${lm.name}`;
-    const add = async (i, dress) => { const sc = await one(i); dress(sc); await this.prime?.(sc); lod.addLevel(sc, from(i)); };
-    if (later.length) lod.userData.later = PHONE ? later.map((i) => ({ r: i < seen ? from(i + 1) + 200 : undefined, load: (dress) => add(i, dress) }))
-      : [{ load: async (dress) => { for (const i of later.reverse()) await add(i, dress); } }];
+    const add = async (i, dress) => { const sc = await one(i); dress(sc); if (PHONE) trim(sc); await this.prime?.(sc); lod.addLevel(sc, from(i)); return sc; };
+    // on a phone a level lives only in its own ring (150 m wider on each side) and is given back outside: streamLandmarks
+    const lead = (m) => Math.min(150, 40 + m / 2);          // a level shown only within 30 m is not worth fetching from 180
+    const ring = (i) => ({ min: i ? from(i) - lead(from(i)) : 0, r: i + 1 < lods.length ? from(i + 1) + lead(from(i + 1)) : LANDMARK_R, near: from(i), load: (dress) => add(i, dress), drop: (sc) => { const k = lod.levels.findIndex((l) => l.object === sc); if (k < 0 || lod.levels.length < 2) return false; lod.levels.splice(k, 1); discard(sc); if (lod.levels.length === 1) lod.levels[0].object.visible = true; return true; } });
+    if (PHONE) lod.userData.later = all.map((i) => ({ ...ring(i), sc: i === seen ? scenes[0] : null }));
+    else if (later.length) lod.userData.later =
+      [{ load: async (dress) => { for (const i of later.reverse()) await add(i, dress); } }];
     return lod;
   }
 
-  // one landmark at a time, nearest first
+  // one landmark at a time, nearest first. On a phone the levels that are not seen from here are given back, and finer ones come only while there is room
   streamLandmarks(x, z) {
+    for (let i = this.landHere.length; i--;) {
+      const { p, drop } = this.landHere[i], d = Math.hypot(p.x - x, p.z - z);
+      if ((d > p.r + 150 || d < p.min - 150) && drop()) { this.landHere.splice(i, 1); this.pendingLandmarks.push(p); }
+    }
     if (this._streaming || !this.pendingLandmarks.length) return;
+    const full = !room(0.95), over = !room(1.1);      // what stands right here comes even when it is tight
     let best = -1, bd = Infinity;
-    this.pendingLandmarks.forEach((p, i) => { const d = Math.hypot(p.x - x, p.z - z); if (d < (p.r ?? LANDMARK_R) && d < bd) { bd = d; best = i; } });
+    this.pendingLandmarks.forEach((p, i) => { const d = Math.hypot(p.x - x, p.z - z), k = d + (d < p.near ? 500 : 0); if (d < (p.r ?? LANDMARK_R) && d >= (p.min ?? 0) && k < bd && !(p.min !== undefined && full && (over || d > 250))) { bd = k; best = i; } });
     if (best < 0) return;
     this._streaming = true;
     this.pendingLandmarks.splice(best, 1)[0].put().finally(() => { this._streaming = false; this.streamLandmarks(x, z); });   // then the next one: somebody who stands still must not look at stand-ins
@@ -1758,8 +1771,12 @@ if (uSnow > 0.01) {
             }
           });
         };
-        dress(node);
-        for (const { r, load } of node.userData.later || []) this.pendingLandmarks.push({ x: lx, z: lz, r, put: () => load(dress).catch((e) => console.warn('Landmark detail failed', lm.name, e)) });
+        dress(node); if (PHONE) trim(node);
+        for (const { r, min, near, load, drop, sc } of node.userData.later || []) {
+          const here = (was) => { if (drop) this.landHere.push({ p, drop: () => drop(was) }); };
+          const p = { x: lx, z: lz, r, min, near, put: () => load(dress).then(here).catch((e) => console.warn('Landmark detail failed', lm.name, e)) };
+          if (sc) here(sc); else this.pendingLandmarks.push(p);
+        }
         if (lm.name === 'tsum_aichurek' && this._screenMeshes) {
           for (const sm of this._screenMeshes) sm.visible = false;
         }
@@ -2337,7 +2354,7 @@ if (uSnow > 0.01) {
     this.shared.uNight.value = f;
     if (this.signMat) this.signMat.emissiveIntensity = f * 1.6;
     if (this.squareGlobeMat) this.squareGlobeMat.emissiveIntensity = f * 4.0;
-    for (const pl of this.lampPool) pl.visible = f > 0.5;
+    for (const pl of this.lampPool) { pl.visible = steadyLamps.on || f > 0.5; if (f <= 0.5) pl.intensity = 0; }
     (this.nightLamps ??= new NightLamps(this.scene)).update(this.lampSpots, f);
   }
 

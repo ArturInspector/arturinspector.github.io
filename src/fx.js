@@ -111,7 +111,7 @@ export async function installHdri(look) {
       const target = ref?.image?.data ? luminanceStats(ref).mean : st.mean;
       clampAndScale(tex, target / Math.max(st.mean, 1e-4));
       yaw[key] = yawToSun(st, cfg);
-      const env = look.pmrem.fromEquirectangular(tex).texture;
+      const env = look.reflection(tex);
       look[`env${key}`]?.dispose?.();
       look[`env${key}`] = env;
       tex.dispose();
