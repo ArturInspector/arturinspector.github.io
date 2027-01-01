@@ -234,7 +234,7 @@ body:not(.playing) #touch > :not(#touch-rotate), body.phone-open #touch { displa
 .tb small { font-size: 12px; font-weight: 600; line-height: 1.1; }
 .tb.big { grid-column: 2; }
 .tb.down { background: rgba(255, 255, 255, 0.4); }
-body:not(.talking) .tb.next, body.riding .tb.run, body:not(.riding) .tb.brake, body:not(.riding) .tb.horn, body:not(.can-f) .tb.seat, body:not(.can-e) .tb.hit, body.can-buy .tb.hit .w-hit, body:not(.can-buy) .tb.hit .w-buy { display: none; }
+body:not(.riding) .tb.cam, body:not(.can-e) .tb.guard, body:not(.talking) .tb.next, body.riding .tb.run, body:not(.riding) .tb.brake, body:not(.riding) .tb.horn, body:not(.can-f) .tb.seat, body:not(.can-e) .tb.hit, body.can-buy .tb.hit .w-hit, body:not(.can-buy) .tb.hit .w-buy { display: none; }
 body.riding .seat-on, body:not(.riding) .seat-off { display: none; }
 #touch-rotate { display: none; }
 @keyframes rot-hint { 80% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }

@@ -147,6 +147,21 @@ export class CarWear {
         this.chaos.sfx.crack('metal', d.x, d.z, 1);
       }
     }
+    // ---- a door stays on the road after a hard blow in the side (the skin of the model is one piece: the panel flies, the hole is the dent)
+    if (took > 13 && Math.abs(d.ahead) < END - 1.1 && Math.abs(d.left) > W * 0.55) {
+      const k = d.left > 0 ? 'dl' : 'dr', out = Math.sign(d.left);
+      if (!this.gone[k]) {
+        this.gone[k] = 1;
+        const paint = C.paint, col = Array.isArray(paint) ? new THREE.Color(paint[0], paint[1], paint[2]) : new THREE.Color(0.2, 0.21, 0.22);
+        const g = new THREE.Group(), half = new THREE.Vector3(0.04, 0.5, 0.52);
+        const skin = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.6, 1.04), new THREE.MeshStandardMaterial({ color: col, roughness: 0.4, metalness: 0.35 })); skin.position.y = -0.2; skin.castShadow = true; g.add(skin);
+        const dark = new THREE.MeshStandardMaterial({ color: 0x141517, roughness: 0.7 });
+        for (const [w, h, y, z] of [[0.05, 0.05, 0.47, 0], [0.05, 0.4, 0.28, 0.5], [0.05, 0.4, 0.28, -0.5]]) { const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, z ? 0.05 : 1.04), dark); bar.position.set(0, y, z); g.add(bar); }
+        const q = new THREE.Quaternion().setFromAxisAngle(v.set(0, 1, 0), C.yaw), cy = Math.cos(C.yaw), sy = Math.sin(C.yaw);
+        this.chaos.debris.body(g, half, new THREE.Vector3(d.x + cy * out * 0.25, d.y + 0.75, d.z - sy * out * 0.25), q, new THREE.Vector3(C.vx * 0.4 + cy * out * 2.6, 2.1, C.vz * 0.4 - sy * out * 2.6), new THREE.Vector3((Math.random() - 0.5) * 2, out * (1.5 + Math.random() * 2), out * (2 + Math.random() * 2)), 90);
+        this.chaos.sfx.crack('metal', d.x, d.z, 1);
+      }
+    }
     // ---- a blow right on a wheel cuts the tyre
     if (took > 11) {
       let k = -1, best = 0.8; C.wheels.forEach((w, i) => { const dd = Math.hypot(w.basePos.x - d.left, w.basePos.z - d.ahead); if (dd < best) { best = dd; k = i; } });

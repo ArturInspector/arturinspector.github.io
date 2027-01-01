@@ -45,6 +45,7 @@ const HOLD = Number(new URLSearchParams(globalThis.location?.search || '').get('
 // turning in, and a press the other way takes the wheel through the middle faster still: left and right taps of the same length
 // put the car in the next lane, pointing straight again.
 const T_FIRST = [0.14, 0.24], FIRST = [0.6, 0.5], T_REST = [0.36, 0.50], T_BACK = [0.24, 0.32], ACROSS = 2.5;
+const FINE = 1.7;
 const USE = 0.9;            // how much of the tyres' grip a held key asks for: a little below all of it, so the front does not scrub
 
 export class Drive {
@@ -93,7 +94,8 @@ export class Drive {
     const quick = clamp((v0 - 8) / 30, 0, 1), heavy = clamp((1550 / M) ** 0.5, 0.6, 1.1), was = this.hands, first = lerp(FIRST[0], FIRST[1], quick);
     const into = Math.abs(inp.steer) > Math.abs(was) && inp.steer * was >= 0;
     const pace = heavy * dt * (!into ? (inp.steer * was < 0 ? ACROSS : 1) / lerp(T_BACK[0], T_BACK[1], quick) : Math.abs(was) < first ? first / lerp(T_FIRST[0], T_FIRST[1], quick) : (1 - first) / lerp(T_REST[0], T_REST[1], quick));
-    this.hands = was + clamp(inp.steer - was, -pace, pace);
+    const fine = inp.fine ? FINE : 1;      // a stick is moved by a thumb that is slow already: the hands need less time of their own
+    this.hands = was + clamp(inp.steer - was, -pace * fine, pace * fine);
     const ask = this.hands, full = CAR_CFG.steerLowRad;
     const grab = Math.sqrt(Math.max(0.3, 1 - (this.ax / (mu * G)) ** 2));      // what braking or pulling away leaves of the grip for the turn
     const ack = Math.min(full, Math.atan((L * (vf < -1 ? 0.3 : USE) * grab * mu * G) / Math.max(v0 * v0, 1)));      // the arc the tyres hold at this speed; backwards a third of it, or the nose swings round

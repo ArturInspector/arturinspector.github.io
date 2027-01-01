@@ -9,6 +9,7 @@ import { createCarShadowMaterial, createCarLightMaterial } from './shaders.js';
 import { heroBike } from './fleet.js';
 import { MOTOS } from './motoSpecs.js';
 import { tyreOn, humps } from './grip.js';
+import { analog } from './pad.js';
 
 const COLUMN = new THREE.Vector3(-0.325, 0.946, 0).normalize();     // of the steering, in the model: leans back
 
@@ -212,6 +213,9 @@ export class CourierBike {
       steerIn = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
       sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
       hand = keys.has('Space');
+      if (analog.steer !== null) steerIn = analog.steer;
+      if (analog.thr !== null) thr = Math.max(thr, analog.thr);
+      if (analog.brk !== null) brk = Math.max(brk, analog.brk);
     }
 
     const R = this.ride, P = this.root.position, ph = this.physics;

@@ -214,12 +214,12 @@ if (_k < 0.12) {
   if (_k > 0.37) { float _pr = 1.0 - 2.0 * max(_lf.x, _lf.y); diffuseColor.rgb *= mix(1.0, 0.62 + 0.95 * _pr * _pr + 0.08 * h21(floor(_lq)), _ld); }
 }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-float _turn = vLc.x > 0.0 ? vLit.z : vLit.w;
+float _turn = vLc.x > 0.0 ? vLit.z : vLit.w, _back = step(1.5, vLit.y), _tail = vLit.y - 2.0 * _back;      // tail of 2 and more: the reversing lamps too (car.js)
 if (_k > 0.62) { totalEmissiveRadiance += vec3(1.0, 0.34, 0.02) * _turn * 1.8; diffuseColor.a = mix(diffuseColor.a, 1.0, _turn); }
-else if (_k > 0.37) { totalEmissiveRadiance += vec3(1.0, 0.006, 0.004) * vLit.y * 1.3; diffuseColor.a = mix(diffuseColor.a, 1.0, vLit.y); }
+else if (_k > 0.37) { totalEmissiveRadiance += vec3(1.0, 0.006, 0.004) * _tail * 1.3; diffuseColor.a = mix(diffuseColor.a, 1.0, _tail); }
 else if (_k > 0.12) {
   if (vLc.z > 0.0) { totalEmissiveRadiance += vec3(1.0, 0.95, 0.86) * vLit.x * (0.08 + 2.0 * vRM.y * vRM.y); diffuseColor.a = mix(diffuseColor.a, 0.9, vLit.x * smoothstep(0.0, 0.6, vRM.y)); }
-  else { totalEmissiveRadiance += vec3(1.0, 0.34, 0.02) * _turn * 1.5; diffuseColor.a = mix(diffuseColor.a, 0.9, _turn); }
+  else { float _rv = _back * (1.0 - _turn); totalEmissiveRadiance += vec3(1.0, 0.34, 0.02) * _turn * 1.5 + vec3(1.0, 0.97, 0.92) * _rv * 1.5; diffuseColor.a = mix(diffuseColor.a, 0.9, max(_turn, _rv)); }
 }`)
       // the street in the pane: a reflection stays bright however clear the glass is
       .replace('#include <opaque_fragment>', `vec3 _rf = reflectedLight.directSpecular + reflectedLight.indirectSpecular; float _gn = carNear(vWp);

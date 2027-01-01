@@ -67,6 +67,7 @@ import { victoryData } from './victory.js';
 import { patchCrisp } from './cladding.js';
 import { installGrade, ResolutionGovernor } from './post.js';
 import { installTouch, MOBILE } from './touch.js';
+import { pollPad } from './pad.js';
 import { Settings } from './settings.js';
 import { GARAGE, SPECS } from './carSpecs.js';
 import { Garage } from './garage.js';
@@ -76,6 +77,8 @@ import { Blast } from './blast.js';
 import { Health, HOSPITALS } from './health.js';
 import { Workshop } from './workshop.js';
 import { Taxi } from './taxi.js';
+import { BusRoute } from './busRoute.js';
+import { Spikes } from './spikes.js';
 import { BigMap } from './bigMap.js';
 import { Fists } from './fists.js';
 import { CarWear } from './carWear.js';
@@ -308,7 +311,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let steamT = 0, wear = null, goals = null, fists = null, events = null, rescue = null, snacks = null, treasure = null, stunts = null, reactions = null, theft = null, blast = null, health = null, workshop = null, taxi = null, bigMap = null, ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
+  let steamT = 0, wear = null, goals = null, fists = null, events = null, rescue = null, snacks = null, treasure = null, stunts = null, reactions = null, theft = null, blast = null, health = null, workshop = null, taxi = null, busRoute = null, spikes = null, bigMap = null, ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -739,6 +742,8 @@ async function boot() {
     } else if (e.code === 'KeyC') {
       if (player.biking) settings.cycle('moto', e.shiftKey ? -1 : 1);
       else if (story.carUnlocked()) settings.cycle('car', e.shiftKey ? -1 : 1); else dialogue.bark('say_car_locked');
+    } else if (e.code === 'KeyZ') {
+      if (player.driving || player.biking) hud.showToast(player.cycleView(e.shiftKey ? -1 : 1), 1.6);
     } else if (e.code === 'KeyK') {
       if (player.biking) hud.showToast(settings.cycle('motoPaint', e.shiftKey ? -1 : 1), 1.4);
       else if (story.carUnlocked()) hud.showToast(settings.cycle('paint', e.shiftKey ? -1 : 1), 1.4);
@@ -1080,7 +1085,9 @@ async function boot() {
   const streetBy = (x, z) => { let best = '', bd = 1e12; for (const p of streetPts) { const d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < bd) { bd = d; best = p[2]; } } return best; };
   if (params.get('exotics') !== '0') exotics = new Exotics({ physics, theft, player, hud, street: streetBy,
     anchors: [{ x: data.spawn.car_x, z: data.spawn.car_z, label: '', r: 120 }, ...SIGHTS.map((q, i) => ({ x: q.x, z: q.z, label: q.label === 'Подъезд' ? '' : q.label, r: i < 4 ? 170 : 320, far: i >= 4 }))] });
-  wild.onStart = () => { if (taxi.on) taxi.stop(); };
+  busRoute = new BusRoute({ scene, physics, nav, crowd, player, car, guide, free, delivery, hud, audio, chaos, wild, taxi, race: () => race, story, stops: life.busStops });
+  spikes = new Spikes({ scene, police, player, car, roads, physics, hud });
+  wild.onStart = () => { if (taxi.on) taxi.stop(); if (busRoute.on) busRoute.stop(); };
   document.getElementById('btn-race').addEventListener('click', () => race.menu());
   if (!BARE && params.get('sky') !== '0') skyLife = new SkyLife({ scene, shared });
   if (street?.lots) {
@@ -1128,7 +1135,7 @@ async function boot() {
   hud.tip = () => snacks.hint(); hud.canHit = () => fists.near || Boolean(snacks.at); hud.buying = () => Boolean(snacks.at) && !fists.mad.size;
   if (params.get('goals') !== '0') goals = new Goals({ chaos, fists, police, delivery, taxi, stunts, player, car, hud, audio });      // ?goals=0: without the chain of jobs
   Object.assign(window.__CHUY__.dbg, { wear, goals, fists, events, rescue, snacks, treasure, stunts, reactions });
-  Object.assign(window.__CHUY__.dbg, { memory, street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race, theft, blast, health, workshop, taxi, bigMap });
+  Object.assign(window.__CHUY__.dbg, { memory, street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race, theft, blast, health, workshop, taxi, busRoute, spikes, bigMap });
   const city = CITY ? new CityLight(renderer, physics.polys, crowns) : null;
   if (city) { cityUniforms.uCity.value.z = 1; window.__CITYU__ = cityUniforms; Object.assign(window.__CHUY__.dbg, { city, cityU: cityUniforms.uCity.value }); }
   const toMenu = !CAM && !AUTO_START && !BACK && (TITLE || !(PLAY || params.has('race')));
@@ -1245,8 +1252,12 @@ async function boot() {
   let last = performance.now();
   let physAccum = 0;
   let nightTick = 0, pausedMs = 0, pausedDraw = 0;
+  const askEl = document.getElementById('ask'), padSees = { keys, player, hud, playing: () => welcomeEl.classList.contains('hidden') && !pause.open, driving: () => player.driving, biking: () => player.biking,
+    menu: () => !welcomeEl.classList.contains('hidden') || pause.open || garage.open || hud.phoneOpen || settings.open || hud.helpOpen || Boolean(bigMap?.open) || !askEl.classList.contains('hidden') };
+  let padAt = last;
   function frame(now) {
     requestAnimationFrame(frame);
+    pollPad(Math.min(0.1, Math.max(0, (now - padAt) / 1000)), padSees); padAt = now;      // a gamepad works in the menus too
     if ((pause.open || bigMap?.open) && !(race?.on && !race.solo)) {   // the city stands still; a few frames a second, so that a new season or evening shows behind the menu
       pausedMs += now - last; last = now;
       if (now - pausedDraw > 120) { pausedDraw = now; const p = player.getFocusPosition(); look.update(0.12, p); builder.updateNightLights(p); look.render(); }
@@ -1299,7 +1310,7 @@ async function boot() {
       free.update(dt);
       hud.blips.length = 0;
       theft.update(dt); exotics?.update(dt); health.update(dt, dtReal);
-      police.update(dt); workshop.update(dt); taxi.update(dt);
+      police.update(dt); workshop.update(dt); taxi.update(dt); busRoute.update(dt); spikes.update(dt);
       wild.update(dt); race.update(dt); rideSave(dt);
       fists.update(dt); wear?.step(dt); goals?.update(dt);
       // cars of the traffic that took a real blow stand steaming from under the bonnet
@@ -1310,6 +1321,7 @@ async function boot() {
       for (const c of police.blocks) hud.blips.push({ x: c.x, z: c.z, c: '#ff5a4b' });
       if (workshop.near) hud.blips.push({ x: workshop.near.gx, z: workshop.near.gz, c: '#ffc21a', icon: '🔧' });
       if (taxi.ride && !taxi.ride.in) hud.blips.push({ x: taxi.ride.p.x, z: taxi.ride.p.z, c: '#35e06a' });
+      for (const s of spikes.list) hud.blips.push({ x: s.x, z: s.z, c: '#ffb020' });
       if (police.heli?.on) hud.blips.push({ x: police.heli.x, z: police.heli.z, c: '#bfe0ff', big: 1 });
       guide.update(dt, shared.uTime.value);
       hud.update(dt);

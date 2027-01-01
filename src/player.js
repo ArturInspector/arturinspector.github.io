@@ -154,6 +154,8 @@ function buildThermalBackpack() {
 const GRIP = { x: 0.39, y: 1.15, z: 0.215 };
 const BAR_O = new THREE.Vector3(0, 1.083, 0.353), BAR_AX = new THREE.Vector3(0, 0.946, -0.325).normalize();
 
+const SEAT_NEAR = 0.14;      // from the driver's seat the wheel and the door are an arm away
+
 export class PlayerController {
   constructor(scene, camera, physics) {
     this.scene = scene;
@@ -179,6 +181,7 @@ export class PlayerController {
     this.carrying = false;
     this.shotLock = false;
     this._mouseMovedAt = 0;
+    this.view = 0; this._near = camera.near;      // cycleView(): behind, further, bonnet, cabin
     this._springCur = PLAYER_CFG.camSpringFoot;
     this._zoomOffset = 0;
     this._pivPos = new THREE.Vector3();
@@ -565,6 +568,36 @@ export class PlayerController {
     if (this._nudge > 5 || !(this.driving || this.biking)) this._mouseMovedAt = now;
   }
 
+  // The views from a car: behind it, further behind, over the bonnet, from the driver's eyes. On a motorcycle the first two.
+  cycleView(step = 1) {
+    const n = this.driving ? 4 : 2; this.view = ((this.view || 0) % n + step + n) % n; this._pivInit = false;
+    if (this.driving && this.car) { this.camYaw = this.car.yaw + Math.PI; this.camPitch = this.view === 3 ? 0.01 : this.view === 2 ? -0.09 : -0.14; }
+    return ['Камера: сзади', 'Камера: издалека', 'Камера: с капота', 'Камера: из кабины'][this.view];
+  }
+
+  // The view from the car itself. The camera is screwed to the body: the body stands still in the picture and the street leans and
+  // dives. The mouse or the right stick turns the head, left alone it looks ahead again, a little into the bend.
+  _seatCamera(dt, c, turned, now) {
+    const I = c.hero?.info || {}, cabin = this.view === 3 && I.seat, len = I.length || 4.6, hgt = I.height || 1.45, cam = this.camera, node = c.bodyTilt || c.root;
+    const at = (this._seatAt ??= new THREE.Vector3()), to = (this._seatTo ??= new THREE.Vector3());
+    if (cabin) at.set(I.seat[0], I.seat[1] + 0.05, I.seat[2] + 0.17);
+    else if (I.bus) at.set(0, hgt * 0.62, len / 2 + 0.15);      // a bus has no bonnet: from its flat face
+    else at.set(0, hgt * 0.80 + 0.05, I.seat ? I.seat[2] + 1.18 : len * 0.215);      // over the bonnet, just ahead of the windscreen
+    const idle = now - this._mouseMovedAt > 1200; this.camYaw += turned;
+    let rel = Math.atan2(Math.sin(this.camYaw - c.yaw - Math.PI), Math.cos(this.camYaw - c.yaw - Math.PI));
+    if (idle) { const k = 1 - Math.exp(-7 * dt); rel += ((c.drive?.hands || 0) * (cabin ? 0.16 : 0.08) - rel) * k; this.camPitch += ((cabin ? 0.01 : -0.09) - this.camPitch) * k; }
+    rel = clamp(rel, -2.5, 2.5); this.camYaw = c.yaw + Math.PI + rel;
+    const el = clamp(this.camPitch, -0.7, 0.42), ce = Math.cos(el);
+    to.set(at.x + Math.sin(rel) * ce * 20, at.y + Math.sin(el) * 20, at.z + Math.cos(rel) * ce * 20);
+    node.updateWorldMatrix(true, false);
+    at.applyMatrix4(node.matrixWorld); to.applyMatrix4(node.matrixWorld);
+    if (this._shake > 0.004) { at.x += (Math.random() - 0.5) * this._shake * 0.4; at.y += (Math.random() - 0.5) * this._shake * 0.4; this._shake *= Math.exp(-8.5 * dt); } else this._shake = 0;
+    cam.up.set(0, 1, 0).transformDirection(node.matrixWorld); cam.position.copy(at); cam.lookAt(to);
+    const spd = Math.abs(c.speed), fov = (cabin ? 70 : 60) + clamp(spd * 0.3, 0, PLAYER_CFG.camFovBoost * 0.8), next = lerp(cam.fov, fov, 1 - Math.exp(-3.6 * dt));
+    if (Math.abs(next - cam.fov) > 0.02 || cam.near !== SEAT_NEAR) { cam.fov = next; cam.near = SEAT_NEAR; cam.updateProjectionMatrix(); }
+    this._pivInit = false; this._seated = true;
+  }
+
   enterCar() {
     if (!this.car || this.driving) return;
     if (this.biking) this.exitBike();
@@ -786,6 +819,7 @@ export class PlayerController {
   _updateCamera(dt, late = false) {
     if (this.shotLock || (this.camLate && !late)) return;
     const now = performance.now();
+    if (this._seated) { this._seated = false; this.camera.up.set(0, 1, 0); this.camera.near = this._near; this.camera.updateProjectionMatrix(); }
     const sinY = Math.sin(this.camYaw), cosY = Math.cos(this.camYaw);
     let tgtX, tgtY, tgtZ, pitch, targetDist, targetFov, dampRate;
 
@@ -794,6 +828,8 @@ export class PlayerController {
       // how far the car has turned since the last frame (nothing after a pause or when it was set down elsewhere)
       const turned = now - (this._carSeenAt || 0) < 250 ? clamp(Math.atan2(Math.sin(c.yaw - this._carYawWas), Math.cos(c.yaw - this._carYawWas)), -0.12, 0.12) : 0;
       this._carYawWas = c.yaw; this._carSeenAt = now;
+      if (this.view > 1 && !c.tumble?.on && !c.dead) { this._seatCamera(dt, c, turned, now); return; }
+      const far = this.view === 1 ? 1 : 0;
       if (now - this._mouseMovedAt > 1200 && spd > 1.2) {
         // half way between where the car points and where it goes: a slide is seen from the side
         const vf = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw), vl = c.vx * Math.cos(c.yaw) - c.vz * Math.sin(c.yaw);
@@ -807,10 +843,10 @@ export class PlayerController {
       const ahead = clamp(spd * 0.14, 0.0, 2.2);
       tgtX = this.car.position.x + Math.sin(this.car.yaw) * ahead;
       const big = Math.max(0, (this.car.size?.len || 4.6) - 5.6);      // a bus: the camera stands further back and higher, or it would sit among the seats
-      tgtY = this.car.position.y + 1.56 + big * 0.28;
+      tgtY = this.car.position.y + 1.56 + big * 0.28 + far * 0.55;
       tgtZ = this.car.position.z + Math.cos(this.car.yaw) * ahead;
-      pitch = clamp(this.camPitch, -0.38, 0.12) - 0.02;
-      targetDist = clamp(PLAYER_CFG.camSpringCar + this._zoomOffset, 4.8, 10.5) + big * 1.15;
+      pitch = clamp(this.camPitch, -0.38, 0.12) - 0.02 - far * 0.07;
+      targetDist = clamp(PLAYER_CFG.camSpringCar + this._zoomOffset, 4.8, 10.5) + big * 1.15 + far * 3.4;
       targetFov = PLAYER_CFG.camFov + clamp(spd * 0.42, 0, PLAYER_CFG.camFovBoost);
       dampRate = 9.5;
     } else if (this.biking && this.bike) {
@@ -823,7 +859,7 @@ export class PlayerController {
       tgtY = this.bike.position.y + 1.48;
       tgtZ = this.bike.position.z + Math.cos(this.bike.yaw) * ahead;
       pitch = clamp(this.camPitch, -0.42, 0.16) - 0.02;
-      targetDist = clamp(PLAYER_CFG.camSpringBike + this._zoomOffset, 3.2, 6.8);
+      targetDist = clamp(PLAYER_CFG.camSpringBike + this._zoomOffset, 3.2, 6.8) + (this.view === 1 ? 2.6 : 0);
       if (this.fallen && this.fallAt) { tgtX = this.fallAt.x; tgtY = this.fallAt.y + 0.75; tgtZ = this.fallAt.z; pitch = clamp(this.camPitch, -0.5, 0.1) - 0.1; targetDist = 5; }
       targetFov = PLAYER_CFG.camFov + clamp(spd * 0.65, 0, 10.0);
       dampRate = 10.5;

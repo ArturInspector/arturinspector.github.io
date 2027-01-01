@@ -13,6 +13,7 @@ import { Impact } from './impact.js';
 import { Drive } from './drive.js';
 import { humps } from './grip.js';
 import { lampColor } from './headlamp.js';
+import { analog, rumble } from './pad.js';
 import { Skids } from './skids.js';
 import { Dents } from './dents.js';
 import { SoftBus } from './softBus.js';
@@ -299,7 +300,7 @@ export class PlayerCar {
       if (took > 5 && dent.ahead > 1.4) { const b = this.broken ??= [0, 0]; if (dent.left > -0.35) b[1] = 1; if (dent.left < 0.35) b[0] = 1; }   // a hard blow on a front corner puts its lamp out
       // after a real crash the body sits crooked on its springs
       if (dent.hard > 0.2) { const b = this.bent ??= { p: 0, r: 0 }; if (Math.abs(dent.ahead) > 1) b.p = clamp(b.p + Math.sign(dent.ahead) * dent.hard * 0.024, -0.036, 0.036); if (Math.abs(dent.left) > 0.4) b.r = clamp(b.r - Math.sign(dent.left) * dent.hard * 0.03, -0.05, 0.05); }
-      this.onDent?.(dent, took);
+      this.onDent?.(dent, took); if (this.active) rumble(clamp(took / 14, 0.25, 1), 120 + took * 14);
     }
     if (rub > 2.5 || !dent) this.rub = { x, z, v: Math.max(rub, v) };
   }
@@ -310,6 +311,10 @@ export class PlayerCar {
       thr = keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0;
       rev = keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0;
       steerIn = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
+      // a stick or a trigger says how far: the wheel and the pedals follow it, the keys are all or nothing
+      if (analog.steer !== null) steerIn = analog.steer;
+      if (analog.thr !== null) thr = Math.max(thr, analog.thr);
+      if (analog.brk !== null) rev = Math.max(rev, analog.brk);
       if (MOBILE) foot = keys.has('Space'); else hand = keys.has('Space');      // «Тормоз» on a phone is the pedal: the handbrake took 45 m from 60 km/h and spun the car round
     }
     this.throttle = thr;
@@ -320,8 +325,8 @@ export class PlayerCar {
     if (thr && vWas > -0.8) this._rev = false; else if (rev && vWas < 0.8) this._rev = true;
     const back = this._rev, gas = back ? rev : thr, stop = back ? thr : rev, idle = !this.active || (!gas && !stop && Math.abs(vWas) < 0.6);
     const inp = this._inp ??= {};
-    inp.thr = gas && !foot && !this.dead ? 1 - 0.55 * clamp((this.harm - 70) / 30, 0, 1) : 0;   // a beaten engine pulls worse
-    inp.brk = stop || foot ? 1 : idle ? 0.4 : 0; inp.hand = hand; inp.dir = back ? -1 : 1; inp.steer = steerIn;
+    inp.thr = gas && !foot && !this.dead ? gas * (1 - 0.55 * clamp((this.harm - 70) / 30, 0, 1)) : 0;   // a beaten engine pulls worse
+    inp.brk = foot ? 1 : stop ? Math.max(0.25, stop) : idle ? 0.4 : 0; inp.hand = hand; inp.dir = back ? -1 : 1; inp.steer = steerIn; inp.fine = this.active && analog.steer !== null;
     const lamp = stop || foot ? 1 : 0;
     const slope = this.active && (gas || this.speed > 0.4) ? grade(here.x, here.z, fx, fz) : 0;
     const over = this.tumble?.on;      // on its side or roof: the tyres hold nothing
@@ -356,7 +361,12 @@ export class PlayerCar {
 
     this.speed = Math.hypot(this.vx, this.vz);
     const lights = (this.lightsOn || this.shared.uNight.value > 0.35) && !this._parked;
-    this.hero?.light(lights ? 1 : 0, lamp > 0.1 ? 1 : lights ? 0.28 : 0, 0, 0);
+    // The indicator goes on by itself in a turn taken slowly and a while after it, both blink on a car that will go no further,
+    // and the white lamps at the back say that it is going backwards.
+    const hs = this.drive.hands || 0;
+    if (this.active && this.speed < 13 && Math.abs(hs) > 0.45) { this._sig = Math.sign(hs); this._sigT = 0.9; } else if ((this._sigT = (this._sigT || 0) - dt) <= 0) this._sig = 0;
+    const tick = performance.now() % 720 < 390 ? 1 : 0, both = this.dead && this.active ? tick : 0;
+    this.hero?.light(lights ? 1 : 0, (lamp > 0.1 ? 1 : lights ? 0.28 : 0) + (this.active && back && !this.dead ? 2 : 0), both || (this._sig > 0 ? tick : 0), both || (this._sig < 0 ? tick : 0));
 
     this.bodyTilt.rotation.x = this._sus.p + (this.bent?.p || 0);
     const phi = this.tumble?.phi || 0, up = this.tumble?.lift || 0, sp = Math.sin(phi), cp = Math.cos(phi);
