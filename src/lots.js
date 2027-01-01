@@ -225,7 +225,8 @@ export function lots(dr, F, mat, lists, baked) {
     return null;
   };
   const onYard = (x, z) => (dr.yards || []).some(([a, b, , k]) => Math.hypot(a - x, b - z) < (k === 1 ? 13 : 6.5));   // the yards may have been laid anew since the baking
-  if (baked) for (const [k, x, z, yaw, c] of baked) { const n = names[k], [w, dd] = SETS[n]; if (fits(n, x, z) && !onYard(x, z) && free(x, z, 0.3) && free(...spot(x, z, yaw, w * 0.9, dd * 0.9), 0.3) && free(...spot(x, z, yaw, -w * 0.9, -dd * 0.9), 0.3)) settled(n, x, z, yaw, c); }
+  if (baked) for (const [k, x, z, yaw, c] of baked) { const n = names[k], [w, dd] = SETS[n]; if (n === 'picnic_summer') continue;     // nobody has a picnic by the road any more: people sit at the tables of the cafes (dressing.js)
+    if (fits(n, x, z) && !onYard(x, z) && free(x, z, 0.3) && free(...spot(x, z, yaw, w * 0.9, dd * 0.9), 0.3) && free(...spot(x, z, yaw, -w * 0.9, -dd * 0.9), 0.3)) settled(n, x, z, yaw, c); }
   else (d.lanes || []).forEach((l, li) => {
     if (l.gorge || !l.pts || !/primary|secondary|tertiary|residential|living|unclassified/.test(l.hw)) return;
     const col = l.hw === 'primary' || l.hw === 'secondary' ? 2 : 3; let run = 0, s = 30 * rnd(li, 8), n = 0;
