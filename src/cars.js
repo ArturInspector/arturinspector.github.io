@@ -9,7 +9,7 @@ import { loadFleet } from './fleet.js';
 import { drawPlate, plateParts } from './plates.js';
 
 // how often a model turns up on the street, the rest count as 1
-const SHARE = { camry70: 5, fit2009: 4, lc200: 2 };
+const SHARE = { camry70: 5, fit2009: 4, lc200: 2 };       // the rest of the fleet says it in fleet.json
 export const byShare = (list) => list.flatMap((c) => Array(c.share || 1).fill(c));
 
 export function randomPaint(rng) {
@@ -146,19 +146,7 @@ const EXTRA_BISHKEK_FLEET = [
     isBus: true,
     trafficUrl: '/assets/ready/bishkek_yutong_cng_bus/bishkek_yutong_cng_bus_lod2.glb',
   },
-  // Curated CC0 1.0 modern + 90s Bishkek street fleet (mintdotgg/free-3d-models, FULL un-decimated ~19.5k tris, edge-split autosmooth, real proportions, Draco+WebP q90)
-  { name: 'silver_sedan', kind: 'sedan', length: 4.70, width: 1.89, height: 1.49, isBus: false, trafficUrl: '/web-assets/cars_extra/silver-sedan-car.glb?v=2' },
-  { name: 'black_sedan', kind: 'sedan', length: 4.72, width: 1.87, height: 1.47, isBus: false, trafficUrl: '/web-assets/cars_extra/black-sedan-car.glb?v=2' },
-  { name: 'blue_sedan', kind: 'sedan', length: 4.68, width: 1.87, height: 1.45, isBus: false, trafficUrl: '/web-assets/cars_extra/blue-sedan-car.glb?v=2' },
-  { name: 'beige_sedan', kind: 'sedan', length: 4.68, width: 1.91, height: 1.47, isBus: false, trafficUrl: '/web-assets/cars_extra/beige-sedan-car.glb?v=2' },
-  { name: 'black_crossover', kind: 'suv', length: 4.48, width: 1.93, height: 1.58, isBus: false, trafficUrl: '/web-assets/cars_extra/black-crossover-suv.glb?v=2' },
-  { name: 'black_suv', kind: 'suv', length: 4.86, width: 2.03, height: 1.91, isBus: false, trafficUrl: '/web-assets/cars_extra/black-suv.glb?v=2' },
-  { name: 'blue_suv', kind: 'suv', length: 4.78, width: 2.03, height: 1.89, isBus: false, trafficUrl: '/web-assets/cars_extra/blue-suv.glb?v=2' },
-  { name: 'blue_minivan', kind: 'van', length: 4.82, width: 1.99, height: 1.73, isBus: false, trafficUrl: '/web-assets/cars_extra/blue-minivan.glb?v=2' },
-  { name: 'minivan_90s', kind: 'van', length: 4.64, width: 1.99, height: 1.72, isBus: false, trafficUrl: '/web-assets/cars_extra/1990s-minivan.glb?v=2' },
-  { name: 'suv_90s', kind: 'suv', length: 4.62, width: 1.96, height: 1.86, isBus: false, trafficUrl: '/web-assets/cars_extra/1990s-boxy-suv.glb?v=2' },
-  { name: 'blue_hatch', kind: 'hatch', length: 4.08, width: 1.83, height: 1.50, isBus: false, trafficUrl: '/web-assets/cars_extra/blue-hatchback-car.glb?v=2' },
-  { name: 'beige_hatch', kind: 'hatch', length: 4.08, width: 1.81, height: 1.46, isBus: false, trafficUrl: '/web-assets/cars_extra/beige-hatchback-car.glb?v=2' },
+  // What the fleet of real cars (web-assets/fleet) has not got yet: the cargo van and the shuttle (mintdotgg/free-3d-models, CC0 1.0, FULL un-decimated ~19.5k tris, edge-split autosmooth, real proportions, Draco+WebP q90)
   { name: 'cargo_van', kind: 'van', length: 4.50, width: 2.04, height: 1.96, isBus: true, trafficUrl: '/web-assets/cars_extra/compact-cargo-van.glb?v=2' },
   { name: 'shuttle_bus', kind: 'bus', length: 6.35, width: 2.25, height: 2.59, isBus: true, trafficUrl: '/web-assets/cars_extra/airport-shuttle-bus.glb?v=2' },
 ];
@@ -218,13 +206,14 @@ export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
     return [];
   }
   const fleet = await loadFleet(loader, shared);
-  metas = metas.filter((m) => !fleet.has(m.name));
-  const lib = [...fleet.values()].map((f) => ({ name: f.name, ...f.info, isBus: false, fleet: f, levels: f.levels, farParts: f.levels.at(-1).parts }));
+  const OLD = fleet.has('bus') ? ['bus_zhongtong', 'yutong_cng'] : [];      // the city bus of the fleet stands in for the two old ones
+  metas = metas.filter((m) => !fleet.has(m.name) && !OLD.includes(m.name));
+  const lib = [...fleet.values()].map((f) => ({ name: f.name, ...f.info, isBus: Boolean(f.info.bus), isExotic: Boolean(f.info.sport), fleet: f, levels: f.levels, farParts: f.levels.at(-1).parts }));
   // every file is asked for at once: one after another they take a round trip each
   const early = new Map(), first = (url) => { const p = loader.loadAsync(url); p.catch(() => {}); early.set(url, p); };
   const take = (url) => { const p = early.get(url); early.delete(url); return p || loader.loadAsync(url); };
   for (const m of metas) first(READY_CAR_OVERRIDES[m.name] || m.lods?.[2] || m.lods?.[1] || m.lods?.[0]);
-  for (const e of EXTRA_BISHKEK_FLEET) if (!e.isExotic) first(e.trafficUrl);
+  for (const e of EXTRA_BISHKEK_FLEET) if (!e.isExotic && !OLD.includes(e.name)) first(e.trafficUrl);
   for (const meta of metas) {
     try {
       const lodUrls = meta.lods || [];
@@ -253,6 +242,7 @@ export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
     }
   }
   for (const extra of EXTRA_BISHKEK_FLEET) {
+    if (OLD.includes(extra.name)) continue;
     if (extra.isExotic) {
       // Exotics stay as full articulated multi-mesh traffic prototypes (with native spinning wheels + clearcoat PBR!)
       lib.push({ ...extra, midParts: [], farParts: [] });
@@ -291,7 +281,7 @@ export async function loadCarLibrary(loader = new GLTFLoader(), shared = null) {
       c.levels = [{ parts: near(c.heroParts), shade: dark, maxDist: 20, castShadow: true }, { parts: near(far), shade: dark, maxDist: 38, castShadow: true }, { parts: far, maxDist: 60 }];
     }
   }
-  for (const c of lib) c.share = SHARE[c.name] || 1;
+  for (const c of lib) c.share = SHARE[c.name] || c.share || 1;
   console.log(`Cars library loaded: ${lib.map((c) => c.name).join(', ')}`);
   return lib;
 }

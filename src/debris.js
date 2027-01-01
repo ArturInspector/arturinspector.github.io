@@ -132,30 +132,35 @@ export function pieces(key, parts, [nx, ny, nz]) {
   if (cache.has(key)) return cache.get(key);
   const bb = new THREE.Box3();
   for (const p of parts) { if (!p.geometry.boundingBox) p.geometry.computeBoundingBox(); bb.union(p.geometry.boundingBox); }
-  const S = bb.getSize(new THREE.Vector3()), cells = new Map(), a = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], mid = new THREE.Vector3();
+  const S = bb.getSize(new THREE.Vector3()), cells = new Map(), mid = new THREE.Vector3();
   const cut = (x, lo, len, n, j) => Math.max(0, Math.min(n - 1, Math.floor(((x - lo) / (len || 1) + j) * n)));
+  // a big triangle (the earth of a flower bed, a side of a kiosk) is halved until it is no longer than a piece, or it would fly about as a sail
+  const long = Math.max(S.x / nx, S.y / ny, S.z / nz, 0.25) * 1.15, NAMES = ['position', 'normal', 'uv', 'color'];
   parts.forEach((p, pi) => {
-    const g = p.geometry, P = g.attributes.position, I = g.index, n = I ? I.count : P.count, own = g.attributes.piece;   // a prop may say itself what it falls apart into
-    for (let t = 0; t < n; t += 3) {
-      const id = [0, 1, 2].map((k) => (I ? I.getX(t + k) : t + k));
-      id.forEach((i, k) => a[k].fromBufferAttribute(P, i));
-      mid.copy(a[0]).add(a[1]).add(a[2]).divideScalar(3);
+    const g = p.geometry, I = g.index, n = I ? I.count : g.attributes.position.count, own = g.attributes.piece;   // a prop may say itself what it falls apart into
+    const At = NAMES.map((k) => g.attributes[k]).filter(Boolean), read = (i) => { const o = []; for (const A of At) for (let d = 0; d < A.itemSize; d++) o.push(A.getComponent(i, d)); return o; };
+    const half = (p, q) => p.map((v, i) => (v + q[i]) / 2), far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    const put = (T, k0, deep) => {
+      if (k0 === null && deep < 7) {
+        const e = [far(T[0], T[1]), far(T[1], T[2]), far(T[2], T[0])], q = e.indexOf(Math.max(...e));
+        if (e[q] > long) { const [A, B, C] = [T[q], T[(q + 1) % 3], T[(q + 2) % 3]], M = half(A, B); put([A, M, C], k0, deep + 1); put([M, B, C], k0, deep + 1); return; }
+      }
+      mid.set(T[0][0] + T[1][0] + T[2][0], T[0][1] + T[1][1] + T[2][1], T[0][2] + T[1][2] + T[2][2]).divideScalar(3);
       const jag = Math.sin(mid.x * 9 + mid.z * 7) * 0.04 + Math.sin(mid.y * 13) * 0.04;    // broken edge, not a clean cut
-      const k = own ? own.getX(id[0]) : cut(mid.x, bb.min.x, S.x, nx, jag) * 100 + cut(mid.y, bb.min.y, S.y, ny, jag) * 10 + cut(mid.z, bb.min.z, S.z, nz, jag);
-      let cell = cells.get(k); if (!cell) cells.set(k, cell = parts.map(() => []));
-      cell[pi].push(...id);
-    }
+      const k = k0 ?? cut(mid.x, bb.min.x, S.x, nx, jag) * 100 + cut(mid.y, bb.min.y, S.y, ny, jag) * 10 + cut(mid.z, bb.min.z, S.z, nz, jag);
+      let cell = cells.get(k); if (!cell) cells.set(k, cell = parts.map(() => [])); cell[pi].push(...T);
+    };
+    for (let t = 0; t < n; t += 3) { const id = [0, 1, 2].map((k) => (I ? I.getX(t + k) : t + k)); put(id.map(read), own ? own.getX(id[0]) : null, 0); }
   });
   const out = [...cells.values()].map((cell) => {
     const box = new THREE.Box3(), geos = [];
-    cell.forEach((ids, pi) => {
-      if (!ids.length) return;
-      const src = parts[pi].geometry, g = new THREE.BufferGeometry();
-      for (const n of ['position', 'normal', 'uv', 'color']) {
-        const A = src.attributes[n]; if (!A) continue;
-        const arr = new Float32Array(ids.length * A.itemSize);
-        ids.forEach((id, k) => { for (let d = 0; d < A.itemSize; d++) arr[k * A.itemSize + d] = A.getComponent(id, d); });
-        g.setAttribute(n, new THREE.BufferAttribute(arr, A.itemSize));
+    cell.forEach((L, pi) => {
+      if (!L.length) return;
+      const src = parts[pi].geometry, g = new THREE.BufferGeometry(); let at = 0;
+      for (const n of NAMES) {
+        const A = src.attributes[n]; if (!A) continue; const w = A.itemSize, arr = new Float32Array(L.length * w);
+        L.forEach((o, k) => { for (let d = 0; d < w; d++) arr[k * w + d] = o[at + d]; }); at += w;
+        g.setAttribute(n, new THREE.BufferAttribute(arr, w));
       }
       g.computeBoundingBox(); box.union(g.boundingBox); geos.push([g, pi]);
     });

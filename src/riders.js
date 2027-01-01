@@ -10,8 +10,9 @@ import { bike } from './busy.js';
 const PI = Math.PI, MAX = 26;
 //            how many round the player, in winter; metres a second; turns of the pose per second
 const GEAR = {
-  moped: { n: 12, w: 9, v: [8, 11.5], cad: 0, pose: 'moped' },
-  kick: { n: 11, w: 0, v: [4.0, 5.4], cad: 0, pose: 'kick' },
+  // nobody threads between the cars at the edge of the lane any more (it got in the way of driving): n 12 -> 0, scooters keep to the walks
+  moped: { n: 0, w: 0, v: [8, 11.5], cad: 0, pose: 'moped' },
+  kick: { n: 15, w: 0, v: [4.0, 5.4], cad: 0, pose: 'kick' },
   bike: { n: 9, w: 1, v: [3.8, 5.2], cad: 1.05, pose: 'pedal' },
   run: { n: 9, w: 4, v: [2.5, 3.3], cad: 1.4, pose: 'run' },
 };
