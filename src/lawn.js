@@ -59,7 +59,7 @@ vec4 lawnState(vec2 p, float dWall) {
   float wet = smoothstep(0.15, 0.55, t) * exp(-pow(max(d - 0.3, 0.0) / 5.5, 2.0));
   float worn = 0.0, tt;
   float wob = (vnoise(p * 0.9) - 0.5) * 0.5;
-  for (int i = 0; i < ${TRAILS.length}; i++) worn = max(worn, exp(-pow((segD(p, uTrail[i], tt) + wob) / 0.55, 2.0)));
+  for (int i = 0; i < ${TRAILS.length}; i++) { float e = (segD(p, uTrail[i], tt) + wob) / 0.55; worn = max(worn, exp(-e * e)); }   // not pow(e, 2.0): see the asphalt in shaders.js
   worn = max(worn, wearAt(p + vec2(wob, vnoise(p * 1.1 + 9.0) * 0.5 - 0.25) * 1.4) * (0.72 + 0.4 * vnoise(p * 2.1)));
   worn = max(worn, lotAt(p));
   float big = fbm3(p * 0.075 + 19.0), mid = fbm3(p * 0.31 + 5.0);
