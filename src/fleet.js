@@ -44,6 +44,19 @@ vAO = 1.0;
 `;
 const HEAD_F = 'varying vec4 vCar;\nvarying vec4 vLit;\nvarying vec2 vRM;\nvarying vec3 vLc;\nvarying vec3 vNl;\nvarying vec3 vNw;\nvarying vec3 vWp;\nvarying float vAO;\n#define COAT_AO vAO\n';
 
+export const cabinLight = { value: 0 };      // the view from the driver's seat: the dashboard is not a black hole (cockpit.js)
+// A door that has been torn off: aCar.w of the player's car says which (1 left, 2 right) and where its seat is, and the body, the
+// pane and the lining are cut out there. The pillars, the sill and the roof stay.
+const DOOR = (x) => `
+#ifdef FLEET_LIT
+if (vCar.w > 131000.0) {
+  float _dw = floor(vCar.w + 0.5), _db = floor(_dw / 131072.0); _dw -= _db * 131072.0; float _dz = floor(_dw / 256.0), _dy = (_dw - _dz * 256.0) * 0.01; _dz = _dz / 32.0 - 8.0;
+  if (abs(vLc.x) > ${x} && (vLc.x > 0.0 ? mod(_db, 2.0) > 0.5 : _db > 1.5) && vLc.z > _dz - 0.22 && vLc.z < _dz + 0.8 - 0.55 * max(0.0, vLc.y - _dy + 0.25) && vLc.y > 0.3 && vLc.y < _dy + 0.13) discard;
+}
+#endif
+`;
+const doorCode = (bits, [, y, z]) => (bits ? bits * 131072 + Math.round((z + 8) * 32) * 256 + Math.min(255, Math.round(y * 100)) : 0);
+
 function patch(mat, name, lit, edit) {
   const before = mat.onBeforeCompile;
   if (lit) mat.defines = { ...mat.defines, FLEET_LIT: '' };
@@ -53,6 +66,8 @@ function patch(mat, name, lit, edit) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>${HEAD_V}`).replace('#include <begin_vertex>', `#include <begin_vertex>${BODY_V}`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD_F}`);
     edit(sh);
+    const cut = { paint: '0.52', paint2: '0.52', trim: '0.66', glass: '0.42' }[name.split('-')[0]];
+    if (lit && cut) sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${DOOR(cut)}`);
   };
   return mat;
 }
@@ -174,7 +189,12 @@ function materials(shared, lit) {
   paint.vertexColors = true; paint.side = THREE.FrontSide;
   patch(paint, 'paint', lit, paintEdit);
   const trim = patch(new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: 1.15 }), 'trim', lit, (sh) => {
-    sh.uniforms.uSnow = snow; sh.uniforms.uNight = night;
+    sh.uniforms.uSnow = snow; sh.uniforms.uNight = night; sh.uniforms.uCabin = cabinLight;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+#ifdef FLEET_LIT
+if (uCabin > 0.0) totalEmissiveRadiance += (min(diffuseColor.rgb, vec3(0.07)) * 0.5 + 0.012) * uCabin * (0.7 + 0.5 * vNl.y - 0.25 * vNl.z);
+#endif
+`).replace('#include <common>', '#include <common>\nuniform float uCabin;');
     // passengers carry the number of their seat in the alpha (0.05, 0.10 ...): every car leaves some seats empty
     sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#ifdef USE_COLOR_ALPHA
 float _seat = floor(color.a * 20.0 + 0.5);
@@ -455,5 +475,7 @@ export async function heroCar(loader, shared, name, paint, look, second) {
   body.add(one(G.H_paint, 'paint'), one(G.H_trim, 'trim'), one(G.H_glass, 'glass'), one(plates(info.plate, G.H_paint, G.H_trim), 'plate')); if (info.sign) body.add(one(signs(), 'sign'));
   const wheels = info.hubs.map(([x, y, z, rr]) => { const n = new THREE.Group(), w = one(G.H_wheel.clone(), 'trim'); if (x < 0) w.rotation.y = Math.PI; w.scale.setScalar(rr / info.r); n.add(w); n.position.set(x, y, z); return n; });
   const recolor = (c, two) => { const im = body.children[0]; im.setColorAt(0, c); im.instanceColor.needsUpdate = true; if (info.second) twoPaint(shared, two || info.second); };
-  return { body, wheels, info, recolor, coat: (look) => { for (const a of coats) { a.array.set(look); a.needsUpdate = true; } }, lamp: lampAt(G.H_glass), geos: [G.H_paint, G.H_trim], dirty: (k) => { for (const a of coats) { a.array[0] = k; a.needsUpdate = true; } }, light: lamps(lits) };
+  // the first three coats are the body, the lining and the panes; the wheels keep their own
+  const doors = (bits) => { for (const a of coats.slice(0, 3)) { a.array[3] = doorCode(bits, info.seat); a.needsUpdate = true; } };
+  return { body, wheels, info, recolor, doors: info.seat && !info.bus ? doors : null, coat: (look) => { for (const a of coats) { a.array.set(look); a.needsUpdate = true; } }, lamp: lampAt(G.H_glass), geos: [G.H_paint, G.H_trim], dirty: (k) => { for (const a of coats) { a.array[0] = k; a.needsUpdate = true; } }, light: lamps(lits) };
 }

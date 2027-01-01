@@ -65,7 +65,8 @@ export function pollPad(dt, s) {
     if (down(0) && document.body.classList.contains('talking')) { key('Enter', true); key('Enter', false); }
     if (wheel) {
       if (down(2)) { key('KeyH', true); key('KeyH', false); }
-      if (down(1) || down(11)) { key('KeyZ', true); key('KeyZ', false); }
+      if (B[11]) want.add('KeyQ');      // the right stick pressed in: what is behind
+      if (down(1)) { key('KeyZ', true); key('KeyZ', false); }
     } else {
       if (down(2) || down(7)) { key('KeyE', true); key('KeyE', false); }
       if (B[1]) want.add('KeyQ');      // the guard is held

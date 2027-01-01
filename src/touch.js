@@ -30,7 +30,7 @@ export function installTouch({ keys, player, isPlaying }) {
       <button data-tap="KeyF" class="tb seat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16H7zM14 12h.1"/></svg><small class="seat-off">Слезть</small><small class="seat-on">Сесть</small></button>
       <button data-tap="KeyE" class="tb hit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11V8q0-1.500 1.500-1.500T9 8V6.500Q9 5 10.500 5T12 6.500V8 6.500Q12 5 13.500 5T15 6.500V8.500Q15 7 16.500 7T18 8.500V13q0 6-6 6t-6-5zM9 8v3M12 8v3M15 8.500V11"/></svg><small class="w-hit">Удар</small><small class="w-buy">Купить</small></button>
       <button data-tap="KeyZ" class="tb cam"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.500 3.500 0 1 0 0-7a3.500 3.500 0 0 0 0 7"/></svg><small>Вид</small></button>
-      <button data-hold="KeyQ" class="tb guard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6q0 6-7 9q-7-3-7-9V6z"/></svg><small>Блок</small></button>
+      <button data-hold="KeyQ" class="tb guard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6q0 6-7 9q-7-3-7-9V6z"/></svg><small class="seat-on">Блок</small><small class="seat-off">Назад</small></button>
       <button data-hold="Space" class="tb big brake"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z" fill="currentColor"/></svg><small>Тормоз</small></button>
       <button data-hold="ShiftLeft" class="tb run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l7 7-7 7M12 5l7 7-7 7"/></svg><small>Бег</small></button>
     </div>

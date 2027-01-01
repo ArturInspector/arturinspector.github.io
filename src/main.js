@@ -79,6 +79,7 @@ import { Workshop } from './workshop.js';
 import { Taxi } from './taxi.js';
 import { BusRoute } from './busRoute.js';
 import { Spikes } from './spikes.js';
+import { Cockpit } from './cockpit.js';
 import { BigMap } from './bigMap.js';
 import { Fists } from './fists.js';
 import { CarWear } from './carWear.js';
@@ -311,7 +312,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let steamT = 0, wear = null, goals = null, fists = null, events = null, rescue = null, snacks = null, treasure = null, stunts = null, reactions = null, theft = null, blast = null, health = null, workshop = null, taxi = null, busRoute = null, spikes = null, bigMap = null, ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
+  let steamT = 0, wear = null, goals = null, fists = null, events = null, rescue = null, snacks = null, treasure = null, stunts = null, reactions = null, theft = null, blast = null, health = null, workshop = null, taxi = null, busRoute = null, spikes = null, cockpit = null, bigMap = null, ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -1086,6 +1087,7 @@ async function boot() {
   if (params.get('exotics') !== '0') exotics = new Exotics({ physics, theft, player, hud, street: streetBy,
     anchors: [{ x: data.spawn.car_x, z: data.spawn.car_z, label: '', r: 120 }, ...SIGHTS.map((q, i) => ({ x: q.x, z: q.z, label: q.label === 'Подъезд' ? '' : q.label, r: i < 4 ? 170 : 320, far: i >= 4 }))] });
   busRoute = new BusRoute({ scene, physics, nav, crowd, player, car, guide, free, delivery, hud, audio, chaos, wild, taxi, race: () => race, story, stops: life.busStops });
+  cockpit = new Cockpit({ car, player, shared });
   spikes = new Spikes({ scene, police, player, car, roads, physics, hud });
   wild.onStart = () => { if (taxi.on) taxi.stop(); if (busRoute.on) busRoute.stop(); };
   document.getElementById('btn-race').addEventListener('click', () => race.menu());
@@ -1135,7 +1137,7 @@ async function boot() {
   hud.tip = () => snacks.hint(); hud.canHit = () => fists.near || Boolean(snacks.at); hud.buying = () => Boolean(snacks.at) && !fists.mad.size;
   if (params.get('goals') !== '0') goals = new Goals({ chaos, fists, police, delivery, taxi, stunts, player, car, hud, audio });      // ?goals=0: without the chain of jobs
   Object.assign(window.__CHUY__.dbg, { wear, goals, fists, events, rescue, snacks, treasure, stunts, reactions });
-  Object.assign(window.__CHUY__.dbg, { memory, street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race, theft, blast, health, workshop, taxi, busRoute, spikes, bigMap });
+  Object.assign(window.__CHUY__.dbg, { memory, street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race, theft, blast, health, workshop, taxi, busRoute, spikes, cockpit, bigMap });
   const city = CITY ? new CityLight(renderer, physics.polys, crowns) : null;
   if (city) { cityUniforms.uCity.value.z = 1; window.__CITYU__ = cityUniforms; Object.assign(window.__CHUY__.dbg, { city, cityU: cityUniforms.uCity.value }); }
   const toMenu = !CAM && !AUTO_START && !BACK && (TITLE || !(PLAY || params.has('race')));
@@ -1286,8 +1288,10 @@ async function boot() {
     }
     if (toDoor && podezd && welcomeEl.classList.contains('hidden')) { podezd.arrive(PLACES.podezd); toDoor = false; }
     podezd?.update(dt);
+    player.lookBack = (player.driving || player.biking) && keys.has('KeyQ') && !hud.phoneOpen;
     if (player.camLate) { smooth.blend(Math.min(1, physAccum / FIXED_DT)); player._updateCamera(dt, true); } else if (steps === 0) player._updateCamera(dt);
 
+    cockpit?.update(dt);
     car.rideLights(player.biking ? bike.tilt : null, !player.biking && !player.driving);
     bike.lamps(player.biking && shared.uNight.value > 0.35, bike.ride.brake > 0.1 || bike.ride.rear > 0.1);
     { const v = player.driving ? car : bike; underfoot?.step(v.position.x, v.position.z, player.driving ? car.vx : Math.sin(bike.yaw) * bike.speed, player.driving ? car.vz : Math.cos(bike.yaw) * bike.speed); }

@@ -570,9 +570,43 @@ export class PlayerController {
 
   // The views from a car: behind it, further behind, over the bonnet, from the driver's eyes. On a motorcycle the first two.
   cycleView(step = 1) {
-    const n = this.driving ? 4 : 2; this.view = ((this.view || 0) % n + step + n) % n; this._pivInit = false;
+    const n = this.driving ? 5 : 3; this.view = ((this.view || 0) % n + step + n) % n; this._pivInit = false;
+    this._cine = null;
+    this.camera.fov = this.driving && this.view === 3 ? 70 : this.driving && this.view === 2 ? 60 : PLAYER_CFG.camFov; this.camera.updateProjectionMatrix();      // a cut, not a zoom
     if (this.driving && this.car) { this.camYaw = this.car.yaw + Math.PI; this.camPitch = this.view === 3 ? 0.01 : this.view === 2 ? -0.09 : -0.14; }
-    return ['Камера: сзади', 'Камера: издалека', 'Камера: с капота', 'Камера: из кабины'][this.view];
+    return (this.driving ? ['Камера: сзади', 'Камера: издалека', 'Камера: с капота', 'Камера: из кабины', 'Камера: кино'] : ['Камера: сзади', 'Камера: издалека', 'Камера: кино'])[this.view];
+  }
+  get filming() { return this.view === (this.driving ? 4 : 2) && (this.driving || this.biking); }
+  get inCabin() { return this.driving && this.view === 3 && Boolean(this._seated); }
+
+  // The film: the drive seen from the roadside, from a wheel, from a crane. Every shot lasts a few seconds, ends sooner when a house
+  // comes between, and never follows one of its own kind.
+  _filmCamera(dt, v) {
+    const cam = this.camera, p = v.position, len = v.size?.len || 2.2, spd = Math.abs(v.speed), s = Math.sin(v.yaw), c = Math.cos(v.yaw), ty = p.y + (len > 7 ? 1.7 : 0.85);
+    const clear = (x, y, z) => { const dx = x - p.x, dy = y - ty, dz = z - p.z, l = Math.hypot(dx, dy, dz) || 1; return this.physics.cameraClearDist(p.x, ty, p.z, dx / l, dy / l, dz / l, l) >= l - 0.5; };
+    let F = this._cine; if (F) F.t += dt;
+    if (F) { F.hid = clear(cam.position.x, cam.position.y, cam.position.z) ? 0 : (F.hid || 0) + dt; if (F.t > F.T || F.hid > 0.25 || (F.kind === 0 && F.t > 1 && Math.hypot(p.x - F.x, p.z - F.z) > 75)) F = null; }
+    if (!F) {
+      const was = this._cine?.kind ?? -1, kinds = (spd > 4 ? [0, 1, 2, 3] : [2, 3]).filter((k) => k !== was).sort(() => Math.random() - 0.5);
+      for (const kind of kinds) for (let n = 0; n < 5 && !F; n++) {
+        const side = Math.random() < 0.5 ? 1 : -1, q = { kind, side, t: 0, T: [6, 5, 7, 6][kind] };
+        if (kind === 0) { const f = 16 + spd * (1.1 + Math.random() * 0.7), w = side * (4.5 + Math.random() * 5); q.x = p.x + s * f + c * w; q.z = p.z + c * f - s * w; q.y = this.physics.groundHeight(q.x, q.z, p.y + 1) + 0.5 + Math.random() * Math.random() * 4; if (!clear(q.x, q.y, q.z)) continue; }
+        if (kind === 2) q.a = Math.random() * 6.28;
+        F = q;
+      }
+      F ??= { kind: 3, side: 1, t: 0, T: 3 }; this._cine = F;
+    }
+    const e = (this._filmAt ??= new THREE.Vector3()), to = (this._filmTo ??= new THREE.Vector3()); let fov = 40;
+    const at = (x, y, z) => e.set(p.x + c * x + s * z, p.y + y, p.z - s * x + c * z);
+    to.set(p.x + s * len * 0.1, ty, p.z + c * len * 0.1);
+    if (F.kind === 0) { e.set(F.x, F.y, F.z); fov = clamp(2 * Math.atan((len * 1.15) / Math.max(4, e.distanceTo(p))) * 57.3, 14, 58); }      // stands by the road and zooms
+    else if (F.kind === 1) { at(F.side * ((v.size?.wid || 0.9) / 2 + 0.55), 0.42, -len * 0.5 - 0.7); to.set(p.x + s * 14, p.y + 0.8, p.z + c * 14); fov = 62; }                  // low by the rear wheel
+    else if (F.kind === 2) { const a = F.a + F.side * F.t * 0.22, r = len * 1.5 + 2.2; e.set(p.x + Math.sin(a) * r, p.y + 1.1 + F.t * 0.12, p.z + Math.cos(a) * r); fov = 42; }      // goes round it
+    else { at(F.side * (3 + F.t * 0.5), 5.5 + len * 0.5 + F.t * 0.35, -len * 1.4 - 4); to.x += s * 5; to.z += c * 5; fov = 46; }                                                    // from a crane
+    const g = this.physics.groundHeight(e.x, e.z, e.y) + 0.3; if (e.y < g) e.y = g;
+    cam.position.copy(e); cam.up.set(0, 1, 0); cam.lookAt(to.x, to.y + height(to.x, to.z) - height(e.x, e.z), to.z);
+    if (Math.abs(cam.fov - fov) > 0.02) { cam.fov = F.t < 0.05 ? fov : lerp(cam.fov, fov, 1 - Math.exp(-5 * dt)); cam.updateProjectionMatrix(); }
+    this._pivInit = false;
   }
 
   // The view from the car itself. The camera is screwed to the body: the body stands still in the picture and the street leans and
@@ -607,7 +641,7 @@ export class PlayerController {
     this.camYaw = this.car.yaw + Math.PI;
     this.camPitch = -0.14;
     this._zoomOffset = 0;
-    this._pivInit = false;
+    this._pivInit = false; this._cine = null;
     this.listeners.enter.forEach((fn) => fn());
   }
 
@@ -828,7 +862,8 @@ export class PlayerController {
       // how far the car has turned since the last frame (nothing after a pause or when it was set down elsewhere)
       const turned = now - (this._carSeenAt || 0) < 250 ? clamp(Math.atan2(Math.sin(c.yaw - this._carYawWas), Math.cos(c.yaw - this._carYawWas)), -0.12, 0.12) : 0;
       this._carYawWas = c.yaw; this._carSeenAt = now;
-      if (this.view > 1 && !c.tumble?.on && !c.dead) { this._seatCamera(dt, c, turned, now); return; }
+      if (this.filming && !this.lookBack) { this.camYaw = c.yaw + Math.PI; this._filmCamera(dt, c); return; }
+      if (this.view > 1 && this.view < 4 && !this.lookBack && !c.tumble?.on && !c.dead) { this._seatCamera(dt, c, turned, now); return; }
       const far = this.view === 1 ? 1 : 0;
       if (now - this._mouseMovedAt > 1200 && spd > 1.2) {
         // half way between where the car points and where it goes: a slide is seen from the side
@@ -851,6 +886,7 @@ export class PlayerController {
       dampRate = 9.5;
     } else if (this.biking && this.bike) {
       const spd = Math.abs(this.bike.speed);
+      if (this.filming && !this.lookBack && !this.fallen) { this.camYaw = this.bike.yaw + Math.PI; this._filmCamera(dt, this.bike); return; }
       if (!this.fallen && now - this._mouseMovedAt > 1000 && spd > 0.8) {
         this.camYaw = lerpAngle(this.camYaw, this.bike.yaw - this.bike.ride.slide * 0.6 + Math.PI, 1 - Math.exp(-3.8 * dt));
       }
@@ -876,6 +912,7 @@ export class PlayerController {
       dampRate = 12.0;
     }
 
+    if (this._cine) { this._cine = null; this.camera.fov = PLAYER_CFG.camFov; this.camera.updateProjectionMatrix(); }      // out of the film
     const T = this._pivTgt ??= new THREE.Vector3();
     if (!this._pivInit || !(dt > 0)) {
       this._pivPos.set(tgtX, tgtY, tgtZ);
@@ -892,10 +929,12 @@ export class PlayerController {
     }
     T.set(tgtX, tgtY, tgtZ);
 
+    // the key held: what is behind
+    const back = this.lookBack && (this.driving || this.biking), look = back ? (this.driving ? this.car : this.bike).yaw : this.camYaw;
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const dirX = Math.sin(this.camYaw) * cp;
+    const dirX = Math.sin(look) * cp;
     const dirY = -sp;
-    const dirZ = Math.cos(this.camYaw) * cp;
+    const dirZ = Math.cos(look) * cp;
     const clear = this.physics.cameraClearDist(this._pivPos.x, this._pivPos.y, this._pivPos.z, dirX, dirY, dirZ, targetDist);
     // Pull in fast on collision, relax smoothly back out
     const sk = clear < this._springCur ? 18 : 6;

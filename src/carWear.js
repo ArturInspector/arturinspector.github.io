@@ -147,16 +147,14 @@ export class CarWear {
         this.chaos.sfx.crack('metal', d.x, d.z, 1);
       }
     }
-    // ---- a door stays on the road after a hard blow in the side (the skin of the model is one piece: the panel flies, the hole is the dent)
+    // ---- a door stays on the road after a hard blow in the side (the hole it leaves is cut in fleet.js)
     if (took > 13 && Math.abs(d.ahead) < END - 1.1 && Math.abs(d.left) > W * 0.55) {
       const k = d.left > 0 ? 'dl' : 'dr', out = Math.sign(d.left);
-      if (!this.gone[k]) {
+      if (!this.gone[k] && C.hero.doors) {
         this.gone[k] = 1;
         const paint = C.paint, col = Array.isArray(paint) ? new THREE.Color(paint[0], paint[1], paint[2]) : new THREE.Color(0.2, 0.21, 0.22);
-        const g = new THREE.Group(), half = new THREE.Vector3(0.04, 0.5, 0.52);
-        const skin = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.6, 1.04), new THREE.MeshStandardMaterial({ color: col, roughness: 0.4, metalness: 0.35 })); skin.position.y = -0.2; skin.castShadow = true; g.add(skin);
-        const dark = new THREE.MeshStandardMaterial({ color: 0x141517, roughness: 0.7 });
-        for (const [w, h, y, z] of [[0.05, 0.05, 0.47, 0], [0.05, 0.4, 0.28, 0.5], [0.05, 0.4, 0.28, -0.5]]) { const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, z ? 0.05 : 1.04), dark); bar.position.set(0, y, z); g.add(bar); }
+        C.hero.doors((this.gone.dl ? 1 : 0) + (this.gone.dr ? 2 : 0));
+        const half = new THREE.Vector3(0.05, 0.42, 0.5), g = this._door(out, col);
         const q = new THREE.Quaternion().setFromAxisAngle(v.set(0, 1, 0), C.yaw), cy = Math.cos(C.yaw), sy = Math.sin(C.yaw);
         this.chaos.debris.body(g, half, new THREE.Vector3(d.x + cy * out * 0.25, d.y + 0.75, d.z - sy * out * 0.25), q, new THREE.Vector3(C.vx * 0.4 + cy * out * 2.6, 2.1, C.vz * 0.4 - sy * out * 2.6), new THREE.Vector3((Math.random() - 0.5) * 2, out * (1.5 + Math.random() * 2), out * (2 + Math.random() * 2)), 90);
         this.chaos.sfx.crack('metal', d.x, d.z, 1);
@@ -168,6 +166,21 @@ export class CarWear {
       if (k >= 0 && took > 18 && best < 0.7 && Math.random() < 0.3 + (took - 18) * 0.1) this.lose(k);
       else if (k >= 0 && Math.random() < 0.45 + (took - 8.5) * 0.08) this.pop(k);
     }
+  }
+
+  // the door itself: the triangles of the body and of the pane that lie where it was (the same box as the hole in fleet.js)
+  _door(out, col) {
+    const C = this.car, [, sy, sz] = C.hero.info.seat, g = new THREE.Group(), mid = [0, (0.3 + sy) / 2, sz + 0.29], skin = [[0, 0.5, new THREE.MeshStandardMaterial({ color: col, roughness: 0.4, metalness: 0.35, side: THREE.DoubleSide })], [1, 0.62, new THREE.MeshStandardMaterial({ color: 0x16181a, roughness: 0.8, side: THREE.DoubleSide })]];
+    mid[0] = out * (C.size.wid / 2 - 0.12);
+    for (const [k, x0, mat] of skin) {
+      const geo = C.hero.body.children[k].geometry, p = geo.attributes.position, ix = geo.index, n = ix ? ix.count : p.count, at = [];
+      const inside = (i) => p.getX(i) * out > x0 && p.getZ(i) > sz - 0.27 && p.getZ(i) < sz + 0.85 && p.getY(i) > 0.26 && p.getY(i) < sy + 0.15;
+      for (let i = 0; i < n; i += 3) { const t = [0, 1, 2].map((j) => (ix ? ix.getX(i + j) : i + j)); if (t.every(inside)) for (const j of t) at.push(p.getX(j) - mid[0], p.getY(j) - mid[1], p.getZ(j) - mid[2]); }
+      if (at.length < 90) continue;
+      const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); q.computeVertexNormals(); const o = new THREE.Mesh(q, mat); o.castShadow = k === 0; g.add(o);
+    }
+    if (!g.children.length) { const o = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.6, 1.0), skin[0][2]); o.castShadow = true; g.add(o); }      // a model with a coarse side
+    return g;
   }
 
   // k: the wheel (as car.wheels), or none: any that is still whole
@@ -197,6 +210,6 @@ export class CarWear {
 
   mend() {
     for (const p of this.panes || []) { p.o.visible = true; p.o.material = p.was; p.st = 0; }
-    this._whole(); this.gone = {}; this.car.flat = null;
+    this._whole(); this.gone = {}; this.car.flat = null; this.car.hero?.doors?.(0);
   }
 }
