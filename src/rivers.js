@@ -119,11 +119,14 @@ export function segDist(x, z, [ax, az, bx, bz]) {
 
 // what one street has and the others have not
 export function buildStreetThings(up) {
-  const { root, d, b, fields } = up, bus = b.carLib.find((c) => c.name.includes('bus') && c.name !== 'shuttle_bus' && c.farParts?.length) || b.carLib.find((c) => c.isBus && c.farParts?.length);
+  const { root, d, b, fields } = up, bus = b.carLib.find((c) => c.fleet && c.isBus) || b.carLib.find((c) => c.name.includes('bus') && c.name !== 'shuttle_bus' && c.farParts?.length) || b.carLib.find((c) => c.isBus && c.farParts?.length);
   if (bus && d.buses?.length) {
     const M = new Float32Array(d.buses.length * 16);
     d.buses.forEach(([x, z, yaw], i) => { putXf(M, i, x, 0, z, yaw); b.physics.addBox(x, z, bus.width, bus.length, yaw, bus.height); });
-    fields.push(new Field(root, 'TerminusBus', M, [{ parts: bus.farParts.map((p) => ({ geometry: p.geometry, material: p.material })), maxDist: 260, castShadow: true }], { step: 8 }));
+    if (bus.fleet) {      // the city bus of the fleet: green, all its levels
+      const C = new Float32Array(d.buses.length * 3), col = new THREE.Color().setRGB(0.05, 0.42, 0.16, THREE.SRGBColorSpace); d.buses.forEach((_, i) => col.toArray(C, i * 3));
+      fields.push(new Field(root, 'TerminusBus', M, [...bus.levels, { parts: bus.farParts, maxDist: 260 }], { colors: C, step: 8 }));
+    } else fields.push(new Field(root, 'TerminusBus', M, [{ parts: bus.farParts.map((p) => ({ geometry: p.geometry, material: p.material })), maxDist: 260, castShadow: true }], { step: 8 }));
   }
   const B = d.boards || [];
   if (!B.length) return;

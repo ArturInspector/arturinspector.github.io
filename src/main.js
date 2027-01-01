@@ -2,7 +2,7 @@ import { installEarlyPictures, uploadPictures } from './pictures.js';
 import { startCover } from './cover.js';
 import { prepareShops } from './shops.js';
 import { prepareRazzakova } from './razzakova.js';
-import { SIDEWALK_Y } from './config.js';
+import { SIDEWALK_Y, clamp, lerpAngle } from './config.js';
 import { thinZebras } from './streetPaint.js';
 import { Overhead } from './overhead.js';
 import * as THREE from 'three';
@@ -26,7 +26,9 @@ import { SkyLife } from './skyLife.js';
 import { StreetAir } from './streetAir.js';
 import { Podezd } from './podezd.js';
 import { Ask } from './ask.js';
-import { Police } from './police.js';
+import { Police, STATIONS } from './police.js';
+import { Patrol } from './patrol.js';
+import { AutoQuality } from './autoQuality.js';
 import { RoadCars } from './roadCars.js';
 import { WildJobs } from './wild.js';
 import { Race } from './race.js';
@@ -34,6 +36,10 @@ import { Crowd } from './peds.js';
 import { PlayerController } from './player.js';
 import { PlayerCar } from './car.js';
 import { CourierBike } from './bike.js';
+import { Loose } from './impact.js';
+import { Underfoot } from './underfoot.js';
+import { MOTOS } from './motoSpecs.js';
+import { StreetMotos } from './streetMotos.js';
 import { NavSystem } from './nav.js';
 import { DialogueSystem } from './dialogue.js';
 import { DeliverySystem } from './delivery.js';
@@ -60,12 +66,30 @@ import { patchCrisp } from './cladding.js';
 import { installGrade, ResolutionGovernor } from './post.js';
 import { installTouch, MOBILE } from './touch.js';
 import { Settings } from './settings.js';
+import { GARAGE, SPECS } from './carSpecs.js';
+import { Theft } from './theft.js';
+import { Blast } from './blast.js';
+import { Health, HOSPITALS } from './health.js';
+import { Workshop } from './workshop.js';
+import { Taxi } from './taxi.js';
+import { BigMap } from './bigMap.js';
+import { Fists } from './fists.js';
+import { CarWear } from './carWear.js';
+import { Goals } from './goals.js';
+import { HeroMotion } from './heroMotion.js';
+import { Reactions } from './reactions.js';
+import { StreetEvents } from './events.js';
+import { Rescue } from './rescue.js';
+import { Snacks } from './snacks.js';
+import { Treasure } from './treasure.js';
+import { Stunts } from './stunts.js';
 import { MomCalls } from './mom.js';
 import { FreeRide } from './free.js';
 import { t as tr, LANG, setLang, localizePage } from './i18n.js';
 localizePage();
 import { patchTerrain } from './terrain.js';
 import { Uptown, PLACES } from './uptown.js';
+import { thin } from './parking.js';
 import { buildShopFronts } from './shopFronts.js';
 import { installTexBudget } from './texBudget.js';
 import { holdStill } from './still.js';
@@ -157,6 +181,7 @@ async function boot() {
     look.loadSkies().then(() => installHdri(look)).catch((e) => console.warn('Sky load fallback', e)),
   ]);
 
+  data.parked = thin(data.parked || []);      // fewer cars at the kerb (parking.js)
   squareData(data);
   alaTooData(data);
   if (params.get('places') !== '0') { circusData(data); victoryData(data); }   // ?places=0: the old generated models on bare ground
@@ -229,11 +254,16 @@ async function boot() {
   if (!OLD_PEDS) await crowd.setup(data, 'summer');
   let roads = null;   // police and the wedding
   const lifeResolve = life.resolveDynamic.bind(life);
-  life.resolveDynamic = (x, z, r, vx = 0, vz = 0, isVehicle = false, y = 0) => {
-    const res = lifeResolve(x, z, r, vx, vz, isVehicle, y);
+  life.resolveDynamic = (x, z, r, vx = 0, vz = 0, isVehicle = false, y = 0, m = undefined) => {
+    const res = lifeResolve(x, z, r, vx, vz, isVehicle, y, m);
     if (roads && y > -1.2) roads.resolve(res, x, z, r, vx, vz);
-    return isVehicle ? crowd.react(res, x, z, r, vx, vz, y) : res;
+    return isVehicle ? crowd.react(res, x, z, r, vx, vz, y, isVehicle === 'soft') : res;
   };
+  // the player's car meets others by its outline and its weight (impact.js); people as before
+  const lifeBodies = life.bodies.bind(life), lifePeople = life.walkers.bind(life), loose = life.loose = car.loose = new Loose(physics);
+  life.bodies = (x, z, R, y, out = []) => { lifeBodies(x, z, R, y, out); if (roads && y > -1.2) roads.bodies(x, z, R, out); return out; };
+  life.walkers = (x, z, r, vx, vz, y = 0) => crowd.react(lifePeople(x, z, r, vx, vz), x, z, r, vx, vz, y);
+  life.onKnock = loose.onKnock = (x, z, v) => { audio?.play3d(v > 6 ? 'crash_heavy' : 'bump_1', x, z, clamp(v - 8, -8, 0)); fx?.sparks(x, 0.5, z, 0, 0, Math.min(18, Math.round(v * 2)), 1.6); };
 
   const nav = new NavSystem();
   nav.setup(data, physics);
@@ -251,7 +281,8 @@ async function boot() {
   const crowns = CITY ? cityTrees(data, uptown) : null;   // before release(): it lets go of the tree lists
   uptown?.release(data);
   car.setLife(life);
-  bike.setLife(life);
+  bike.setLife(life); bike.loader = () => car._loader;
+  const underfoot = builder.groundTex ? new Underfoot(look.renderer, builder.grounds || [{ splat: builder.groundTex.splat, rect: builder.blockRect }, ...Object.values(builder.plots || {})], physics) : null; car.underfoot = bike.underfoot = underfoot;
   car.onImpact((imp) => { delivery.notifyImpact(imp); player.addShake(Math.min(0.42, imp * 0.032)); });
   car.onJolt = (j) => player.addShake(Math.min(0.13, (j - 0.025) * 0.9));
   bike.onJolt = (j) => player.addShake(Math.min(0.1, (j - 0.03) * 0.8));
@@ -262,7 +293,7 @@ async function boot() {
   const hud = new HudSystem();
   const mom = new MomCalls({ dialogue, delivery, story, hud, audio, blocked: () => hud.phoneOpen || hud.helpOpen || settings.open });
 
-  let ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
+  let steamT = 0, wear = null, goals = null, fists = null, events = null, rescue = null, snacks = null, treasure = null, stunts = null, reactions = null, theft = null, blast = null, health = null, workshop = null, taxi = null, bigMap = null, ask = null, police = null, wild = null, chaos = null, race = null, fx = null, air = null, dogs = null, balls = null, smoke = null, sheep = null, skyLife = null, farTraffic = null, podezd = null, toDoor = params.get('at') === 'podezd';   // after the whole city stands, see below
   let wetness = 0.15;
   let snow = 0.0;
   let smog = 0.0;
@@ -389,6 +420,22 @@ async function boot() {
   const seasons = [['summer', 'Лето'], ['autumn', 'Осень'], ['winter', 'Зима']];
   const weathers = () => [['clear', 'Ясно'], ['rain', season === 'winter' ? 'Снегопад' : 'Дождь'], ['smog', 'Смог']];
   let free = null;
+  // the garage: the model comes from the net only when it is picked
+  const pickCar = (id) => {
+    if (race?.on) { hud.showToast('В гонке у всех одна машина', 2); return; }
+    if (id === car.want && !car.dead) return;
+    car.take(id, paints[id] || 0).then(() => { if (car.model === id) hud.showToast(SPECS[id].name, 1.8); syncEnvUi(); }).catch(() => { hud.showToast('Машина не загрузилась', 2.4); settings.save('car'); syncEnvUi(); });
+  };
+  const pickMoto = (id) => {
+    if (id === bike.want) return;
+    if (player.fallen) { syncEnvUi(); return; }
+    bike.take(id, paints[id] || 0).then(() => { if (bike.model === id) hud.showToast(MOTOS[id].name, 1.8); syncEnvUi(); }).catch(() => { hud.showToast('Мотоцикл не загрузился', 2.4); settings.save('moto'); syncEnvUi(); });
+  };
+  // every car and motorcycle remembers its own colour
+  const PAINTS = 'bishkek_paint_v1'; let paints = {}; try { paints = JSON.parse(localStorage.getItem(PAINTS) || '{}') || {}; } catch { /* ignore */ }
+  const colours = (S) => (S.colors || [['Как есть']]).map((c, i) => [String(i), c[0]]);
+  const repaint = (v, k) => { if (race?.on && v === car) return; paints[v.want] = Number(k) || 0; try { localStorage.setItem(PAINTS, JSON.stringify(paints)); } catch { /* ignore */ } v.take(v.want, paints[v.want]).catch(() => {}); };
+  const autoQ = new AutoQuality({ look, governor, builder, crowd, hud, lite: LITE });      // the picture follows the device
   const settings = new Settings([
     { id: 'lang', group: 'Город', label: 'Язык', own: true, options: () => [['en', 'English'], ['ru', 'Русский']], get: () => LANG, set: (v) => { if (v !== LANG) setLang(v); } },
     { id: 'season', group: 'Город', label: 'Сезон', options: () => seasons, get: () => season, set: applySeason },
@@ -397,9 +444,16 @@ async function boot() {
     { id: 'volume', group: 'Звук', label: 'Игра', range: true, get: () => audio.volume * 100, set: (v) => audio.setVolume(v / 100) },
     { id: 'radio', group: 'Звук', label: 'Радио', range: true, get: () => Math.round(radio.baseVol * 100), set: (v) => radio.setVolume(v / 100) },
     { id: 'mat', group: 'Звук', label: 'Мат', own: true, options: () => [['on', 'Как есть'], ['off', 'Запикать']], get: () => (dialogue.mat ? 'on' : 'off'), set: (v) => { if (dialogue.mat !== (v === 'on')) dialogue.toggleMat(); } },
-    ...(LITE ? [] : [{ id: 'quality', group: 'Управление и картинка', label: 'Графика', options: () => [['sharp', 'Чётко'], ['high', 'Красиво'], ['low', 'Быстро']], get: () => (!look.highQuality ? 'low' : governor.pinned ? 'sharp' : 'high'), set: (v) => { if (look.highQuality !== (v !== 'low')) look.setQuality(v !== 'low'); builder.details?.setScale(v === 'low' ? 0.6 : 1); governor.pin(v === 'sharp'); } }]),
+    // a computer that was given the lite look (weak video card) can ask for the full one: next to nothing can be changed on the way
+    ...(LITE && !MOBILE && autoQ.allowed ? [{ id: 'look', own: true, group: 'Управление и картинка', label: 'Графика', options: () => [['lite', 'Облегчённая'], ['full', 'Полная']], get: () => 'lite', set: (v) => { if (v === 'full') autoQ.restart(2); } }] : []),
+    // «Авто»: the game watches its own speed and keeps 30 frames a second and more (src/autoQuality.js); the rest are by hand
+    ...(LITE ? [] : [{ id: 'quality', group: 'Управление и картинка', label: 'Графика', options: () => [...(autoQ?.allowed ? [['auto', 'Авто']] : []), ['sharp', 'Чётко'], ['high', 'Красиво'], ['low', 'Быстро']], get: () => (autoQ?.on ? 'auto' : !look.highQuality ? 'low' : governor.pinned ? 'sharp' : 'high'), set: (v) => { autoQ?.enable(v === 'auto'); if (v === 'auto') { governor.pin(false); return; } if (look.highQuality !== (v !== 'low')) look.setQuality(v !== 'low'); builder.details?.setScale(v === 'low' ? 0.6 : 1); governor.pin(v === 'sharp'); } }]),
     { id: 'fps', group: 'Управление и картинка', label: 'Кадры в секунду', options: () => [['on', 'Видно'], ['off', 'Скрыты']], get: () => (fpsEl.hidden ? 'off' : 'on'), set: (v) => { fpsEl.hidden = v !== 'on'; } },
     { id: 'sens', group: 'Управление и картинка', label: MOBILE ? 'Камера' : 'Мышь', range: true, get: () => player.lookSens * 50, set: (v) => { player.lookSens = Math.max(5, v) / 50; } },
+    { id: 'car', group: 'Герой', label: 'Машина', wrap: true, options: () => GARAGE.map((id) => [id, SPECS[id].name]), get: () => car.want, set: pickCar },
+    { id: 'paint', group: 'Герой', label: 'Цвет машины', own: true, wrap: true, options: () => colours(SPECS[car.want]), get: () => String(car.color || 0), set: (k) => repaint(car, k) },
+    { id: 'moto', group: 'Герой', label: 'Мотоцикл', wrap: true, options: () => Object.entries(MOTOS).map(([id, m]) => [id, m.name]), get: () => bike.want, set: pickMoto },
+    { id: 'motoPaint', group: 'Герой', label: 'Цвет мотоцикла', own: true, wrap: true, options: () => colours(MOTOS[bike.want]), get: () => String(bike.color || 0), set: (k) => repaint(bike, k) },
     { id: 'skin', group: 'Герой', label: 'Облик', own: true, wrap: true, options: () => [['rb_male_17', 'Курьер'], ['rb_male_10', 'Спорт'], ['rb_delivery', 'Фланель'], ['rb_male_04', 'Худи'], ['rb_female_11', 'Девушка'], ['nurik', 'Нурик']], get: () => player.skinId, set: (v) => { player.setSkin(v).then(() => syncEnvUi()); } },
   ], {
     canOpen: () => welcomeEl.classList.contains('hidden') && !hud.phoneOpen && !hud.helpOpen,
@@ -472,6 +526,15 @@ async function boot() {
     else { put(bike, d.x + rx * 1.5, d.z + rz * 1.5); car.teleport(d.x - Math.sin(d.yaw) * 17, d.z - Math.cos(d.yaw) * 17, d.yaw); }   // clear of the camera
     player.camYaw = Math.atan2(at[0] - d.x, at[1] - d.z) + Math.PI; player._pivInit = false;
     stuckT = 0;
+  };
+  // on foot at the kerb of the street nearest to a door; his moped and a car stand there too
+  const standAt = (x, z) => {
+    if (player.driving) player.exitCar(); if (player.biking) player.exitBike();
+    const d = nav.closestDriveNode(x, z), rx = -Math.cos(d.yaw), rz = Math.sin(d.yaw), s = Math.sin(d.yaw), c = Math.cos(d.yaw), at = physics.resolveCircle(d.x + rx * 5.6, d.z + rz * 5.6, 0.5, d.y);
+    player.root.position.set(at.x, physics.surface(at.x, at.z, d.y + 0.3) + 0.03, at.z); player.vx = player.vy = player.vz = 0; player.yaw = d.yaw; player.avatarYaw.rotation.set(0, d.yaw, 0); player.avatarYaw.position.set(0, 0, 0); player.root.visible = true;
+    bike.yaw = d.yaw; bike.speed = 0; bike.vx = bike.vz = 0; bike.steer = 0; const bx = d.x + rx * 3.2 + s * 5, bz = d.z + rz * 3.2 + c * 5; bike.position.set(bx, physics.groundHeight(bx, bz, d.y), bz);
+    if (story.freeDrive || story.carUnlocked()) car.teleport(d.x + rx * 2.2 - s * 7, d.z + rz * 2.2 - c * 7, d.yaw, d.y);
+    player.camYaw = d.yaw + Math.PI; player._pivInit = false; stuckT = 0;
   };
   const SIGHTS = [
     { label: 'Площадь Ала-Тоо', x: 12, z: 50, look: [12, -32] },
@@ -576,7 +639,7 @@ async function boot() {
 
   // Input handling
   const keys = new Set();
-  let dragging = false;
+  let dragging = false, guardBtn = false;
   let lastMouseX = 0, lastMouseY = 0;
   let radioRetried = false;
 
@@ -602,7 +665,7 @@ async function boot() {
       { id: 'road', label: 'Застрял, на дорогу', shown: () => player.driving || player.biking, run: () => { recover(); pause.toggle(false); } },
       { id: 'quit', label: 'На главный экран', sure: () => (story.freeDrive ? '' : 'Точно? Текущий заказ пропадёт'), run: toTitle },
     ],
-    canOpen: () => welcomeEl.classList.contains('hidden') && !race?.panel && !settings.open && !hud.phoneOpen && !hud.helpOpen,
+    canOpen: () => welcomeEl.classList.contains('hidden') && !race?.panel && !settings.open && !hud.phoneOpen && !hud.helpOpen && !bigMap?.open && !health?.out,
     status: () => { const p = player.getFocusPosition(); return `${tr(nearestStreet(p.x, p.z) || 'центр Бишкека')} · ${tr(eveningWanted ? 'вечер' : 'день')}`; },
     onOpen: () => { keys.clear(); dragging = false; if (document.pointerLockElement) document.exitPointerLock(); audio.ctx?.suspend(); },
     onClose: () => {
@@ -644,15 +707,16 @@ async function boot() {
     if (e.code === 'KeyF' && race?.on) {
       hud.showToast('В гонке из машины не выходят', 2);
     } else if (e.code === 'KeyF') {
+      if (theft?.act) return;
       if (player.driving) player.exitCar();
       else if (player.biking) player.exitBike();
-      else {
+      else if (!theft?.press()) {
         const dBike = Math.hypot(player.position.x - bike.position.x, player.position.z - bike.position.z);
         const dCar = Math.hypot(player.position.x - car.position.x, player.position.z - car.position.z);
         if (dBike < 2.8 && dBike <= dCar) {
           player.enterBike();
           hud.showToast(MOBILE ? 'Поехали' : 'Поехали. H — сигнал', 2.4);
-        } else if (dCar < 3.8) {
+        } else if (dCar < 3.8 && !car.dead) {
           if (story.carUnlocked()) player.enterCar();
           else dialogue.bark('say_car_locked');
         }
@@ -660,8 +724,14 @@ async function boot() {
     } else if (e.code === 'KeyT') {
       recover();
     } else if (e.code === 'KeyH') {
-      if (player.driving) audio.play3d('horn_short', car.position.x, car.position.z, 0, 1.0);
+      if (player.driving) { audio.play3d('horn_short', car.position.x, car.position.z, 0, 1.0); reactions?.horn(); }
       else if (player.biking) audio.playBikeBell();
+    } else if (e.code === 'KeyC') {
+      if (player.biking) settings.cycle('moto', e.shiftKey ? -1 : 1);
+      else if (story.carUnlocked()) settings.cycle('car', e.shiftKey ? -1 : 1); else dialogue.bark('say_car_locked');
+    } else if (e.code === 'KeyK') {
+      if (player.biking) hud.showToast(settings.cycle('motoPaint', e.shiftKey ? -1 : 1), 1.4);
+      else if (story.carUnlocked()) hud.showToast(settings.cycle('paint', e.shiftKey ? -1 : 1), 1.4);
     } else if (e.code === 'KeyL') {
       const on = car.toggleLights();
       hud.showToast(on ? 'Фары включены' : 'Фары выключены', 1.8);
@@ -695,13 +765,18 @@ async function boot() {
       applyShot(id);
       hud.showToast(`Обзор: ${label} · 0 — назад`, 2.6);
     } else if (e.code === 'KeyM') {
-      hud.toggleBigMap();
+      bigMap?.toggle(true);
     } else if (e.code === 'Tab') {
       hud.togglePhone();
     } else if (e.code === 'KeyQ' && hud.phoneOpen) {
       hud.stepTab(-1);
     } else if (e.code === 'KeyE' && hud.phoneOpen) {
       hud.stepTab(1);
+    } else if (e.code === 'KeyQ' && !e.repeat && !player.driving && !player.biking) {
+      // Q with a direction key: a step out of the way. Q alone: the guard, held (fists.js)
+      if (keys.has('KeyW') || keys.has('KeyA') || keys.has('KeyS') || keys.has('KeyD') || keys.has('ArrowUp') || keys.has('ArrowLeft') || keys.has('ArrowDown') || keys.has('ArrowRight')) fists?.dodge(player.vx, player.vz);
+    } else if (e.code === 'KeyE') {
+      if (fists?.mad.size || !snacks?.press()) fists?.press();      // food first: the seller stands right there
     } else if (e.code === 'Enter') {
       dialogue.skip();
     } else if (e.code === 'F1') {
@@ -748,8 +823,11 @@ async function boot() {
     radio.hold(document.hidden);
   });
 
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());      // the right button is the guard
   canvas.addEventListener('mousedown', (e) => {
     maybeStartRadio();
+    if (e.button === 0 && document.pointerLockElement === canvas) fists?.press();      // the mouse is already caught: a blow (fists.js)
+    if (e.button === 2) guardBtn = true;                                                // the right button: the guard
     if (welcomeEl.classList.contains('hidden') && !hud.phoneOpen && !hud.helpOpen) {
       if (!AUTO_START) safePointerLock();
       dragging = true;
@@ -757,7 +835,7 @@ async function boot() {
       lastMouseY = e.clientY;
     }
   });
-  window.addEventListener('mouseup', () => { dragging = false; });
+  window.addEventListener('mouseup', (e) => { dragging = false; if (e.button === 2) guardBtn = false; });
   window.addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas) {
       player.onMouseDelta(e.movementX, e.movementY);
@@ -903,7 +981,7 @@ async function boot() {
     start: (drv = false) => startGame(drv),
     togglePhone: () => hud.togglePhone(),
     togglePerf: () => hud.togglePerf(),
-    dbg: { packer, radio, pause, audio, free, goTo, SIGHTS, mom, delivery, story, player, bike, car, dialogue, look, life, crowd, builder, guide, physics, hud },
+    dbg: { packer, radio, pause, audio, free, goTo, SIGHTS, mom, delivery, story, player, bike, car, dialogue, look, life, crowd, builder, guide, physics, hud, governor, auto: autoQ },
   };
 
   if (FX_CFG.wet) {
@@ -916,22 +994,67 @@ async function boot() {
   if (window.__CHUY__?.dbg) window.__CHUY__.dbg.fx = fx;
   if (params.get('lite') !== '1' && params.get('far') !== '0') farTraffic = new FarTraffic(scene, shared, data.lanes);
   if (street && params.get('air') !== '0') air = new StreetAir({ scene, physics, shared, life, spots: street.spots });
+  let motos = null;
+  if (!LITE && params.get('motos') !== '0') new StreetMotos(scene, physics, life.lanes).build(builder.gltfLoader, shared).then(async (m) => { await prime(m.root); motos = m; }).catch((e) => console.warn('motos', e));
   if (!OLD_PEDS && !LITE && params.get('riders') !== '0') new Riders({ crowd, life, signals, physics, loader: builder.gltfLoader });
   if (street && params.get('dogs') !== '0' && !LITE) dogs = new Dogs({ scene, physics, life, spots: street.spots, path: street.path });
+  loose.onAlarm = (o) => { if ((o.id * 7) % 3) chaos.sfx.alarm(o.x, o.z); };
   // a hard blow: sparks, splinters of the lamps, a cloud of dust
   car.onDent = (d, v) => {
     if (v > 13) chaos.slow(0.7, 0.3);   // a real crash is seen in slow motion
+    blast?.hurt(v); if (player.driving) health?.crash(v);
     fx.sparks(d.x, d.y, d.z, car.vx, car.vz, Math.min(40, Math.round(v * 3)), 2.4);
     if (v > 5) chaos.debris.spray('box', Math.min(26, Math.round(v * 2)), d, { x: car.vx * 0.6, z: car.vz * 0.6 }, 1.8, 2.6, (i) => [0.02 + (i % 3) * 0.012, 0.006, 0.03 + (i % 4) * 0.012, [0xd8dde0, 0x24262a, 0xb03020][i % 3]]);
     for (let i = 0; i < Math.min(5, v); i++) fx.puff('dust', d.x, d.y, d.z, car.vx * 0.3, 0.5, car.vz * 0.3, 1, 0.6);
+    wear?.dent(d, v);      // glass, a bumper, a tyre (carWear.js)
   };
   chaos = new Chaos({ scene, physics, player, bike, car, crowd, life, builder, audio, dialogue, delivery });
+  wear = new CarWear({ car, chaos, fx, hud });
+  // the exhaust cracks on the overrun (carVoice.js): a flame at the pipe
+  audio.onPop = (vol) => {
+    if (!player.driving || vol < 0.08) return; const s = Math.sin(car.yaw), c = Math.cos(car.yaw), { W, END } = car.size, side = Math.random() < 0.5 ? 1 : -1;
+    const x = car.position.x - s * (END + 0.05) + c * side * W * 0.55, z = car.position.z - c * (END + 0.05) - s * side * W * 0.55, y = car.position.y + 0.3;
+    for (let i = 0; i < 2; i++) fx.puff('flame', x, y, z, car.vx - s * 2.5, 0.2, car.vz - c * 2.5, 0.7 + vol * 2, 1);
+    fx.sparks(x, y, z, car.vx - s * 3, car.vz - c * 3, 2 + Math.round(vol * 8), 0.5);
+  };
+  // tumble.js: the car goes over on its side or roof
+  car.onTumble = (what, a, face) => {
+    const p = car.root.position;
+    if (what === 'slam') {
+      car.soft.slam(face, a);      // the bus: the roof comes down, the body twists
+      if (face === 'wheels') { chaos.sfx.punch(p.x, p.z, clamp(a * 0.2, 0.3, 1)); return; }
+      chaos.sfx.crack('metal', p.x, p.z, clamp(a * 0.25, 0.4, 1)); player.addShake(Math.min(0.3, a * 0.05));
+      fx.sparks(p.x, p.y + 0.15, p.z, car.vx, car.vz, Math.min(30, Math.round(a * 5)), 2);
+      for (let i = 0; i < 3; i++) fx.puff('dust', p.x, p.y + 0.2, p.z, car.vx * 0.3, 0.6, car.vz * 0.3, 1.2, 0.6);
+      wear?.roll(face, a); blast?.hurt(4 + a); if (player.driving) health?.crash(Math.min(13, 4 + a * 1.5));
+    } else if (what === 'scrape') {
+      fx.sparks(p.x + (Math.random() - 0.5) * 1.6, p.y + 0.06, p.z + (Math.random() - 0.5) * 1.6, car.vx * 0.6, car.vz * 0.6, 2, 0.8);
+      if (Math.random() < 0.12) chaos.sfx.crack('metal', p.x, p.z, 0.22);
+    } else if (what === 'done' && player.driving) hud.showToast(a >= 3 ? `Бочка! Оборотов: ${Math.round(a / 3)}` : a ? 'Чуть не перевернулся' : 'На двух колёсах', 2.5);
+    else if (what === 'up' && player.driving) hud.showToast('Перевернулся. Машину поставили на колёса', 2.5);
+  };
   if (FX_CFG.kit) podezd = new Podezd({ builder, physics, player, camera, sfx: chaos.sfx });
   roads = new RoadCars({ scene, physics, nav, life, carLib });
   ask = new Ask(); const menus = () => hud.phoneOpen || hud.helpOpen || settings.open;
-  police = new Police({ roads, chaos, player, nav, delivery, dialogue, ask, hud, sfx: chaos.sfx, busy: () => menus() || Boolean(ask.on) });
+  police = new Police({ roads, chaos, player, nav, delivery, dialogue, ask, hud, sfx: chaos.sfx, busy: () => menus() || Boolean(ask.on), scene, physics, shared, loader: builder.gltfLoader });
+  police.off = () => Boolean(race?.on || health?.out); if (police.heli) police.heli.prime = prime;
+  if (!LITE) setTimeout(() => police.warm(prime), 6000);
+  theft = new Theft({ scene, physics, life, loose, player, car, bike, crowd, chaos, audio, hud, story, police, blocked: () => menus() || Boolean(race?.on) || Boolean(player.fallen) || physics.indoors });
+  hud.theft = theft;
+  blast = new Blast({ scene, shared, physics, life, loose, crowd, chaos, player, car, theft, fx, hud, audio, race: () => race }); blast.sky = () => (shared.uNight.value > 0.5 ? 0.35 : 1.15); blast.night = () => shared.uNight.value > 0.5; blast.warm();
+  health = new Health({ player, car, bike, chaos, hud, delivery, dialogue, police, blast, canvas, race: () => race, place: (x, z) => standAt(x, z) });
+  police.health = health; police.theft = theft; police.dark = () => shared.uNight.value > 0.5;
   wild = new WildJobs({ scene, physics, nav, roads, chaos, player, bike, guide, free, story, delivery, dialogue, ask, hud, audio, blocked: () => menus() || Boolean(race?.panel) || police.stars > 0 });
   race = new Race({ scene, camera, physics, roads, life, player, car, guide, free, story, police, wild, chaos, ask, hud, audio, keys, stopWork: quitWork, freeMouse: () => { if (document.pointerLockElement) document.exitPointerLock(); } });
+  workshop = new Workshop({ scene, physics, nav, player, car, ask, hud, delivery, dialogue, police, chaos, race: () => race, story, stands: street?.lots?.places?.tyres || [] });
+  workshop.onPaint = (id, k) => { if (theft.mine?.[0] === id) { theft.mine[1] = k; paints[id] = k; try { localStorage.setItem(PAINTS, JSON.stringify(paints)); } catch { /* ignore */ } } };
+  taxi = new Taxi({ scene, physics, nav, roads, crowd, player, car, guide, free, delivery, dialogue, hud, audio, chaos, wild, police, race: () => race, story });
+  bigMap = new BigMap({ physics, nav, player, car, bike, guide, free, story, police, workshop, hospitals: HOSPITALS, stations: STATIONS, hud, data, streets: streetPts, sights: SIGHTS, trees: uptown?.d?.trees, race: () => race,
+    canOpen: () => welcomeEl.classList.contains('hidden') && !pause.open && !race?.panel && !settings.open && !hud.helpOpen && !health?.out,
+    onOpen: () => { if (hud.phoneOpen) hud.togglePhone(); keys.clear(); dragging = false; if (document.pointerLockElement) document.exitPointerLock(); audio.ctx?.suspend(); },
+    onClose: () => { audio.ctx?.resume(); if (!AUTO_START && !MOBILE) { safePointerLock(); clearTimeout(lockRetry); lockRetry = setTimeout(() => { if (!hud.phoneOpen && !settings.open && !hud.helpOpen && !pause.open && !bigMap.open) safePointerLock(); }, 1300); } } });
+  document.getElementById('mini-frame').addEventListener('click', () => bigMap.toggle(true));
+  wild.onStart = () => { if (taxi.on) taxi.stop(); };
   document.getElementById('btn-race').addEventListener('click', () => race.menu());
   if (!LITE && params.get('sky') !== '0') skyLife = new SkyLife({ scene, shared });
   if (street?.lots) {
@@ -941,7 +1064,45 @@ async function boot() {
     builder.lampSpots.push(...street.lots.lights);
     sheep = new Flocks({ scene, physics, life, places: street.lots.sheep });
   }
-  Object.assign(window.__CHUY__.dbg, { street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race });
+  // what the street has going on by itself: fights, thieves, 103 and 101, ramps, hidden kalpaks, food
+  const calm = () => !race?.on && !wild.job && !taxi.ride && police.stars < 2 && !physics.indoors && !health.out && !player.fallen && !player.led && !dialogue.current;
+  player.motion = new HeroMotion(player);
+  // On foot a car is a wall that moves: he is pushed out of the traffic and of the patrol cars, of his own car and moped left at the kerb.
+  // One that comes at him fast knocks him down.
+  const outOf = (res, cx, cz, yaw, hl, hw, r, vx, vz) => {
+    const dx = res.x - cx, dz = res.z - cz; if (dx * dx + dz * dz > (hl + r + 0.5) ** 2) return;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), lo = dx * fx + dz * fz, la = dx * fz - dz * fx, L = hl + r, W = hw + r; if (Math.abs(lo) >= L || Math.abs(la) >= W) return;
+    const side = W - Math.abs(la) < L - Math.abs(lo), k = side ? Math.sign(la || 1) : Math.sign(lo || 1), nx = side ? fz * k : fx * k, nz = side ? -fx * k : fz * k, pen = side ? W - Math.abs(la) : L - Math.abs(lo);
+    res.x += nx * pen; res.z += nz * pen; res.nx = nx; res.nz = nz; res.hit = true; res.impact = Math.max(res.impact || 0, vx * nx + vz * nz);
+  };
+  player.solid = (x, z, r, y) => {
+    // each by its true outline. For other cars the traffic is three circles in a row: a man could stand half inside a door and
+    // walk through the middle of a bus between two of them
+    const res = { hit: false, x, z, nx: 0, nz: 0, impact: 0 };
+    for (const c of life.cars) {
+      if (c.lane < 0 || !c.node.visible || Math.abs(c.y - y) > 3.3) continue; const n = c.node.position; if ((x - n.x) ** 2 + (z - n.z) ** 2 > (c.len / 2 + 2) ** 2) continue;
+      const was = res.x + res.z; outOf(res, n.x, n.z, c.yaw, c.len / 2, c.width / 2, r, Math.sin(c.yaw) * c.v, Math.cos(c.yaw) * c.v);
+      if (res.x + res.z !== was) { if (!(c.touchT > life._now)) { c.wait = Math.max(c.wait, 0.8); c.v *= 0.2; } c.touchT = life._now + 6; }       // the driver stops for him, once per touch
+    }
+    if (roads && y > -1.2) for (const c of roads.cars) outOf(res, c.x, c.z, c.yaw, c.len / 2, (c.wid || 1.84) / 2, r, Math.sin(c.yaw) * c.v, Math.cos(c.yaw) * c.v);
+    if (!player.driving && car.size && Math.abs(car.position.y - y) < 2.5) outOf(res, car.position.x, car.position.z, car.yaw, car.size.len / 2, car.size.wid / 2, r, car.vx, car.vz);
+    if (!player.biking && Math.abs(bike.position.y - y) < 2.5) outOf(res, bike.position.x, bike.position.z, bike.yaw, 0.85, 0.3, r, Math.sin(bike.yaw) * bike.speed, Math.cos(bike.yaw) * bike.speed);
+    if (res.hit && res.impact > 4.2 && !player.fallen && !player.led && !health.out) { const v = res.impact; health.hurt((v - 3) * 4.5); chaos.fling(res.nx * v * 0.75, 2 + v * 0.14, res.nz * v * 0.75); audio.play3d('bump_1', x, z, -4); }
+    return res;
+  };
+  fists = new Fists({ player, crowd, chaos, blast, health, physics, audio, dialogue, delivery, car, hud, blocked: () => menus() || pause.open || Boolean(theft.act) || Boolean(race?.on) });
+  fists.held = () => keys.has('KeyQ') || guardBtn;
+  police.patrol = fists.patrol = new Patrol({ police, crowd, taxi, player, physics, nav, health, sfx: chaos.sfx, audio, fx, blast, scene, dialogue, hud, car, bike, fists });
+  events = new StreetEvents({ scene, crowd, fists, blast, taxi, chaos, player, physics, hud, delivery, dialogue, audio, police, quiet: calm, off: () => Boolean(race?.on || health.out || physics.indoors) });
+  rescue = new Rescue({ scene, loader: builder.gltfLoader, roads, life, nav, crowd, chaos, blast, fx, physics, player, taxi, dialogue, audio, police, night: () => shared.uNight.value > 0.5, prime, off: () => Boolean(race?.on || health.out) });
+  snacks = new Snacks({ player, chaos, health, delivery, dialogue, audio, hud, free: () => fists.free && !fists.mad.size });
+  treasure = new Treasure({ scene, physics, player, delivery, dialogue, hud, audio, chaos });
+  stunts = new Stunts({ scene, physics, player, car, bike, life, chaos, audio, fx, dialogue, hud, race: () => race });
+  reactions = new Reactions({ player, car, bike, crowd, chaos, blast, physics, off: () => Boolean(race?.on || health.out || physics.indoors) });
+  hud.tip = () => snacks.hint(); hud.canHit = () => fists.near || Boolean(snacks.at); hud.buying = () => Boolean(snacks.at) && !fists.mad.size;
+  if (params.get('goals') !== '0') goals = new Goals({ chaos, fists, police, delivery, taxi, stunts, player, car, hud, audio });      // ?goals=0: without the chain of jobs
+  Object.assign(window.__CHUY__.dbg, { wear, goals, fists, events, rescue, snacks, treasure, stunts, reactions });
+  Object.assign(window.__CHUY__.dbg, { street, balls, smoke, sheep, skyLife, air, dogs, chaos, podezd, police, wild, roads, race, theft, blast, health, workshop, taxi, bigMap });
   const city = CITY ? new CityLight(renderer, physics.polys, crowns) : null;
   if (city) { cityUniforms.uCity.value.z = 1; window.__CITYU__ = cityUniforms; Object.assign(window.__CHUY__.dbg, { city, cityU: cityUniforms.uCity.value }); }
   if (!CAM && params.get('warm') !== '0') {
@@ -1038,21 +1199,36 @@ async function boot() {
     if (LITE && params.get('thrift') !== '0') { window.__CHUY__.dbg.shadows = new ShadowCache(renderer, scene, look.sun); look.shadowGrid = GRID; look.shadowEveryFrame = true; }   // ?thrift=0 = all shadows anew every other frame, far cars and people think every frame
   }
 
+  // The physics goes sixty times a second whatever the screen does. What is drawn is put between its last two steps: on a screen
+  // of 120 Hz every second frame had no step at all, the camera went on, and the car shook against the picture the more the faster it went.
+  const SM = [car, bike, player].map((o) => ({ o, a: new THREE.Vector3(), b: new THREE.Vector3(), v: new THREE.Vector3(), ya: 0, yb: 0, yv: 0, on: false }));
+  const turned = (s, y) => { const o = s.o; if (o === player) return; o.yaw = y; o.root.rotation.y = y; if (o === bike && player.biking && !player.fallen && player.avatarYaw) player.avatarYaw.rotation.y = y; };      // the hero turns his figure himself
+  const smooth = {
+    back() { for (const s of SM) { if (!s.on) continue; s.on = false; if (s.o.position.equals(s.v)) s.o.position.copy(s.b); if (s.o === player || s.o.yaw === s.yv) turned(s, s.yb); } },      // what somebody has moved meanwhile stays where he put it
+    keep() { for (const s of SM) { s.a.copy(s.o.position); s.ya = s.o.yaw; } },
+    blend(k) {
+      for (const s of SM) {
+        const o = s.o; s.b.copy(o.position); s.yb = o.yaw; if (!(k < 1) || s.a.distanceToSquared(s.b) > 9) continue;
+        o.position.copy(s.v.lerpVectors(s.a, s.b, k)); s.on = true; s.yv = lerpAngle(s.ya, s.yb, k); turned(s, s.yv);
+      }
+    },
+  };
+  if (params.get('smooth') !== '0') player.camLate = true;      // ?smooth=0 = as before, for comparison
   let last = performance.now();
   let physAccum = 0;
   let nightTick = 0, pausedMs = 0, pausedDraw = 0;
   const titleSince = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);
-    if (pause.open && !(race?.on && !race.solo)) {   // the city stands still; a few frames a second, so that a new season or evening shows behind the menu
+    if ((pause.open || bigMap?.open) && !(race?.on && !race.solo)) {   // the city stands still; a few frames a second, so that a new season or evening shows behind the menu
       pausedMs += now - last; last = now;
       if (now - pausedDraw > 120) { pausedDraw = now; const p = player.getFocusPosition(); look.update(0.12, p); builder.updateNightLights(p); look.render(); }
       return;
     }
     // behind the title pictures nobody sees the city: a few seconds to warm it up, then two frames a second
     if (!welcomeEl.classList.contains('hidden') && now - titleSince > 3000 && now - last < 500) return;
-    governor.frame(now - last);
-    if (governor.count(now - last) && !fpsEl.hidden) fpsEl.textContent = `${governor.fps} FPS · ${Math.round(look.pixelScale * 100)}%`;
+    governor.frame(now - last); autoQ?.frame(now - last);
+    if (governor.count(now - last) && !fpsEl.hidden) fpsEl.textContent = `${governor.fps} FPS · ${Math.round(look.pixelScale * 100)}%${autoQ?.on ? ` · ${autoQ.label}` : ''}`;
     const dtReal = Math.min(0.1, Math.max(0.001, (now - last) / 1000)), dt = chaos.clock(dtReal);
     last = now;
     shared.uTime.value = (now - pausedMs) * 0.001;
@@ -1060,7 +1236,9 @@ async function boot() {
     // Fixed-timestep physics accumulator (stable car/bike/character feel across framerates!)
     physAccum += dt;
     let steps = 0;
+    smooth.back();
     while (physAccum >= FIXED_DT && steps < 6) {
+      smooth.keep();
       chaos.step(FIXED_DT);
       const K = race?.on ? race.hands() : keys;
       car.update(FIXED_DT, K);
@@ -1071,14 +1249,17 @@ async function boot() {
     }
     if (toDoor && podezd && welcomeEl.classList.contains('hidden')) { podezd.arrive(PLACES.podezd); toDoor = false; }
     podezd?.update(dt);
-    if (steps === 0) player._updateCamera(dt);
+    if (player.camLate) { smooth.blend(Math.min(1, physAccum / FIXED_DT)); player._updateCamera(dt, true); } else if (steps === 0) player._updateCamera(dt);
 
     car.rideLights(player.biking ? bike.tilt : null, !player.biking && !player.driving);
-    bike.tail.visible = player.biking && shared.uNight.value > 0.35;
+    bike.lamps(player.biking && shared.uNight.value > 0.35, bike.ride.brake > 0.1 || bike.ride.rear > 0.1);
+    { const v = player.driving ? car : bike; underfoot?.step(v.position.x, v.position.z, player.driving ? car.vx : Math.sin(bike.yaw) * bike.speed, player.driving ? car.vz : Math.cos(bike.yaw) * bike.speed); }
+    loose.step(dt, shared.uSnow.value); motos?.update(dt, camera.position);
     signals.update(dt);
     life.update(dt);
     crowd.update(dt);
     chaos.update(dt);
+    blast.update(dt);
     fx.ride(dt, player, car, bike);
     farTraffic?.update(life.closed);
     air?.update(dt, camera, player, car, bike);
@@ -1091,10 +1272,19 @@ async function boot() {
       mom.update(dt);
       free.update(dt);
       hud.blips.length = 0;
-      police.update(dt);
+      theft.update(dt); health.update(dt, dtReal);
+      police.update(dt); workshop.update(dt); taxi.update(dt);
       wild.update(dt); race.update(dt); rideSave(dt);
+      fists.update(dt); wear?.step(dt); goals?.update(dt);
+      // cars of the traffic that took a real blow stand steaming from under the bonnet
+      if ((steamT += dt) > 0.11 && life?.cars) { steamT = 0; const now = life._now, f = player.getFocusPosition(); for (const c of life.cars) { if (!(c.steam > now) || !c.node.visible) continue; const p = c.node.position; if ((p.x - f.x) ** 2 + (p.z - f.z) ** 2 > 8100) continue; const n = c.len * 0.4; fx.puff(Math.random() < 0.2 ? 'engine' : 'steam', p.x + Math.sin(c.yaw) * n, p.y + 0.95, p.z + Math.cos(c.yaw) * n, 0, 1.1, 0, 2.1, 1.7); } } events.update(dt); rescue.update(dt); snacks.update(dt); treasure.update(dt); stunts.update(dt); reactions.update(dt);
+      for (const u of rescue.units) hud.blips.push({ x: u.c.x, z: u.c.z, c: u.kind === 'ambulance' ? '#ffffff' : '#ff7a3a', big: 1 });
       if (!pause.open && !hud.phoneOpen) ask.update(dt);
       for (const c of police.cops) hud.blips.push({ x: c.x, z: c.z, c: '#4b8cff' });
+      for (const c of police.blocks) hud.blips.push({ x: c.x, z: c.z, c: '#ff5a4b' });
+      if (workshop.near) hud.blips.push({ x: workshop.near.gx, z: workshop.near.gz, c: '#ffc21a', icon: '🔧' });
+      if (taxi.ride && !taxi.ride.in) hud.blips.push({ x: taxi.ride.p.x, z: taxi.ride.p.z, c: '#35e06a' });
+      if (police.heli?.on) hud.blips.push({ x: police.heli.x, z: police.heli.z, c: '#bfe0ff', big: 1 });
       guide.update(dt, shared.uTime.value);
       hud.update(dt);
       watchStuck(dt);
@@ -1102,7 +1292,7 @@ async function boot() {
     }
 
     const focus = welcomeEl.classList.contains('hidden') ? player.getFocusPosition() : tour(dt);
-    { const v = player.driving ? Math.abs(car.speed) / 34 : player.biking ? Math.abs(bike.speed) / 20 : 0; look.rush ||= 0; look.rush += (Math.min(1.2, Math.max(0, (v - 0.35) / 0.65)) - look.rush) * (1 - Math.exp(-3 * dt)); }
+    { const v = player.driving ? Math.abs(car.speed) / 34 : player.biking ? Math.abs(bike.speed) / Math.min(34, bike.spec.full * 1.03) : 0; look.rush ||= 0; look.rush += (Math.min(1.2, Math.max(0, (v - 0.35) / 0.65)) - look.rush) * (1 - Math.exp(-3 * dt)); }
     look.update(dt, focus);
     city?.update(camera.position.x, camera.position.z, look._sunVec, 1, season === 'winter' ? 0.2 : 1);
     builder.updateLod(camera.position);   // no-op until the camera moved 3 m

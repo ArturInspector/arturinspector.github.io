@@ -1,12 +1,14 @@
 import { lighter, shade } from './lod.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createCarpaintMaterial } from './shaders.js';
+import { createCarpaintMaterial, NOISE_GLSL } from './shaders.js';
+import { CAR_GLSL, chrome } from './carShade.js';
 import { drawPlate, plateParts } from './plates.js';
 
 // Real street cars made by scripts/blender/build_fleet.py. No textures: colour, roughness and metal live in the vertices,
 // so every model shares the same materials and is drawn in instances. Per car: dirt, window tint, plate, lit lamps.
 const URL = '/web-assets/fleet/';
+const LITE = new URLSearchParams(globalThis.location?.search || '').get('lite') === '1';
 const NEAR = 11 * 11, MID = 32 * 32;
 export const PLATES = 64;
 
@@ -21,6 +23,7 @@ varying vec2 vRM;
 varying vec3 vLc;
 varying vec3 vNl;
 varying vec3 vNw;
+varying vec3 vWp;
 varying float vAO;
 float flH(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 `;
@@ -32,14 +35,14 @@ vec2 _cp = floor(instanceMatrix[3].xz * 4.0);
 vCar = vec4(flH(_cp), flH(_cp + 17.0), floor(flH(_cp + 41.0) * ${PLATES}.0), 0.0); vLit = vec4(0.0);
 #endif
 vRM = vec2(uv.x, 1.0 - uv.y); vLc = position; vNl = objectNormal;
-vNw = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);
+vNw = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal); vWp = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
 #ifdef USE_COLOR_ALPHA
 vAO = color.r;
 #else
 vAO = 1.0;
 #endif
 `;
-const HEAD_F = 'varying vec4 vCar;\nvarying vec4 vLit;\nvarying vec2 vRM;\nvarying vec3 vLc;\nvarying vec3 vNl;\nvarying vec3 vNw;\nvarying float vAO;\n';
+const HEAD_F = 'varying vec4 vCar;\nvarying vec4 vLit;\nvarying vec2 vRM;\nvarying vec3 vLc;\nvarying vec3 vNl;\nvarying vec3 vNw;\nvarying vec3 vWp;\nvarying float vAO;\n#define COAT_AO vAO\n';
 
 function patch(mat, name, lit, edit) {
   const before = mat.onBeforeCompile;
@@ -55,7 +58,7 @@ function patch(mat, name, lit, edit) {
 }
 
 function plateTexture() {
-  const N = new URLSearchParams(globalThis.location?.search || '').get('lite') === '1' ? 1024 : 2048, W = N / 4, H = N / 16;   // phones: a quarter of the memory
+  const N = LITE ? 1024 : 2048, W = N / 4, H = N / 16;   // phones: a quarter of the memory
   const cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
   for (let i = 0; i < PLATES; i++) drawPlate(g, (i % 4) * W, Math.floor(i / 4) * H, W, H, i + 5);   // + 5: the player's Camry (7) is of Bishkek
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
@@ -139,40 +142,76 @@ float _fl =`);
   }));
 }
 
+// a car in two colours: the green of its vertices says where the second one lies, the edge between them stays sharp at any distance
+let _two = null;
+const _fixed = new Map();
+function twoMade(shared, at, lit) {
+  const m = createCarpaintMaterial(null, null, true, shared); m.userData.second = at; m.vertexColors = true; m.side = THREE.FrontSide;
+  return patch(m, 'paint2', lit, (sh) => {
+    paintEdit(sh); sh.uniforms.uSecond = at;
+    sh.vertexShader = sh.vertexShader.replace('varying float vAO;', 'varying float vAO;\nvarying float vTwo;').replace('vAO = color.r;', 'vAO = color.r; vTwo = color.g;');
+    sh.fragmentShader = sh.fragmentShader.replace('varying float vAO;', 'varying float vAO;\nvarying float vTwo;\nuniform vec3 uSecond;').replace('float _fl =', '{ float _w = max(fwidth(vTwo), 0.02); _pbase = mix(_pbase, uSecond, smoothstep(0.5 - _w, 0.5 + _w, vTwo)); }\nfloat _fl =');
+  });
+}
+function twoPaint(shared, second) {
+  _two ||= twoMade(shared, { value: new THREE.Vector3() }, true);
+  _two.userData.second.value.set(...second);
+  return _two;
+}
+// the same for a whole kind in the traffic (the city bus): the second colour is one for all of them
+function twoFixed(shared, second, lit) {
+  const k = `${second.join()}|${lit}`; if (!_fixed.has(k)) _fixed.set(k, twoMade(shared, { value: new THREE.Vector3(...second) }, lit));
+  return _fixed.get(k);
+}
+
 const _mats = new Map();
 let _plateTex = null, _signTex = null;
 function materials(shared, lit) {
   if (_mats.has(lit)) return _mats.get(lit);
   _shared = shared;
-  const snow = shared?.uSnow || { value: 0 };
+  const snow = shared?.uSnow || { value: 0 }, night = shared?.uNight || { value: 0 };
   const paint = createCarpaintMaterial(null, null, true, shared);
   paint.vertexColors = true; paint.side = THREE.FrontSide;
   patch(paint, 'paint', lit, paintEdit);
   const trim = patch(new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: 1.15 }), 'trim', lit, (sh) => {
-    sh.uniforms.uSnow = snow;
+    sh.uniforms.uSnow = snow; sh.uniforms.uNight = night;
     // passengers carry the number of their seat in the alpha (0.05, 0.10 ...): every car leaves some seats empty
     sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#ifdef USE_COLOR_ALPHA
 float _seat = floor(color.a * 20.0 + 0.5);
 if (_seat < 19.0 && flH(vec2(_seat * 3.7, vCar.z + 1.3)) > 0.35 + 0.6 * vCar.x) transformed = vec3(0.0, 1.0, 0.0);
 #endif
 #include <project_vertex>`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform float uSnow;\nuniform float uNight;\n${CAR_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 float _mud = smoothstep(0.75, 0.05, vLc.y) * (0.12 + 0.6 * vCar.x * vCar.x);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.19, 0.165, 0.135), _mud);
+#ifdef FLEET_LIT
+// rubber (the only thing with this roughness) of a wheel turning about its own middle: grooves and blocks of the tread, rings on the side
+if (abs(vRM.x - 0.86) < 0.004 && diffuseColor.r < 0.03 && vCar.w < 0.5) {
+  float _td = 1.0 - smoothstep(3.0, 9.0, distance(cameraPosition, vWp)), _tr = length(vLc.yz), _ta = atan(vLc.y, vLc.z);
+  if (_td > 0.01) { float _sd = smoothstep(0.55, 0.8, abs(vNl.x)), _gx = abs(fract(vLc.x * 26.0 + 0.5) - 0.5), _row = floor(vLc.x * 26.0 + 0.5), _gb = abs(fract(_ta * 11.5 + _row * 0.37 + vLc.x * 5.0) - 0.5);
+    float _tread = max(smoothstep(0.37, 0.43, _gx), smoothstep(0.42, 0.46, _gb) * 0.8), _ring = 0.5 + 0.5 * sin(_tr * 900.0), _let = smoothstep(0.35, 0.65, vnoise(vec2(_ta * 13.0, _tr * 60.0))) * step(fract(_ta * 0.95), 0.34);
+    diffuseColor.rgb *= mix(1.0, mix(1.0 - 0.75 * _tread, 0.86 + 0.16 * _ring + 0.35 * _let, _sd), _td); } }
+#endif
 float _ts = uSnow * smoothstep(0.75, 0.95, vNw.y) * smoothstep(0.5, 0.75, vLc.y) * step(vLc.y, 0.95) * 0.7;
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.85, 0.9), _ts);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(vRM.x, 0.95, max(_mud, _ts));')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRM.y * (1.0 - max(_mud, _ts));');
+    chrome(sh, 'vWp', 'vNw', '1.0');
   });
   const glass = patch(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, roughness: 0.05, metalness: 0, envMapIntensity: 1.5 }), 'glass', lit, (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    sh.uniforms.uSnow = snow; sh.uniforms.uNight = night;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform float uSnow;\nuniform float uNight;\n${CAR_GLSL}`).replace('#include <color_fragment>', `#include <color_fragment>
 float _k = vRM.x;
 if (_k < 0.12) {
   float _ws = smoothstep(0.3, 0.6, vNl.z) * step(0.2, vNl.y);                      // the windscreen is never tinted, the sides often are
-  diffuseColor.a = mix(mix(0.42, 0.95, smoothstep(0.25, 0.8, vCar.y)), 0.34, _ws);
+  diffuseColor.a = mix(mix(0.50, 0.95, smoothstep(0.25, 0.8, vCar.y)), 0.30, _ws);
   float _dst = 0.10 * vCar.x * smoothstep(1.35, 0.95, vLc.y);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.22, 0.18), _dst);
+} else {
+  // lamps: the inside of the lens is moulded in small prisms, a coloured one is deeper at the rim than over the bulb
+  float _ld = 1.0 - smoothstep(4.0, 11.0, distance(cameraPosition, vWp)); vec2 _lq = vLc.xy * 78.0 + vLc.z * vec2(31.0, 0.0), _lf = abs(fract(_lq) - 0.5);
+  if (_k > 0.37) { float _pr = 1.0 - 2.0 * max(_lf.x, _lf.y); diffuseColor.rgb *= mix(1.0, 0.62 + 0.95 * _pr * _pr + 0.08 * h21(floor(_lq)), _ld); }
 }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 float _turn = vLc.x > 0.0 ? vLit.z : vLit.w;
@@ -182,9 +221,14 @@ else if (_k > 0.12) {
   if (vLc.z > 0.0) { totalEmissiveRadiance += vec3(1.0, 0.95, 0.86) * vLit.x * (0.08 + 2.0 * vRM.y * vRM.y); diffuseColor.a = mix(diffuseColor.a, 0.9, vLit.x * smoothstep(0.0, 0.6, vRM.y)); }
   else { totalEmissiveRadiance += vec3(1.0, 0.34, 0.02) * _turn * 1.5; diffuseColor.a = mix(diffuseColor.a, 0.9, _turn); }
 }`)
-      // a reflection stays bright however clear the pane is
-      .replace('#include <opaque_fragment>', `vec3 _rf = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
-diffuseColor.a = max(diffuseColor.a, clamp(max(_rf.r, max(_rf.g, _rf.b)), 0.0, 1.0));
+      // the street in the pane: a reflection stays bright however clear the glass is
+      .replace('#include <opaque_fragment>', `vec3 _rf = reflectedLight.directSpecular + reflectedLight.indirectSpecular; float _gn = carNear(vWp);
+{ vec3 _gv = normalize(vWp - cameraPosition), _gw = normalize(vNw); float _gc = clamp(abs(dot(_gv, _gw)), 0.0, 1.0), _F = (_k < 0.12 ? 0.075 : 0.05) + 0.925 * pow(1.0 - _gc, 5.0), _a0 = diffuseColor.a;
+  vec3 _gm = carMirror(vWp, _gw, 1.0) * (_k < 0.12 ? 1.0 : 0.85), _own = totalDiffuse + totalEmissiveRadiance + reflectedLight.directSpecular;
+  float _a1 = mix(_a0, 1.0, _F), _sp = clamp(max(reflectedLight.directSpecular.r, reflectedLight.directSpecular.b), 0.0, 1.0);
+  vec3 _nearC = (_own * _a0 * (1.0 - _F) + _gm * _F + reflectedLight.directSpecular * (1.0 - _a0)) / max(max(_a1, _sp), 0.02);
+  outgoingLight = mix(outgoingLight, _nearC, _gn);
+  diffuseColor.a = mix(max(_a0, clamp(max(_rf.r, max(_rf.g, _rf.b)), 0.0, 1.0)), max(_a1, _sp), _gn); }
 #include <opaque_fragment>`);
   });
   _plateTex ||= plateTexture();
@@ -246,11 +290,12 @@ function signs() {
 
 export async function loadFleet(loader, shared) {
   const db = await (await fetch(`${URL}fleet.json`)).json();
-  return new Map(await Promise.all(Object.entries(db).map(async ([name, info]) => {
+  return new Map(await Promise.all(Object.entries(db).filter(([, i]) => i.load !== false && (!LITE || i.phone !== false)).map(async ([name, info]) => {      // a phone keeps fewer kinds in memory
     const g = await loader.loadAsync(`${URL}${name}.glb`), G = {};
     g.scene.traverse((o) => { if (o.isMesh) G[o.name] = floats(o.geometry); });
-    const plate = plates(info.plate, G.L0_paint, G.L0_trim), sign = info.sign && signs(), man = info.seat && driver(info.seat), lit = materials(shared, true), still = materials(shared, false);
-    const wheels = (L) => info.hubs.map(([x, y, z]) => { const w = G[`${L}_wheel`].clone(); if (x < 0) w.rotateY(Math.PI); return w.translate(x, y, z); });
+    const plate = plates(info.plate, G.L0_paint, G.L0_trim), sign = info.sign && signs(), man = info.seat && driver(info.seat), L1 = materials(shared, true), S1 = materials(shared, false);
+    const lit = info.second ? { ...L1, paint: twoFixed(shared, info.second, true) } : L1, still = info.second ? { ...S1, paint: twoFixed(shared, info.second, false) } : S1;
+    const wheels = (L) => info.hubs.map(([x, y, z, rr]) => { const w = G[`${L}_wheel`].clone().scale(rr / info.r, rr / info.r, rr / info.r); if (x < 0) w.rotateY(Math.PI); return w.translate(x, y, z); });
     // moving: wheels apart. standing: wheels are part of the trim
     const move = ['L0', 'L1', 'L2'].map((L, i) => [
       ['paint', G[`${L}_paint`]], ['trim', man && i < 2 ? mergeGeometries([G[`${L}_trim`], man]) : G[`${L}_trim`]], ['glass', G[`${L}_glass`]], ...(i < 2 ? [['plate', plate]] : []), ...(sign ? [['sign', sign]] : []),
@@ -281,7 +326,7 @@ function glows(g) {
   return out.map((s) => ({ kind: s.kind, side: s.side, m: new THREE.Matrix4().makeRotationY(s.f > 0 ? 0 : Math.PI).setPosition(s.x / s.n, s.y / s.n, s.z / s.n + s.f * 0.06) }));
 }
 
-const _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _p = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1), _m = new THREE.Matrix4(), _w = new THREE.Matrix4();
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _w = new THREE.Matrix4();
 
 // moving cars: three levels, each part of a model is one draw call
 export class FleetDraw {
@@ -319,9 +364,9 @@ export class FleetDraw {
             im.setMatrixAt(i, _m); a.aCar.array.set(c.look, i * 4); a.aLit.array.set(c.lit, i * 4);
             if (p.paint) c.paint.toArray(im.instanceColor.array, i * 3);
           } else for (let k = 0; k < 4; k++) {
-            const [x, y, z] = f.info.hubs[k], s = x < 0 ? -1 : 1;
+            const [x, y, z, rr] = f.info.hubs[k], s = x < 0 ? -1 : 1;
             _e.set(c.wheelSpin * s, (z > 0 ? c.steer : 0) + (s < 0 ? Math.PI : 0), 0);
-            _w.compose(_p.set(x, y + c.gy[k] - c.ground, z), _q.setFromEuler(_e), _one);
+            _w.compose(_p.set(x, y + c.gy[k] - c.ground, z), _q.setFromEuler(_e), _s.setScalar(rr / f.info.r));
             im.setMatrixAt(i * 4 + k, _w.premultiply(c.node.matrix)); a.aCar.array.set(c.look, (i * 4 + k) * 4);
           }
         }
@@ -337,29 +382,78 @@ export class FleetDraw {
 }
 
 // the one the player drives: the same materials on the nearly undecimated mesh, wheels as separate nodes
-async function heroGeo(loader, name) {
-  const g = await loader.loadAsync(`${URL}${name}_h.glb`), G = {};
+// The last few stay in memory: a car taken from the street has to be there at once.
+const _hero = new Map();
+export function heroGeo(loader, name, info) {
+  let got = _hero.get(name); _hero.delete(name);
+  if (!got) { got = readHero(loader, name, info); got.catch(() => _hero.delete(name)); }
+  _hero.set(name, got); while (_hero.size > (LITE ? 2 : 4)) _hero.delete(_hero.keys().next().value);
+  return got.then((G) => Object.fromEntries(Object.entries(G).map(([k, g]) => { const c = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(g.attributes)) c.setAttribute(n, a); c.setIndex(g.index); c.boundingSphere = g.boundingSphere; c.boundingBox = g.boundingBox; return [k, c]; })));      // each car has its own dirt and lamps on the shared shape
+}
+export const heroSoon = async (loader, name) => { if (!_hero.has(name)) await heroGeo(loader, name, (await fleetDb())[name]); };
+let _db = null; const fleetDb = () => (_db ??= fetch(`${URL}fleet.json`).then((r) => r.json()));
+async function readHero(loader, name, info) {
+  const g = await loader.loadAsync(`${URL}${name}${info.hero === false ? '' : '_h'}.glb`), G = {};
   g.scene.traverse((o) => { if (o.isMesh) G[o.name] = floats(o.geometry); });
+  if (info.hero === false) return { H_paint: G.L0_paint, H_trim: G.L0_trim, H_glass: G.L0_glass, H_wheel: G.L0_wheel };   // a light model: its finest level is all there is
   // what cannot be seen on them from a few metres: 2-5 mm
   G.H_trim = lighter(G.H_trim, 0.35, 0.0005, 0.1, true); G.H_glass = lighter(G.H_glass, 0.35, 0.0005, 0.1, true); G.H_wheel = lighter(G.H_wheel, 0.35, 0.001, 0.1, true);
   return G;
 }
 // the same mesh as parts, with somebody at the wheel (films)
 export async function heroParts(loader, name) {
-  const info = (await (await fetch(`${URL}fleet.json`)).json())[name], G = await heroGeo(loader, name), m = _mats.get(true);
+  const info = (await (await fetch(`${URL}fleet.json`)).json())[name], G = await heroGeo(loader, name, info), m = _mats.get(true);
   return [['paint', G.H_paint], ['trim', mergeGeometries([G.H_trim, driver(info.seat)])], ['glass', G.H_glass], ['plate', plates(info.plate, G.H_paint, G.H_trim)]].map(([key, geometry]) => ({ key, geometry, material: m[key] })).concat({ wheel: true, geometry: G.H_wheel, material: m.trim });
 }
 
-export async function heroCar(loader, shared, name, paint, look) {
-  const db = await (await fetch(`${URL}fleet.json`)).json(), info = db[name], G = await heroGeo(loader, name), mats = materials(shared, true);
-  const body = new THREE.Group(), lits = [], one = (geometry, k) => {
-    const im = new THREE.InstancedMesh(geometry, mats[k], 1), l = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
+// A motorcycle: the body, what turns with the handlebar (about `stem`), two wheels. Made of the same paint, metal and glass as the cars.
+export async function heroBike(loader, shared, id, paint, look, low = false) {
+  const [db, gl] = await Promise.all([fetch(`${URL}bikes.json`).then((r) => r.json()), loader.loadAsync(`${URL}mo_${id}${low ? '_l' : ''}.glb`)]), info = db[id], mats = materials(shared, true), lits = [], painted = [], coats = [], P = { B: new THREE.Group(), S: new THREE.Group(), F: new THREE.Group(), R: new THREE.Group() }, geos = {};
+  gl.scene.traverse((o) => {
+    const m = /^[HL]_([BSFR])_(paint|trim|glass)$/.exec(o.name); if (!o.isMesh || !m) return;
+    const g = floats(o.geometry), l = new THREE.InstancedBufferAttribute(new Float32Array(4), 4); if (m[1] === 'S') g.translate(...info.stem);    // mud goes by the height above the road
+    const im = new THREE.InstancedMesh(g, mats[m[2]], 1); im.setMatrixAt(0, _w.identity());
+    const coat = new THREE.InstancedBufferAttribute(new Float32Array(look), 4); coats.push(coat); g.setAttribute('aCar', coat); g.setAttribute('aLit', l); lits.push(l);
+    if (m[2] === 'paint') { im.setColorAt(0, paint); painted.push(im); }
+    im.frustumCulled = false; im.castShadow = m[2] !== 'glass'; im.receiveShadow = true; im.name = `Moto_${o.name}`; geos[o.name.slice(2)] = g;
+    if (m[1] === 'S') im.position.set(-info.stem[0], -info.stem[1], -info.stem[2]);
+    P[m[1]].add(im);
+  });
+  P.S.position.set(...info.stem); P.F.position.set(0, info.front[0] - info.stem[1], info.front[1] - info.stem[2]); P.R.position.set(0, info.rear[0], info.rear[1]); P.S.add(P.F);
+  return { body: P.B, bars: P.S, wheels: [P.F, P.R], info, geos, recolor: (c) => { for (const im of painted) { im.setColorAt(0, c); im.instanceColor.needsUpdate = true; } }, dirty: (k) => { for (const a of coats) { a.array[0] = k; a.needsUpdate = true; } }, light: lamps(lits) };
+}
+// the light version for the street: paint, metal and glass in one piece each, the bars turned to the lock
+export async function motoParts(loader, shared, id, merge) {
+  const [db, gl] = await Promise.all([fetch(`${URL}bikes.json`).then((r) => r.json()), loader.loadAsync(`${URL}mo_${id}_l.glb`)]), info = db[id], got = { paint: [], trim: [], glass: [] }, m = new THREE.Matrix4(), t = new THREE.Matrix4();
+  const k = info.rake * Math.PI / 180, turn = new THREE.Matrix4().makeTranslation(...info.stem).multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(0, Math.cos(k), -Math.sin(k)), 0.5)).multiply(t.makeTranslation(-info.stem[0], -info.stem[1], -info.stem[2]));
+  gl.scene.traverse((o) => {
+    const p = /^[HL]_([BSFR])_(paint|trim|glass)$/.exec(o.name); if (!o.isMesh || !p) return;
+    const g = floats(o.geometry); if (p[1] === 'S') g.translate(...info.stem); else if (p[1] === 'F') g.translate(0, info.front[0], info.front[1]); else if (p[1] === 'R') g.translate(0, info.rear[0], info.rear[1]);
+    if (p[1] === 'S' || p[1] === 'F') g.applyMatrix4(m.copy(turn)); got[p[2]].push(g.index ? g.toNonIndexed() : g);
+  });
+  return { info, mats: materials(shared, true), parts: Object.fromEntries(Object.entries(got).filter((e) => e[1].length).map(([n, l]) => [n, l.length > 1 ? merge(l) : l[0]])) };
+}
+const lamps = (lits) => (head, tail, left, right) => { for (const l of lits) { const a = l.array; if (a[0] === head && a[1] === tail && a[2] === left && a[3] === right) continue; a[0] = head; a[1] = tail; a[2] = left; a[3] = right; l.needsUpdate = true; } };
+
+// where its headlamps are: the middle of the clear lenses at the front
+function lampAt(g) {
+  const u = g.attributes.uv, p = g.attributes.position; let n = 0, x = 0, y = 0, z = 0;
+  for (let i = 0; i < u.count; i++) { const k = u.getX(i); if (k < 0.12 || k > 0.37 || p.getZ(i) < 0.6 || p.getY(i) < 0.4) continue; n++; x += Math.abs(p.getX(i)); y += p.getY(i); z = Math.max(z, p.getZ(i)); }
+  return n ? [x / n, y / n, z] : null;
+}
+
+export async function heroCar(loader, shared, name, paint, look, second) {
+  const db = await fleetDb(), info = db[name], G = await heroGeo(loader, name, info), mats = materials(shared, true);
+  const body = new THREE.Group(), lits = [], coats = [], one = (geometry, k) => {
+    const im = new THREE.InstancedMesh(geometry, k === 'paint' && info.second ? twoPaint(shared, second || info.second) : mats[k], 1), l = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
     im.setMatrixAt(0, _w.identity()); if (k === 'paint') im.setColorAt(0, paint);
-    geometry.setAttribute('aCar', new THREE.InstancedBufferAttribute(new Float32Array(look), 4)); geometry.setAttribute('aLit', l); lits.push(l);
+    const coat = new THREE.InstancedBufferAttribute(new Float32Array(look), 4); coats.push(coat);
+    geometry.setAttribute('aCar', coat); geometry.setAttribute('aLit', l); lits.push(l);
     im.frustumCulled = false; im.receiveShadow = true;
     return im;
   };
-  body.add(one(G.H_paint, 'paint'), one(G.H_trim, 'trim'), one(G.H_glass, 'glass'), one(plates(info.plate, G.H_paint, G.H_trim), 'plate'));
-  const wheels = info.hubs.map(([x, y, z]) => { const n = new THREE.Group(), w = one(G.H_wheel.clone(), 'trim'); if (x < 0) w.rotation.y = Math.PI; n.add(w); n.position.set(x, y, z); return n; });
-  return { body, wheels, info, light: (head, tail, left, right) => { for (const l of lits) { const a = l.array; if (a[0] === head && a[1] === tail && a[2] === left && a[3] === right) continue; a[0] = head; a[1] = tail; a[2] = left; a[3] = right; l.needsUpdate = true; } } };
+  body.add(one(G.H_paint, 'paint'), one(G.H_trim, 'trim'), one(G.H_glass, 'glass'), one(plates(info.plate, G.H_paint, G.H_trim), 'plate')); if (info.sign) body.add(one(signs(), 'sign'));
+  const wheels = info.hubs.map(([x, y, z, rr]) => { const n = new THREE.Group(), w = one(G.H_wheel.clone(), 'trim'); if (x < 0) w.rotation.y = Math.PI; w.scale.setScalar(rr / info.r); n.add(w); n.position.set(x, y, z); return n; });
+  const recolor = (c, two) => { const im = body.children[0]; im.setColorAt(0, c); im.instanceColor.needsUpdate = true; if (info.second) twoPaint(shared, two || info.second); };
+  return { body, wheels, info, recolor, coat: (look) => { for (const a of coats) { a.array.set(look); a.needsUpdate = true; } }, lamp: lampAt(G.H_glass), geos: [G.H_paint, G.H_trim], dirty: (k) => { for (const a of coats) { a.array[0] = k; a.needsUpdate = true; } }, light: lamps(lits) };
 }
