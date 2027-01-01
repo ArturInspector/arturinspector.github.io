@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { lerpAngle } from './config.js';
-import { heroSoon } from './fleet.js';
+import { heroCar, heroSoon } from './fleet.js';
 import { seat } from './chassis.js';
 import { SPECS } from './carSpecs.js';
 import { MOTOS } from './motoSpecs.js';
@@ -53,7 +53,7 @@ export class Theft {
   hint() {
     const g = this.target; if (!g || this.act) return '';
     const name = MOTOS[g.name]?.name || SPECS[g.name]?.name;
-    return g.kind === 'own' || g.kind === 'bike' ? '' : `F — ${t(g.kind === 'left' ? 'сесть в' : 'угнать')} ${t(name === 'Маршрутка' ? 'маршрутку' : name === 'Автобус' ? 'автобус' : name)}`;
+    return g.kind === 'own' || g.kind === 'bike' ? '' : `F — ${t(g.kind === 'left' && !g.h.wild ? 'сесть в' : 'угнать')} ${t(name === 'Маршрутка' ? 'маршрутку' : name === 'Автобус' ? 'автобус' : name)}`;
   }
 
   // ------------------------------------------------------------------ taking it
@@ -63,12 +63,12 @@ export class Theft {
     this.target = this.open && !this.blocked() ? this._find() : null;
     const g = this.target; if (!g || g.kind === 'own' || g.kind === 'bike') return false;
     const { x, z, yaw, hw } = this._where(g), P = this.player.position, s = Math.sin(yaw), c = Math.cos(yaw);
-    const side = (P.x - x) * c - (P.z - z) * s >= 0 ? 1 : -1, room = hw + 0.42, ahead = g.kind === 'moto' ? 0 : 0.25;
-    this.act = { ...g, t: 0, T: g.kind === 'left' ? 0.4 : g.kind === 'park' ? 1.15 : g.kind === 'moto' ? 0.8 : 0.7, side, room, ahead, soon: null };
+    const side = (P.x - x) * c - (P.z - z) * s >= 0 ? 1 : -1, room = hw + 0.42, ahead = g.kind === 'moto' ? 0 : 0.25, park = g.kind === 'park' || Boolean(g.h?.wild);
+    this.act = { ...g, t: 0, T: park ? 1.15 : g.kind === 'left' ? 0.4 : g.kind === 'moto' ? 0.8 : 0.7, side, room, ahead, soon: null };
     if (g.kind !== 'moto') this.act.soon = heroSoon(this.car._loader, g.name).catch(() => { this.act = null; this.hud.showToast('Машина не загрузилась', 2); });
     if (g.kind === 'drive') { g.c.v = 0; g.c.wait = 3; if (Math.random() < 0.6) this.audio.play3d('horn_short', x, z, -2, 1.1); }
-    if (g.kind === 'park') this.chaos.sfx.crack('glass', x, z, 0.7);
-    this.audio.play3d(g.kind === 'park' ? 'bump_1' : 'car_door_open', x, z, -3);
+    if (park) this.chaos.sfx.crack('glass', x, z, 0.7);
+    this.audio.play3d(park ? 'bump_1' : 'car_door_open', x, z, -3);
     return true;
   }
 
@@ -97,10 +97,11 @@ export class Theft {
     this.act = null; P.led = null; this.target = null; this.stats.taken++;
     const cy = P.camYaw; P.enterCar(); P.camYaw = cy; P._pivInit = true; this.turn = 1;      // the camera glides over instead of jumping
     this.hud.showToast(SPECS[a.name].name, 2);
-    if (a.kind === 'left') return;
+    if (a.kind === 'left' && !a.h.wild) return;
+    a.h && (a.h.taken = true);
     const cop = this.police?.cops.some((q) => Math.hypot(q.x - x, q.z - z) < 70);
     this.chaos.score(a.kind === 'drive' ? 'Машина сменила хозяина' : 'Нашёл бесхозную', a.kind === 'drive' ? 120 : 70, at);
-    if (a.kind === 'park') { this.chaos.sfx.alarm(x, z); this.chaos.bark('steal_park', 8); }
+    if (a.kind !== 'drive') { this.chaos.sfx.alarm(x, z); this.chaos.bark('steal_park', 8); }
     this.chaos.emit('crime', (a.kind === 'drive' ? 0.6 : 0.3) + (cop ? 1.2 : 0), at, 'theft');
   }
 
@@ -129,7 +130,8 @@ export class Theft {
 
   // ------------------------------------------------------------------ the ones left behind
   leave(old, { x, z, yaw }, dead = false) {
-    if (this.left.length >= KEEP) { const me = this.player.getFocusPosition(), far = [...this.left].sort((a, b) => Math.hypot(b.b.cx - me.x, b.b.cz - me.z) - Math.hypot(a.b.cx - me.x, a.b.cz - me.z))[0]; this._free(far, true); }
+    const mine = this.left.filter((h) => !h.wild);                   // the dear ones of the city are counted by exotics.js
+    if (mine.length >= KEEP) { const me = this.player.getFocusPosition(), far = mine.sort((a, b) => Math.hypot(b.b.cx - me.x, b.b.cz - me.z) - Math.hypot(a.b.cx - me.x, a.b.cz - me.z))[0]; this._free(far, true); }
     const g = new THREE.Group(), I = old.hero.info, C = this.car, sh = C.shadow.clone(), box = C.proxy.clone(); g.name = 'LeftCar'; g.matrixAutoUpdate = false;
     sh.rotation.set(0, 0, 0); sh.scale.set(0.98 * Math.min(1.08, I.width / 1.84), 1, (0.98 * I.length) / 4.885); box.scale.set(Math.min(1.8, I.width - 0.06), I.height - 0.3, I.length - 0.26); box.position.set(0, I.height / 2 + 0.05, 0);
     old.hero.body.position.set(0, 0, 0); g.add(old.hero.body, sh, box);
@@ -146,7 +148,17 @@ export class Theft {
   _free(h, drop) {
     const i = this.left.indexOf(h); if (i >= 0) this.left.splice(i, 1);
     this._still(h.b); h.b.pk = null; h.b.husk = null; h.b.off = true; h.b.body = null; this.boxes.push(h.b);
-    this.scene.remove(h.g); if (drop) this.car.drop(h.old);
+    this.scene.remove(h.g); if (!drop) return;
+    if (h.wild && h.old.name === this.car.model) { for (const o of [h.old.hero.body, ...h.old.wheels.map((w) => w.pivot)]) o.removeFromParent(); return; }      // the player drives its twin: the mesh in the video card is theirs in common
+    this.car.drop(h.old);
+  }
+
+  // A dear car standing in the city (exotics.js): the very model the player would drive, nobody's, so taking it is a theft.
+  async stand(name, at, k = 0) {
+    const S = SPECS[name], C = this.car, [, rgb, two] = S.colors[k % S.colors.length], paint = new THREE.Color().setRGB(...rgb, THREE.SRGBColorSpace);
+    const hero = await heroCar(C._loader, C.shared, name, paint, [0.12, S.tint, 7, 0], two);
+    const h = this.leave({ name, color: -1, hero, paint, wheels: hero.wheels.map((pivot) => { const p = pivot.position.clone(); return { pivot, basePos: p, front: p.z > 0, left: p.x > 0 }; }), harm: 0, broken: null, look: null }, at);
+    h.wild = true; return h;
   }
 
   _still(b) { const o = b.body; if (!o) return; o.on = false; for (const L of [this.loose.live, this.loose.moved]) { const i = L.indexOf(o); if (i >= 0) L.splice(i, 1); } }

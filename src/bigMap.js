@@ -1,5 +1,6 @@
 import { t } from './i18n.js';
 import { clamp } from './config.js';
+import { SPECS } from './carSpecs.js';
 
 // The whole city on one screen: M. Streets and houses are drawn from the data the city is built of, so they are sharp at any size.
 // A click puts a mark, the navigator leads to it. The city waits meanwhile.
@@ -10,7 +11,7 @@ export class BigMap {
   constructor(o) {
     Object.assign(this, o);                              // physics nav player car bike guide free story police workshop hospitals stations hud data streets sights race onOpen onClose canOpen
     this.open = false; const el = this.el = document.createElement('div'); el.id = 'bigmap'; el.className = 'hidden'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', t('Карта'));
-    el.innerHTML = `<canvas></canvas><div class="bm-top"><b>${t('Бишкек')}</b><span></span></div><div class="bm-key"><i class="k-fix">🔧</i>${t('Автосервис')}<i class="k-hosp">✚</i>${t('Больница')}<i class="k-cop">★</i>${t('Милиция')}<i class="k-see">●</i>${t('Места')}</div><button class="bm-x" aria-label="${t('Закрыть')}">✕</button>`;
+    el.innerHTML = `<canvas></canvas><div class="bm-top"><b>${t('Бишкек')}</b><span></span></div><div class="bm-key"><i class="k-fix">🔧</i>${t('Автосервис')}<i class="k-hosp">✚</i>${t('Больница')}<i class="k-cop">★</i>${t('Милиция')}<i class="k-see">●</i>${t('Места')}<i class="k-car"></i>${t('Спорткар')}</div><button class="bm-x" aria-label="${t('Закрыть')}">✕</button>`;
     document.body.appendChild(el); this.cv = el.querySelector('canvas'); this.note = el.querySelector('span'); this.k = 0.9; this.x = this.z = 0; this.ptr = new Map(); this.moved = 0;
     el.querySelector('.bm-x').addEventListener('click', () => this.toggle(false));
     const c = this.cv; c.addEventListener('wheel', (e) => { e.preventDefault(); this._zoom(Math.exp(-e.deltaY * 0.0016), e.clientX, e.clientY); }, { passive: false });
@@ -69,6 +70,7 @@ export class BigMap {
     const put = [], room = (x, y, w) => { const b = [x - w / 2 - 3, y - 8, x + w / 2 + 3, y + 8]; if (put.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) return false; put.push(b); return true; };
     const pin = (x, z, icon, col, label, R = 11) => { const p = at(x, z); if (!inside(p)) return; c.beginPath(); c.arc(p[0], p[1], R, 0, 6.283); c.fillStyle = col; c.fill(); c.lineWidth = 2; c.strokeStyle = '#0e1114'; c.stroke(); if (icon) { c.fillStyle = '#10130f'; c.font = `700 ${R + 2}px sans-serif`; c.fillText(icon, p[0], p[1] + 1); } if (label && k > 0.42) { c.font = '600 12.5px Oswald, sans-serif'; if (!room(p[0], p[1] + R + 10, c.measureText(t(label)).width)) return; c.lineWidth = 3.5; c.strokeStyle = 'rgba(10,13,16,0.92)'; c.strokeText(t(label), p[0], p[1] + R + 10); c.fillStyle = '#fff'; c.fillText(t(label), p[0], p[1] + R + 10); } };
     for (const s of this.sights) pin(s.x, s.z, '', '#35c46a', s.label, 6);
+    for (const s of this.exotics?.()?.spots || []) if (s.wait <= 0) pin(s.x, s.z, '', '#ff62c6', s.short ??= SPECS[s.name].name.replace(/^\S+ /, ''), 6);      // the dear cars at the kerb
     for (const s of this.workshop.list) pin(s.gx, s.gz, svg.fix, '#ffc21a', s.label); for (const s of this.hospitals) pin(s.x, s.z, svg.hosp, '#ff6b5e', s.label); for (const s of this.stations) pin(s.x, s.z, svg.cop, '#6ea8ff', s.label);
     for (const q of [...this.police.cops, ...this.police.blocks]) pin(q.x, q.z, '', '#4b8cff', '', 6); if (this.police.heli?.on) pin(this.police.heli.x, this.police.heli.z, '', '#bfe0ff', '', 9);
     if (!this.player.driving && !this.car.dead) pin(this.car.position.x, this.car.position.z, '', '#e8eef5', 'Машина', 6); if (!this.player.biking) pin(this.bike.position.x, this.bike.position.z, '', '#f5c828', 'Мопед', 6);

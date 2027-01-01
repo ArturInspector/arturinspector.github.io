@@ -138,6 +138,9 @@ const D = {
   'Точно? Текущий заказ пропадёт': 'Sure? The current order will be lost', 'Предыдущая песня': 'Previous song', 'Следующая песня': 'Next song', 'Громкость радио': 'Radio volume',
   'Бишкек FM': 'Bishkek FM', 'Ночной фонк': 'Night Phonk', 'Волна': 'The Wave', 'Радио выключено': 'Radio off',
   // настройки
+  // гараж и дорогие машины у тротуара
+  'Гараж': 'Garage', 'Гиперкары': 'Hypercars', 'Porsche и Audi': 'Porsche and Audi', 'Япония': 'Japan', 'Америка': 'America', 'Другие': 'Others', 'машина': 'car', 'раздел': 'section', 'взять': 'take', 'закрыть': 'close',
+  'л.с.': 'hp', 'км/ч': 'km/h', 'задний привод': 'rear-wheel drive', 'передний привод': 'front-wheel drive', 'полный привод': 'all-wheel drive', 'Стоит в городе': 'Parked in the city', 'Рядом стоит': 'Parked nearby:', 'Спорткар': 'Sports car', 'Сейчас': 'Now', '— гараж: все машины по маркам': 'garage: every car by make',
   'Настройки': 'Settings', 'Закрыть': 'Close', 'Город': 'City', 'Сезон': 'Season', 'Погода': 'Weather', 'Время': 'Time', 'Лето': 'Summer', 'Осень': 'Autumn', 'Зима': 'Winter', 'Ясно': 'Clear', 'Снегопад': 'Snowfall', 'Смог': 'Smog',
   'День': 'Day', 'Вечер': 'Evening', 'Закат': 'Sunset', 'Звук': 'Sound', 'Игра': 'Game', 'Радио': 'Radio', 'Мат': 'Swearing', 'Как есть': 'As is', 'Запикать': 'Bleep', 'Управление и картинка': 'Controls and picture', 'Графика': 'Graphics', 'Чётко': 'Sharp', 'Красиво': 'Pretty', 'Быстро': 'Fast',
   'Кадры в секунду': 'Frames per second', 'Видно': 'Shown', 'Скрыты': 'Hidden', 'Камера': 'Camera', 'Мышь': 'Mouse', 'Герой': 'Hero', 'Облик': 'Look', 'Машина': 'Car', 'В гонке у всех одна машина': 'Everybody races the same car', 'Машина не загрузилась': 'The car did not load', 'Мотоцикл не загрузился': 'The motorcycle did not load', 'Мотоцикл': 'Motorcycle', 'Цвет машины': 'Car colour', 'Цвет мотоцикла': 'Motorcycle colour', 'Мопед курьера': 'Courier moped',

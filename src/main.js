@@ -67,6 +67,8 @@ import { installGrade, ResolutionGovernor } from './post.js';
 import { installTouch, MOBILE } from './touch.js';
 import { Settings } from './settings.js';
 import { GARAGE, SPECS } from './carSpecs.js';
+import { Garage } from './garage.js';
+import { Exotics } from './exotics.js';
 import { Theft } from './theft.js';
 import { Blast } from './blast.js';
 import { Health, HOSPITALS } from './health.js';
@@ -419,7 +421,7 @@ async function boot() {
 
   const seasons = [['summer', 'Лето'], ['autumn', 'Осень'], ['winter', 'Зима']];
   const weathers = () => [['clear', 'Ясно'], ['rain', season === 'winter' ? 'Снегопад' : 'Дождь'], ['smog', 'Смог']];
-  let free = null;
+  let free = null, exotics = null;
   // the garage: the model comes from the net only when it is picked
   const pickCar = (id) => {
     if (race?.on) { hud.showToast('В гонке у всех одна машина', 2); return; }
@@ -450,7 +452,7 @@ async function boot() {
     ...(LITE ? [] : [{ id: 'quality', group: 'Управление и картинка', label: 'Графика', options: () => [...(autoQ?.allowed ? [['auto', 'Авто']] : []), ['sharp', 'Чётко'], ['high', 'Красиво'], ['low', 'Быстро']], get: () => (autoQ?.on ? 'auto' : !look.highQuality ? 'low' : governor.pinned ? 'sharp' : 'high'), set: (v) => { autoQ?.enable(v === 'auto'); if (v === 'auto') { governor.pin(false); return; } if (look.highQuality !== (v !== 'low')) look.setQuality(v !== 'low'); builder.details?.setScale(v === 'low' ? 0.6 : 1); governor.pin(v === 'sharp'); } }]),
     { id: 'fps', group: 'Управление и картинка', label: 'Кадры в секунду', options: () => [['on', 'Видно'], ['off', 'Скрыты']], get: () => (fpsEl.hidden ? 'off' : 'on'), set: (v) => { fpsEl.hidden = v !== 'on'; } },
     { id: 'sens', group: 'Управление и картинка', label: MOBILE ? 'Камера' : 'Мышь', range: true, get: () => player.lookSens * 50, set: (v) => { player.lookSens = Math.max(5, v) / 50; } },
-    { id: 'car', group: 'Герой', label: 'Машина', wrap: true, options: () => GARAGE.map((id) => [id, SPECS[id].name]), get: () => car.want, set: pickCar },
+    { id: 'car', group: 'Герой', label: 'Машина', open: () => { settings.toggle(false); garage.toggle(true); }, options: () => GARAGE.map((id) => [id, SPECS[id].name]), get: () => car.want, set: pickCar },
     { id: 'paint', group: 'Герой', label: 'Цвет машины', own: true, wrap: true, options: () => colours(SPECS[car.want]), get: () => String(car.color || 0), set: (k) => repaint(car, k) },
     { id: 'moto', group: 'Герой', label: 'Мотоцикл', wrap: true, options: () => Object.entries(MOTOS).map(([id, m]) => [id, m.name]), get: () => bike.want, set: pickMoto },
     { id: 'motoPaint', group: 'Герой', label: 'Цвет мотоцикла', own: true, wrap: true, options: () => colours(MOTOS[bike.want]), get: () => String(bike.color || 0), set: (k) => repaint(bike, k) },
@@ -460,6 +462,10 @@ async function boot() {
     onOpen: () => { keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); },
     summary: () => `${{ summer: '☀️', autumn: '🍂', winter: '❄️' }[season]} ${seasons.find(([v]) => v === season)[1]} · ${weathers().find(([v]) => v === weather)[1]}${eveningWanted ? ' · Вечер' : ''}`,
   });
+  // every car on one screen, by make: U, or the «Машина» row of the settings
+  const garage = new Garage({ ids: GARAGE, get: () => car.want, pick: (id) => settings.choose('car', id), where: (id) => exotics?.where(id) || '',
+    canOpen: () => welcomeEl.classList.contains('hidden') && !hud.phoneOpen && !hud.helpOpen && !settings.open && !pause.open && !bigMap?.open && !race?.panel && !health?.out,
+    onOpen: () => { keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); } });
   function syncEnvUi() { settings?.sync(); }
 
   applyEvening(false);
@@ -665,7 +671,7 @@ async function boot() {
       { id: 'road', label: 'Застрял, на дорогу', shown: () => player.driving || player.biking, run: () => { recover(); pause.toggle(false); } },
       { id: 'quit', label: 'На главный экран', sure: () => (story.freeDrive ? '' : 'Точно? Текущий заказ пропадёт'), run: toTitle },
     ],
-    canOpen: () => welcomeEl.classList.contains('hidden') && !race?.panel && !settings.open && !hud.phoneOpen && !hud.helpOpen && !bigMap?.open && !health?.out,
+    canOpen: () => welcomeEl.classList.contains('hidden') && !race?.panel && !settings.open && !garage.open && !hud.phoneOpen && !hud.helpOpen && !bigMap?.open && !health?.out,
     status: () => { const p = player.getFocusPosition(); return `${tr(nearestStreet(p.x, p.z) || 'центр Бишкека')} · ${tr(eveningWanted ? 'вечер' : 'день')}`; },
     onOpen: () => { keys.clear(); dragging = false; if (document.pointerLockElement) document.exitPointerLock(); audio.ctx?.suspend(); },
     onClose: () => {
@@ -745,6 +751,8 @@ async function boot() {
       hud.showToast(`Сезон: ${settings.cycle('season').toLowerCase()}`, 2.0);
     } else if (e.code === 'KeyV') {
       settings.toggle();
+    } else if (e.code === 'KeyU') {
+      garage.toggle();
     } else if (e.code === 'KeyB') {
       if (!radio.toggle()) hud.showToast(radio.track ? 'Радио выключено' : 'Радио пусто', 2.0); else radioNow();
     } else if (e.code === 'KeyX') {
@@ -1035,7 +1043,7 @@ async function boot() {
   };
   if (FX_CFG.kit) podezd = new Podezd({ builder, physics, player, camera, sfx: chaos.sfx });
   roads = new RoadCars({ scene, physics, nav, life, carLib });
-  ask = new Ask(); const menus = () => hud.phoneOpen || hud.helpOpen || settings.open;
+  ask = new Ask(); const menus = () => hud.phoneOpen || hud.helpOpen || settings.open || garage.open;
   police = new Police({ roads, chaos, player, nav, delivery, dialogue, ask, hud, sfx: chaos.sfx, busy: () => menus() || Boolean(ask.on), scene, physics, shared, loader: builder.gltfLoader });
   police.off = () => Boolean(race?.on || health?.out); if (police.heli) police.heli.prime = prime;
   if (!LITE) setTimeout(() => police.warm(prime), 6000);
@@ -1049,11 +1057,15 @@ async function boot() {
   workshop = new Workshop({ scene, physics, nav, player, car, ask, hud, delivery, dialogue, police, chaos, race: () => race, story, stands: street?.lots?.places?.tyres || [] });
   workshop.onPaint = (id, k) => { if (theft.mine?.[0] === id) { theft.mine[1] = k; paints[id] = k; try { localStorage.setItem(PAINTS, JSON.stringify(paints)); } catch { /* ignore */ } } };
   taxi = new Taxi({ scene, physics, nav, roads, crowd, player, car, guide, free, delivery, dialogue, hud, audio, chaos, wild, police, race: () => race, story });
-  bigMap = new BigMap({ physics, nav, player, car, bike, guide, free, story, police, workshop, hospitals: HOSPITALS, stations: STATIONS, hud, data, streets: streetPts, sights: SIGHTS, trees: uptown?.d?.trees, race: () => race,
+  bigMap = new BigMap({ physics, nav, player, car, bike, guide, free, story, police, workshop, hospitals: HOSPITALS, stations: STATIONS, hud, data, streets: streetPts, sights: SIGHTS, exotics: () => exotics, trees: uptown?.d?.trees, race: () => race,
     canOpen: () => welcomeEl.classList.contains('hidden') && !pause.open && !race?.panel && !settings.open && !hud.helpOpen && !health?.out,
     onOpen: () => { if (hud.phoneOpen) hud.togglePhone(); keys.clear(); dragging = false; if (document.pointerLockElement) document.exitPointerLock(); audio.ctx?.suspend(); },
     onClose: () => { audio.ctx?.resume(); if (!AUTO_START && !MOBILE) { safePointerLock(); clearTimeout(lockRetry); lockRetry = setTimeout(() => { if (!hud.phoneOpen && !settings.open && !hud.helpOpen && !pause.open && !bigMap.open) safePointerLock(); }, 1300); } } });
   document.getElementById('mini-frame').addEventListener('click', () => bigMap.toggle(true));
+  // one of each dear car at the kerb: by the player's own, by the sights, then over the centre
+  const streetBy = (x, z) => { let best = '', bd = 1e12; for (const p of streetPts) { const d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < bd) { bd = d; best = p[2]; } } return best; };
+  if (params.get('exotics') !== '0') exotics = new Exotics({ physics, theft, player, hud, street: streetBy,
+    anchors: [{ x: data.spawn.car_x, z: data.spawn.car_z, label: '', r: 120 }, ...SIGHTS.map((q, i) => ({ x: q.x, z: q.z, label: q.label === 'Подъезд' ? '' : q.label, r: i < 4 ? 170 : 320, far: i >= 4 }))] });
   wild.onStart = () => { if (taxi.on) taxi.stop(); };
   document.getElementById('btn-race').addEventListener('click', () => race.menu());
   if (!LITE && params.get('sky') !== '0') skyLife = new SkyLife({ scene, shared });
@@ -1272,7 +1284,7 @@ async function boot() {
       mom.update(dt);
       free.update(dt);
       hud.blips.length = 0;
-      theft.update(dt); health.update(dt, dtReal);
+      theft.update(dt); exotics?.update(dt); health.update(dt, dtReal);
       police.update(dt); workshop.update(dt); taxi.update(dt);
       wild.update(dt); race.update(dt); rideSave(dt);
       fists.update(dt); wear?.step(dt); goals?.update(dt);
