@@ -151,7 +151,7 @@ if (k < 12 && k != 4 && k != 5) {
   c *= 0.22 + 0.78 * smoothstep(0.0, 0.95, ao);
   em += c * min(lamp, 1.6) * uNight * vec3(1.0, 0.87, 0.66) * 0.9;
 }
-c = mix(c, vec3(0.62, 0.65, 0.70), uSnow * smoothstep(0.35, 0.75, Ng.y) * smoothstep(0.25, 0.8, ao));
+c = mix(c, vec3(0.87, 0.89, 0.93), uSnow * smoothstep(0.35, 0.75, Ng.y) * smoothstep(0.25, 0.8, ao));
 diffuseColor.rgb = c;
 `;
 

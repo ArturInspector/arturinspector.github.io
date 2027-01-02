@@ -71,7 +71,7 @@ wq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;
 vW = (modelMatrix * wq).xyz; vWN = normalize(mat3(modelMatrix) * wn);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform float uSnow;\nuniform float uTime;\nuniform float uNight;\nvarying vec3 vW;\nvarying vec3 vWN;\n${extra.head || ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${code}
-${extra.dry ? '' : `if (uSnow > 0.01) { float _s = smoothstep(0.45, 0.85, vWN.y) * smoothstep(0.2, 0.7, vnoise(vW.xz * 1.3) * 0.5 + uSnow * 0.7) * uSnow; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.66, 0.72), _s); }`}`);
+${extra.dry ? '' : `if (uSnow > 0.01) { float _s = smoothstep(0.45, 0.85, vWN.y) * smoothstep(0.2, 0.7, vnoise(vW.xz * 1.3) * 0.5 + uSnow * 0.7) * uSnow; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), _s); }`}`);
     if (extra.emissive) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${extra.emissive}`);
     if (extra.normal) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', extra.normal);
   };

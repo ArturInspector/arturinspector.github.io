@@ -22,6 +22,7 @@ import { Dogs } from './dogs.js';
 import { Riders } from './riders.js';
 import { Balls } from './yardGame.js';
 import { Smoke } from './smoke.js';
+import { sightsData, sightsCity, updateSights } from './sights.js';
 import { Flocks } from './flocks.js';
 import { SkyLife } from './skyLife.js';
 import { BARE } from './phone.js';
@@ -163,6 +164,7 @@ async function boot() {
 
   squareData(data);
   alaTooData(data);
+  sightsData(data);   // ?sights=0: without the ten places of src/sights.js
   if (params.get('places') !== '0') { circusData(data); victoryData(data); }   // ?places=0: the old generated models on bare ground
   const streetPts = data.street_pts || [];
   const nearestStreet = (x, z) => {
@@ -181,6 +183,7 @@ async function boot() {
   const uptown = await uptownReady;
   if (uptown && FX_CFG.yard) await prepareShops(uptown.d, uptown.brands);
   data.uptown = Boolean(uptown);
+  if (uptown) sightsCity(uptown.d);
   uptown?.mergeBuildings(data);
   thinZebras(data);
   if (!LITE) prepareRazzakova(data);
@@ -256,11 +259,13 @@ async function boot() {
 
   const delivery = new DeliverySystem(scene, physics, nav, shared);
   await delivery.setup(data, player, FRESH_SAVE);
-  const street = params.get('street') === '0' ? null : await new Dressing({ scene, physics, data, builder, shared, loader: builder.gltfLoader, lamps: uptown?.d?.lamps, hedges: [...(builder.hedgeRuns || []), ...(uptown?.d?.hedges || [])], yards: LITE ? null : uptown?.d?.yards }).build();
+  const street = params.get('street') === '0' ? null : await new Dressing({ scene, physics, data, builder, shared, loader: builder.gltfLoader, lamps: uptown?.d?.lamps, hedges: [...(builder.hedgeRuns || []), ...(uptown?.d?.hedges || [])], yards: LITE ? null : uptown?.d?.yards, outer: LITE ? null : uptown?.outskirts?.life }).build();
+  if (data.posts.length && !OLD_PEDS) crowd.addPosts(data.posts);   // people of the places (sights.js)
   if (street?.posts?.length && !OLD_PEDS) crowd.addPosts(street.posts);   // sellers, customers, people at the tables and on the benches
   if (params.get('split') !== '0') { const s = splitWide(builder.root, new Set(builder.inner)); console.log(`Split: ${s.meshes.length} wide meshes, +${s.made} cells: ${s.meshes.join(', ')}`); }
   const crowns = CITY ? cityTrees(data, uptown) : null;   // before release(): it lets go of the tree lists
   uptown?.release(data);
+  if (params.get('openland') !== '0') look.openLand = uptown?.outskirts?.open;   // ?openland=0: pale shade in the suburbs, as before
   if (LITE && !CAM) { data.ctx_buildings = []; dropArrays(THREE, ['ContextBuildings', 'Buildings', 'Landmarks', 'AlaTooRange', 'Foothills', 'BlockSurface', 'Kerbs', 'Roads', 'ContextRoads', 'RoadPaint', 'BuildingSites'].map((n) => builder.root.getObjectByName(n))); }
   car.setLife(life);
   bike.setLife(life);
@@ -1095,6 +1100,7 @@ async function boot() {
     fx.ride(dt, player, car, bike);
     farTraffic?.update(life.closed);
     air?.update(dt, camera, player, car, bike);
+    updateSights(builder, dt, { P: player.getFocusPosition(), eye: camera.position, night: shared.uNight.value, audio, physics, player, bike, car, ask, camera, season });
     const eye = camera.position; balls?.update(dt, eye); smoke?.update(dt, eye, look.sun, shared.uNight.value); skyLife?.update(dt, eye);
     if (dogs) { const on = player.driving ? car : player.biking ? bike : player; const v = on === player ? 1.2 : Math.abs(on.speed || 0); dogs.update(dt, on.position, v); sheep?.update(dt, on.position, v); }
     if (welcomeEl.classList.contains('hidden')) {

@@ -177,7 +177,7 @@ export class AlaArcha {
     asphalt.onBeforeCompile = (sh) => {
       sh.uniforms.uSnow = b.shared.uSnow; sh.uniforms.uWetness = b.shared.uWetness;
       worldPos(sh, `diffuseColor.rgb = vec3(0.085, 0.085, 0.088) * (0.75 + 0.4 * fbm(vWP.xz * 0.35) + 0.25 * vnoise(vWP.xz * 9.0));
-diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.45 * uWetness), vec3(0.50, 0.54, 0.60), uSnow * smoothstep(0.35, 0.6, fbm(vWP.xz * 0.5)) * 0.75);`);
+diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.45 * uWetness), vec3(0.87, 0.89, 0.93), uSnow * smoothstep(0.35, 0.6, fbm(vWP.xz * 0.5)) * 0.75);`);
     };
     const parts = [[road, asphalt, 'GorgeRoad'], [edge, b.mats.marking, 'GorgePaint'], [mid, b.mats.marking, 'GorgePaintMid'],
       [rail, new THREE.MeshStandardMaterial({ color: 0x9a9ea2, metalness: 0.6, roughness: 0.45, side: THREE.DoubleSide }), 'GorgeRail']];
@@ -223,7 +223,7 @@ diffuseColor.rgb = mix(vec3(0.10, 0.20, 0.21), vec3(0.72, 0.80, 0.82), foam * 0.
     R.forEach(([x, y, z, s], i) => putXf(Q, i, x, y - s * 0.25, z, hash2(x, z) * 6.28, s * 1.2, s * (0.7 + 0.5 * hash2(z, x)), s));
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), F = this.up.fields, sn = this.up.b.shared.uSnow;
     mat.customProgramCacheKey = () => 'gorge-spruce';
-    mat.onBeforeCompile = (sh) => { sh.uniforms.uSnow = sn; worldPos(sh, 'diffuseColor.rgb *= 0.7 + 0.6 * vnoise(vWP.xz * 0.21); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.54, 0.60), uSnow * smoothstep(0.35, 0.65, vnoise(vWP.xz * 2.3 + vWP.y)) * 0.8);'); };
+    mat.onBeforeCompile = (sh) => { sh.uniforms.uSnow = sn; worldPos(sh, 'diffuseColor.rgb *= 0.7 + 0.6 * vnoise(vWP.xz * 0.21); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), uSnow * smoothstep(0.35, 0.65, vnoise(vWP.xz * 2.3 + vWP.y)) * 0.8);'); };
     F.push(new Field(this.root, 'Spruce', M, [{ parts: [{ geometry: spruce(13, 8), material: mat }], maxDist: 110, castShadow: true }, { parts: [{ geometry: spruce(4, 4), material: mat }], maxDist: 420 }, { parts: [{ geometry: spruce(2, 2), material: mat }], maxDist: 2200 }], { step: 8 }));
     const rock = new THREE.IcosahedronGeometry(1, 1), p = rock.attributes.position;
     for (let i = 0; i < p.count; i++) { const k = 0.75 + 0.45 * hash2(Math.round(p.getX(i) * 9) + 3, Math.round(p.getY(i) * 9) * 7 + Math.round(p.getZ(i) * 9)); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); }
@@ -317,7 +317,7 @@ lc = mix(lc, rock, smoothstep(0.20, 0.42, sl + (n2 - 0.5) * 0.22));
 lc = mix(lc, scree, smoothstep(-0.25, -0.9, vWP.y));
 float snowy = max(uSnow * smoothstep(0.62, 0.3, sl), smoothstep(520.0, 640.0, vWP.y + (n1 - 0.5) * 240.0 + (n2 - 0.5) * 80.0) * smoothstep(0.55, 0.25, sl) * smoothstep(5000.0, 2500.0, length(vViewPosition)));   // the skyline keeps its snow on the crest
 lc = mix(lc, vec3(0.30, 0.255, 0.17) * (0.8 + 0.4 * n2), smoothstep(-1300.0, -1900.0, vWP.z + (n1 - 0.5) * 500.0));   // dry plain at the mouth
-diffuseColor.rgb = mix(lc, vec3(0.62, 0.66, 0.72), snowy);`);
+diffuseColor.rgb = mix(lc, vec3(0.87, 0.89, 0.93), snowy);`);
     // the 25 km of the way are only 5 here, so from the city the slopes would tower over the snowy crest: they keep the angle
     // they have in life and reach their full height before the first tree of the gorge comes into sight
     sh.vertexShader = sh.vertexShader.replace('vWP = (modelMatrix * _wp).xyz', `vec2 _q = vec2(max(abs(cameraPosition.x + 1597.0) - ${W.toFixed(1)}, 0.0), max(${Z_GORGE.toFixed(1)} - cameraPosition.z, 0.0));
@@ -329,7 +329,7 @@ vWP = (modelMatrix * _wp).xyz`);
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
 // from the city the block is one more hill of the range
 vec3 fn = inverseTransformDirection(normalize(vNormal), viewMatrix);
-vec3 far = mix(hillCol(smoothstep(0.42, 0.66, n2 * 0.5 + n1 * 0.3 + sl * 0.5), n1, 0.95, uAutumn), vec3(0.62, 0.68, 0.78), smoothstep(0.2, 0.8, uSnow)) * hillLight(fn, uSunDir, uNight);
+vec3 far = mix(hillCol(smoothstep(0.42, 0.66, n2 * 0.5 + n1 * 0.3 + sl * 0.5), n1, 0.95, uAutumn), vec3(0.80, 0.85, 0.93), smoothstep(0.2, 0.8, uSnow)) * hillLight(fn, uSunDir, uNight);
 gl_FragColor.rgb = mix(gl_FragColor.rgb, far, smoothstep(1500.0, 4200.0, length(vViewPosition)));
 gl_FragColor.rgb = rangeAir(gl_FragColor.rgb, length(vViewPosition), vWP.y + 400.0, uNight, normalize(vWP - cameraPosition));`);
   };

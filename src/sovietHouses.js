@@ -2130,7 +2130,7 @@ void sovWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
   }
   nW = normalize(T * tn.x * nStr + B * tn.y * nStr + N * tn.z);
   if (up && N.y > 0.5 && kind != 17) {
-    alb = mix(alb, vec3(0.50, 0.54, 0.60), uSnow * smoothstep(0.1, 0.4, uSnow + 0.3 * mid));
+    alb = mix(alb, vec3(0.87, 0.89, 0.93), uSnow * smoothstep(0.1, 0.4, uSnow + 0.3 * mid));
     rough = mix(rough, 0.9, uSnow); metal *= 1.0 - uSnow;
   }
 }
@@ -2459,7 +2459,7 @@ void sovFarUp(int type, int flags, out vec3 alb, out float rough, out vec3 emis)
   int pk = int(vF2.w + 0.5), off = pk & 7, mask = (pk >> 3) & 15, scheme = (pk >> 7) & 7, ns = pk >> 10, ac = int(vF3.a + 0.5);
   vec3 tint = vF3.rgb, soft = vec3(float(ac >> 10), float((ac >> 5) & 31), float(ac & 31)) / 31.0;
   emis = vec3(0.0); rough = 0.9;
-  if (flags == 8) { alb = mix(vec3(0.105, 0.10, 0.095) * (0.8 + 0.4 * vnoise(vQm * 0.3 + seed * 9.0)), vec3(0.50, 0.54, 0.60), uSnow); return; }
+  if (flags == 8) { alb = mix(vec3(0.105, 0.10, 0.095) * (0.8 + 0.4 * vnoise(vQm * 0.3 + seed * 9.0)), vec3(0.87, 0.89, 0.93), uSnow); return; }
   float yy = vQm.y - P, fl = floor(yy / fh), ci = clamp(floor(vQm.x / cw), 0.0, n - 1.0);
   vec2 cp = vec2(vQm.x - ci * cw, yy - fl * fh);
   bool yard = (flags & 1) != 0, street = (flags & 2) != 0, blank = (flags & 4) != 0, endw = (flags & 16) != 0;
@@ -2692,7 +2692,7 @@ function makeRoofMaterial(shared) {
   float rs = smoothstep(0.6, 0.85, fbm(vRW.xz * 0.5 + vRW.y)) * (1.0 - vNew);
   diffuseColor.rgb *= (0.85 + 0.25 * vnoise(vRW.xz * 0.3)) * (1.0 - 0.25 * seam);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.14, 0.06), rs * 0.8);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.54, 0.60), uSnow * vSnowy);`)
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), uSnow * vSnowy);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.45, 0.9, rs);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(0.5, 0.05, rs) * (1.0 - uSnow * vSnowy);');
   };

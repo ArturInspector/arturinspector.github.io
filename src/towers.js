@@ -373,7 +373,7 @@ void tower(out vec3 alb, out float rough, out vec3 nW, out vec3 emis) {
     alb = vTc;
     if ((vTf & 32) != 0) alb *= 0.8 + 0.5 * vnoise(vWPos.xz * 0.35);
     else if ((vTf & 3) == 0) { if (brick) { msBrick(alb, tn, w2); alb = mix(vTc * 0.92, alb, 0.55); } else msConcrete(alb, tn, w2, 0.35); msAge(alb, w2, vWPos.y, (vTf & 128) != 0 ? 0.55 : 0.22); }
-    if (N.y > 0.5) alb = mix(alb, vec3(0.50, 0.54, 0.60), uSnow * 0.95);
+    if (N.y > 0.5) alb = mix(alb, vec3(0.87, 0.89, 0.93), uSnow * 0.95);
     nW = normalize(N + (T * tn.x + V * tn.y) * 0.5);
     return;
   }

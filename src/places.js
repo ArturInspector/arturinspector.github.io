@@ -136,5 +136,5 @@ export function crewsOf({ post, solid, spot, lamp, posts, out }) {
 }
 export function showPlaces({ F, two, by, L, sign, spot }) {
   F('LT_workout', two(workout(), 0.35), L.workout, 260, 46); F('LT_dig', two(dig(), 0.35), L.dig, 260, 46); { const [table, ground] = chess(); F('LT_chess', two(table, 0.25), L.chess, 150, 26); F('LT_earth', two(ground, 1), L.chess, 120, 30); } F('LT_sweep', two(cart(), 0.4), L.sweep, 130, 28);
-  for (let v = 0; v < 3; v++) { F(`LT_lorry${v}`, two(lorry(v), 0.35, sign('roots')), by('lorry', v).map(([x, z, y]) => [...spot(x, z, y, 0, -0.35), y]), 260, 42); { const [tyres, flowers] = swans(v); F(`LT_swans${v}`, two(tyres, 0.35), by('swans', v), 150, 28); F(`LT_bloom${v}_summer`, two(flowers, 0.4), by('swans', v), 90, 22); } F(`LT_rug${v}w_summer`, two(rug(v), 0.4), by('rug_summer', v), 130, 26); }
+  for (let v = 0; v < 3; v++) { F(`LT_lorry${v}`, two(lorry(v), 0.35, sign('roots')), by('lorry', v).map(([x, z, y, c, g]) => [...spot(x, z, y, 0, -0.35), y, c, g]), 260, 42); { const [tyres, flowers] = swans(v); F(`LT_swans${v}`, two(tyres, 0.35), by('swans', v), 150, 28); F(`LT_bloom${v}_summer`, two(flowers, 0.4), by('swans', v), 90, 22); } F(`LT_rug${v}w_summer`, two(rug(v), 0.4), by('rug_summer', v), 130, 26); }
 }

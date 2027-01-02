@@ -159,7 +159,7 @@ if (k != ${GLASS} && k != ${SIGN}) {
   c *= 0.86 + 0.24 * d; c = mix(c, vec3(0.20, 0.18, 0.15), low * (0.25 + 0.35 * d));
   c *= 1.0 - 0.16 * smoothstep(0.55, 0.8, vnoise(vec2((vW0.x + vW0.z) * 5.0, vW0.y * 0.35)));
 }
-c = mix(c, vec3(0.62, 0.65, 0.70), uSnow * smoothstep(0.35, 0.7, vUp));
+c = mix(c, vec3(0.87, 0.89, 0.93), uSnow * smoothstep(0.35, 0.7, vUp));
 diffuseColor.rgb = c;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += em;');

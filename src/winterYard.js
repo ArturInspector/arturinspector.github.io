@@ -115,9 +115,9 @@ void main() {
   float cav = clamp((H.r - a / 8.0) * 22.0, -1.0, 1.0);                  // lumps are cleaner, hollows hold the dirt
   float n = fbm(p * 3.1 + 8.0), f = vnoise(p * 8.0) * 0.55 + vnoise(p * 15.0) * 0.45, sp = smoothstep(0.50, 0.72, f * 0.55 + n * 0.42 + cav * 0.24 - smoothstep(0.1, 0.7, texture2D(tTrack, vUv).r) * 0.16);
   vec3 asph = texture2D(tAsph, p / 3.7).rgb * vec3(0.42, 0.40, 0.38) + 0.012; asph = mix(asph, vec3(0.120, 0.096, 0.072), smoothstep(0.30, 0.70, n) * 0.70);
-  vec3 clean = vec3(0.90, 0.905, 0.90) * (0.95 + 0.07 * f), mash = mix(vec3(0.125, 0.096, 0.070), vec3(0.37, 0.335, 0.30), smoothstep(0.2, 0.85, n + cav * 0.45)); mash = mix(mash, vec3(0.80, 0.79, 0.77), sp * 0.9);
-  vec3 grey = mix(clean, vec3(0.50, 0.475, 0.445) * (0.75 + 0.5 * n), smoothstep(0.08, 0.5, dirt - cav * 0.10));
-  vec3 snow = mix(grey, mash, smoothstep(0.42, 0.78, dirt + (n - 0.5) * 0.35 - cav * 0.12));
+  vec3 clean = vec3(0.90, 0.915, 0.94) * (0.95 + 0.07 * f), mash = mix(vec3(0.125, 0.096, 0.070), vec3(0.37, 0.335, 0.30), smoothstep(0.2, 0.85, n + cav * 0.45)); mash = mix(mash, vec3(0.80, 0.79, 0.77), sp * 0.9);
+  vec3 grey = mix(clean, vec3(0.62, 0.60, 0.58) * (0.75 + 0.5 * n), smoothstep(0.22, 0.75, dirt - cav * 0.10));
+  vec3 snow = mix(grey, mash, smoothstep(0.55, 0.95, dirt + (n - 0.5) * 0.35 - cav * 0.12));
   snow = mix(snow, vec3(0.07, 0.055, 0.045), step(0.990, h21(floor(p * 27.0))) * smoothstep(0.2, 0.6, dirt));      // grit, twigs, seeds
   vec3 c = mix(asph, snow, smoothstep(0.12, 0.62, cover + (f - 0.5) * 0.5));
   float ro = mix(0.72, 0.92, cover);

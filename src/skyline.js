@@ -204,7 +204,7 @@ void main() {
   float a = vnoise(vWorld.xz * 0.0045), b = vnoise(vWorld.xz * vec2(0.021, 0.013)), c = vnoise(vWorld.xz * vec2(0.06, 0.045));
   vec3 col = mix(vec3(0.255, 0.232, 0.170), vec3(0.350, 0.312, 0.240), a) * (0.86 + 0.28 * c) * mix(1.30, 0.62, smoothstep(0.05, 0.80, vH.y));          // burnt grass and bare clay
   col = mix(col, vec3(0.140, 0.135, 0.075), smoothstep(0.45, 0.85, vH.y + (b - 0.5) * 0.5) * 0.62);     // scrub in the gullies
-  float w = smoothstep(0.1, 0.7, uSnow); col = mix(col, vec3(0.70, 0.74, 0.80), w * mix(0.72, 1.0, smoothstep(0.10, 0.50, n.y + (b - 0.5) * 0.35)));
+  float w = smoothstep(0.1, 0.7, uSnow); col = mix(col, vec3(0.87, 0.89, 0.93), w * mix(0.72, 1.0, smoothstep(0.10, 0.50, n.y + (b - 0.5) * 0.35)));
   col *= hillLight(n, uSunDir, uNight) * mix(0.80, 0.42, uNight);
   vec3 ray = normalize(vWorld - cameraPosition), air = uAir;
   if (uAirSun.w > 0.5) air += hazeGlow(ray, uAirSun.xyz);

@@ -116,13 +116,16 @@ export const LOOK_CFG = {
     clear: { sunEnergy: 5.2, exposure: 0.82, hemi: 0.45, fill: [0.53, 0.51, 0.485] },
   },
   // clear frosty afternoon (reference photo of the 12th microdistrict): yards lie in blue shade, the upper floors glow
+  // The sun stands as high as on a December noon: it gets into the streets, and open shade is as dark against it as in summer (day.clear)
   winter: {
-    exposure: 0.94,
+    exposure: 0.86,
     sunAzDeg: 214.0,
-    sunElDeg: 12.5,
-    sunColor: [1.0, 0.70, 0.40],
-    sunEnergy: 5.6,
+    sunElDeg: 23.0,
+    sunColor: [1.0, 0.87, 0.69],
+    sunEnergy: 7.2,
     envIntensity: 0.66,
+    hemi: 0.27,
+    fill: [0.37, 0.42, 0.54],
     fogColor: [0.70, 0.74, 0.80],
     fogDensity: 0.00042,
     bloomStrength: 0.05,
@@ -253,3 +256,6 @@ export function pointInPolygon(px, pz, ring) {
   }
   return inside;
 }
+
+// ?wsun=0: the flat winter light as it was
+if (new URLSearchParams(globalThis.location?.search).get('wsun') === '0') { Object.assign(LOOK_CFG.winter, { exposure: 0.94, sunElDeg: 12.5, sunColor: [1.0, 0.70, 0.40], sunEnergy: 5.6, hemi: 0.95, flat: true }); delete LOOK_CFG.winter.fill; }

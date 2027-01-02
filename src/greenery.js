@@ -3,6 +3,7 @@ import { SIDEWALK_Y } from './config.js';
 import { Field, putXf } from './field.js';
 import { paint, box, rod, rnd } from './dressing.js';
 import { join } from './busy.js';
+import { OUTER, OuterDitches } from './outerLife.js';
 
 // What grows along the streets and the aryks that water it. A strip of bare earth between the kerb and the pavement is the
 // emptiest thing in a city, so here it gets its concrete ditches with little bridges, bushes, tall grass along kerbs and walls,
@@ -75,7 +76,7 @@ ${wet ? `  float rx = arN(vec2(arL + uTime * 0.6, arC) * vec2(5.0, 14.0)) - arN(
   arT = mix(arT, mix(vec3(0.25, 0.15, 0.045), vec3(0.24, 0.23, 0.06), fract(lh * 31.0)), leaf) * ${wet ? '0.85' : '0.62'};
   arT *= 0.55 + 0.45 * smoothstep(${(HW - 0.07).toFixed(2)}, 0.10, abs(arQ.y));
 }
-arT = mix(arT, vec3(0.50, 0.54, 0.60), uSnow * (arBed ? 0.85 : arIn ? 0.25 : 0.7)); arRough = mix(arRough, 0.9, uSnow);
+arT = mix(arT, vec3(0.87, 0.89, 0.93), uSnow * (arBed ? 0.85 : arIn ? 0.25 : 0.7)); arRough = mix(arRough, 0.9, uSnow);
 diffuseColor.rgb = arT;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = arRough;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (arIn) normal = normalize((viewMatrix * vec4(vAx.x * arNo.x + vAx.z * arNo.z, arNo.y, vAx.y * arNo.x + vAx.w * arNo.z, 0.0)).xyz);');
@@ -167,6 +168,7 @@ export async function greenery(dr, mat) {
   // grass along the lips: bunches laid out for one tray, three layouts in turn
   const edge = (v) => join(Array.from({ length: 11 }, (_, i) => tuft(rnd(i, v) < 0.3, i + v * 3).scale(1.1, 0.5 + 0.55 * rnd(v, i), 0.8).translate((rnd(i, v + 5) - 0.5) * 2.9, 0, (i % 2 ? 1 : -1) * (HW + LIP + 0.06 + 0.16 * rnd(v + 2, i)))));
   for (let v = 0; v < 3; v++) straight(`GR_edge${v}`, L.water.concat(L.dry).filter((q, i) => (Math.floor(q[0] * 3.1) + Math.floor(q[1] * 2.3)) % 3 === v), [P(edge(v))], 48, dr.summer);
+  if (dr.outer && OUTER) b.lodSets.push(new OuterDitches(dr.root, dr.outer, { wet: [tray, ditchMat(shared, true), 900], dry: [tray, ditchMat(shared, false), 900], slab: [slab(), mat, 400], grass: [edge(1), mat, 1200, dr.summer] }));
   const leaf = b.mats.leaf, depth = b.mats.leafDepth;
   for (const [k, o] of Object.entries(BUSH)) {
     const near = leaves(o.n, o.R, o.H, o.s, o.size, o.n), far = leaves(o.far, o.R, o.H, o.s, o.size * 1.45, o.n), F = (q) => (o.flower ? [P(o.flower(q))] : []);

@@ -72,7 +72,7 @@ float foam = smoothstep(0.62, 0.86, fbm(fl * 1.7) * 0.7 + 0.42 * vnoise(vec2(vR.
 diffuseColor.rgb = mix(vec3(0.105, 0.135, 0.105), vec3(0.50, 0.54, 0.51), foam * 0.7);`), 'CityRiver');
     mesh(strip.s, patched('city-river-bank', { roughness: 0.96 }, `float g = vnoise(vR * 2.7) * 0.5 + vnoise(vR * 7.3) * 0.5;
 diffuseColor.rgb = mix(vec3(0.13, 0.125, 0.11), vec3(0.36, 0.35, 0.32), g);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.64, 0.70), uSnow * smoothstep(0.3, 0.6, g) * 0.8);`), 'CityRiverBank');
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), uSnow * smoothstep(0.3, 0.6, g) * 0.8);`), 'CityRiverBank');
   }
 
   // concrete steps across the bed

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { SIDEWALK_Y } from './config.js';
 import { lighter } from './lod.js';
-import { paint, box, rod, rnd, board } from './dressing.js';
+import { paint, box, rod, rnd, board, Near } from './dressing.js';
+import { OUTER, ANEW, groundAt, SUBURB, findOuter } from './outerLife.js';
+import { benchPosts } from './peds.js';
 import { cyl, ball, join, pick, umbrella, stool } from './busy.js';
 import { Game } from './yardGame.js';
 import { parade, onSquare } from './parade.js';
@@ -174,7 +176,7 @@ const STEP = 1.5;    // metres between the soundings across a street
 
 // `baked`: the places found last time (web-assets/uptown/lots.json: kind, x, z, yaw, variant). Looking for them takes seconds, so the
 // game only checks that they are still free; ?lots=new looks for them anew and leaves the list in window.__lots to be saved
-export function lots(dr, F, mat, lists, baked) {
+export function lots(dr, F, mat, lists, baked, outer) {
   const t0 = performance.now(), { data: d, physics: ph, taken, path, paved, cross } = dr, posts = dr.posts, L = Object.fromEntries(Object.keys(SETS).map((k) => [k, []])), out = { smoke: [], games: [], sheep: [], lights: [], count: {} };
   const spot = (x, z, yaw, r, f) => [x + Math.cos(yaw) * r + Math.sin(yaw) * f, z - Math.sin(yaw) * r + Math.cos(yaw) * f];
   const free = (x, z, way) => !parade(x, z, 2) && !taken.any(x, z, 0.35) && !path.any(x, z, way) && paved(x, z) && !ph.resolveCircle(x, z, 0.5, SIDEWALK_Y).hit;
@@ -189,10 +191,10 @@ export function lots(dr, F, mat, lists, baked) {
   const mark = (k, x, z, r) => { const g = G[k] ??= new Map(), key = Math.floor(x / r) * 10007 + Math.floor(z / r); if (!g.has(key)) g.set(key, []); g.get(key).push([x, z]); };
   const post = (x, z, yaw, r, f, turn, o) => { const [a, b] = spot(x, z, yaw, r, f); posts.push({ x: a, z: b, yaw: yaw + turn, kind: 'stand', still: true, must: 1, ...o }); };
   const solid = (x, z, yaw, r, f, w, dd, h) => ph.addBox(...spot(x, z, yaw, r, f), w, dd, yaw, h);
-  const stalls = [[], [], [], [], []], settled = (n, x, z, yaw, c) => { L[n].push([x, z, yaw, c]); claim(x, z, yaw, SETS[n][0], SETS[n][1]); crews[n](x, z, yaw, Math.floor(rnd(z, x) * 997), c); };
+  const stalls = [[], [], [], [], []]; let level; const settled = (n, x, z, yaw, c) => { L[n].push([x, z, yaw, c]); claim(x, z, yaw, SETS[n][0], SETS[n][1]); crews[n](x, z, yaw, Math.floor(rnd(z, x) * 997), c); };
   const lamp = (x, z, yaw, r, f, y, intensity, color = 0xffb860, summer = 0) => { const [a, b] = spot(x, z, yaw, r, f); out.lights.push({ x: a, y: SIDEWALK_Y + y, z: b, color, intensity, small: 0.3, summer }); };
   const crews = {
-    bazaar(x, z, yaw, s) { lamp(x, z, yaw, -2.4, 0.7, 1.95, 4); lamp(x, z, yaw, 2.4, 0.7, 1.95, 4); for (let i = 0; i < 4; i++) { const r = (i - 1.5) * 2.35, [a, b] = spot(x, z, yaw, r, 0); solid(x, z, yaw, r, 0.2, 2.2, 1.6, 1.1); stalls[Math.floor(rnd(a, b) * 5) % 5].push([a, b, yaw]); post(x, z, yaw, r + 0.25, -0.85, 0, { seller: 1, act: 1, pose: rnd(s, i) < 0.5 ? 'talk' : null }); for (let k = 0; k < 2; k++) if (rnd(s + i, k + 3) < 0.72) post(x, z, yaw, r - 0.45 + k * 0.9, 1.65 + 0.35 * rnd(k, s + i), PI + (rnd(i, s + k) - 0.5) * 0.8, rnd(k, i + s) < 0.3 ? { act: 1, pose: 'talk' } : {}); } },
+    bazaar(x, z, yaw, s) { lamp(x, z, yaw, -2.4, 0.7, 1.95, 4); lamp(x, z, yaw, 2.4, 0.7, 1.95, 4); for (let i = 0; i < 4; i++) { const r = (i - 1.5) * 2.35, [a, b] = spot(x, z, yaw, r, 0); solid(x, z, yaw, r, 0.2, 2.2, 1.6, 1.1); stalls[Math.floor(rnd(a, b) * 5) % 5].push([a, b, yaw, 0, level]); post(x, z, yaw, r + 0.25, -0.85, 0, { seller: 1, act: 1, pose: rnd(s, i) < 0.5 ? 'talk' : null }); for (let k = 0; k < 2; k++) if (rnd(s + i, k + 3) < 0.72) post(x, z, yaw, r - 0.45 + k * 0.9, 1.65 + 0.35 * rnd(k, s + i), PI + (rnd(i, s + k) - 0.5) * 0.8, rnd(k, i + s) < 0.3 ? { act: 1, pose: 'talk' } : {}); } },
     garage(x, z, yaw, s, v) { solid(x, z, yaw, 0, 0, 18.8, 5.7, 2.4); const r = (out.open[v] - 2.5) * 3.13; lamp(x, z, yaw, r, 0.4, 1.9, 4, 0xffd9a0); post(x, z, yaw, r - 0.5, 3.5, 0.9, { act: 1, sex: 'm', pose: 'talk' }); post(x, z, yaw, r + 0.6, 3.9, -2.2, { act: 1, sex: 'm' }); },
     tea_summer(x, z, yaw, s) { lamp(x, z, yaw, -1.75, 0.5, 2.0, 4.5, 0xffb050, 1); lamp(x, z, yaw, 1.55, 0.5, 2.0, 4.5, 0xffb050, 1); lamp(x, z, yaw, 4.2, 0.9, 1.9, 2.5, 0xff8a40, 1); for (const c of [-1.75, 1.55]) { solid(x, z, yaw, c, 0, 2.6, 2.2, 0.9); [[-0.72, 0.15, PI / 2], [0.72, 0.1, -PI / 2], [0.05, -0.62, 0], [0.1, 0.72, PI]].forEach(([a, b, t], i) => { if (rnd(s + c, i) < 0.72) post(x, z, yaw, c + a, b, t + (rnd(i, s) - 0.5) * 0.3, { act: 1, pose: 'floor', y: SIDEWALK_Y + 0.50, summer: 1 }); }); } solid(x, z, yaw, 4.3, 0.1, 1.2, 1.3, 0.9); post(x, z, yaw, 3.45, 0.1, PI / 2, { act: 1, sex: 'm', pose: 'talk', summer: 1, seller: 1 }); const q = spot(x, z, yaw, 4.0, 0.1); out.smoke.push([q[0], SIDEWALK_Y + 0.95, q[1], 1, 1]); },
     picnic_summer(x, z, yaw, s) { [[-0.85, 0.1, PI / 2], [0.9, -0.15, -PI / 2], [0.1, 0.72, PI], [0.1, -0.75, 0]].forEach(([a, b, t], i) => { if (i < 2 || rnd(s, i) < 0.45) post(x, z, yaw, a, b, t + (rnd(i, s) - 0.5) * 0.5, { act: 1, pose: 'floor', y: SIDEWALK_Y + 0.08, summer: 1 }); }); },
@@ -224,7 +226,7 @@ export function lots(dr, F, mat, lists, baked) {
     }
     return null;
   };
-  const onYard = (x, z) => (dr.yards || []).some(([a, b, , k]) => Math.hypot(a - x, b - z) < (k === 1 ? 13 : 6.5));   // the yards may have been laid anew since the baking
+  const laid = new Near(16); for (const [a, b, , k] of dr.yards || []) laid.add(a, b, k === 1 ? 13 : 6.5); const onYard = (x, z) => laid.any(x, z, 0);   // the yards may have been laid anew since the baking
   if (baked) for (const [k, x, z, yaw, c] of baked) { const n = names[k], [w, dd] = SETS[n]; if (fits(n, x, z) && !onYard(x, z) && free(x, z, 0.3) && free(...spot(x, z, yaw, w * 0.9, dd * 0.9), 0.3) && free(...spot(x, z, yaw, -w * 0.9, -dd * 0.9), 0.3)) settled(n, x, z, yaw, c); }
   else (d.lanes || []).forEach((l, li) => {
     if (l.gorge || !l.pts || !/primary|secondary|tertiary|residential|living|unclassified/.test(l.hw)) return;
@@ -244,6 +246,20 @@ export function lots(dr, F, mat, lists, baked) {
     }
   });
   if (!baked) window.__lots = JSON.stringify(names.flatMap((n, k) => L[n].map(([x, z, yaw, c]) => [k, x, z, yaw, c])));
+  // the suburbs stand lower than the pavements of the city: whatever a place brings with it goes down with it
+  if (dr.outer && OUTER) {
+    const kinds = SUBURB(names), list = outer || (ANEW ? findOuter(dr.outer, ph, SETS, VAR, names) : []);
+    if (ANEW) window.__outer = JSON.stringify(list);
+    for (const [k, x, z, yaw, c] of list) {
+      const from = [posts.length, out.lights.length, out.smoke.length], down = groundAt(z) - SIDEWALK_Y; level = groundAt(z);
+      if (k === 99) { lists.bench.push([x, z, yaw, 0, level]); ph.addCircle(x, z, 0.5, 0.9); posts.push(...benchPosts(x, z, yaw)); }
+      else if (kinds.has(k)) { L[names[k]].push([x, z, yaw, c, level]); crews[names[k]](x, z, yaw, Math.floor(rnd(z, x) * 997), c); }
+      for (let i = from[0]; i < posts.length; i++) posts[i].y = (posts[i].y ?? SIDEWALK_Y) + down;
+      for (let i = from[1]; i < out.lights.length; i++) out.lights[i].y += down;
+      for (let i = from[2]; i < out.smoke.length; i++) out.smoke[i][1] += down;
+    }
+    out.count.outer = list.length; level = undefined;
+  }
   const t1 = performance.now();
   const by = (n, v) => L[n].filter((q) => q[3] === v), two = (g, k = 0.25, extra = []) => [[{ geometry: g, material: mat }, ...extra], [{ geometry: lighter(g, k, 0.05, 0.3), material: mat }, ...extra]], sign = (k, ry = 0) => { const b = board(k, dr.shared); if (ry) b.geometry = b.geometry.clone().rotateY(ry); return [b]; };
   for (let v = 0; v < 3; v++) { F(`LT_iron${v}`, two(gar[v][0], 0.4), by('garage', v), 300, 60); F(`LT_rug${v}_summer`, two(picnic(v * 4 + 1), 0.4), by('picnic_summer', v), 130, 26); }
@@ -252,9 +268,9 @@ export function lots(dr, F, mat, lists, baked) {
   const lit = (g, k, list, extra = []) => { const [w, q] = strings(list); return [[{ geometry: join([g, w, q]), material: mat }, ...extra], [{ geometry: join([lighter(g, k, 0.05, 0.3), q]), material: mat }, ...extra]]; };   // the bulbs are seen from afar too
   const row = (z, y, n) => [[[-2.95, y, z], [-0.55, y, z], n], [[0.35, y, z], [2.75, y, z], n]], ring = Array.from({ length: 12 }, (_, i) => { const p = (k) => { const a = -PI * 0.62 + k / 12 * PI * 1.24; return [Math.sin(a) * 2.64, 1.62, Math.cos(a) * 2.64]; }; return [p(i), p(i + 1), 2, 0.05]; });
   stalls.forEach((q, v) => F(`LT_stall${v}`, lit(bazaar(v * 5 + 2), 0.3, [[[-1.15, 2.08, 0.55], [1.15, 2.08, 0.55], 5, 0.07]]), q, 260, 42));
-  for (let v = 0; v < 2; v++) { F(`LT_tea${v}_summer`, lit(tea(v * 3 + 1), 0.3, [...row(1.05, 2.28, 8), ...row(-1.0, 2.28, 6), [[2.75, 2.28, 1.05], [4.9, 2.0, 0.9], 5, 0.2]]), by('tea_summer', v), 220, 40); F(`LT_tyres${v}`, two(tyres(v), 0.35, sign('tyre')), by('tyres', v).map(([x, z, y]) => [...spot(x, z, y, 0, -0.5), y]), 260, 46); }
+  for (let v = 0; v < 2; v++) { F(`LT_tea${v}_summer`, lit(tea(v * 3 + 1), 0.3, [...row(1.05, 2.28, 8), ...row(-1.0, 2.28, 6), [[2.75, 2.28, 1.05], [4.9, 2.0, 0.9], 5, 0.2]]), by('tea_summer', v), 220, 40); F(`LT_tyres${v}`, two(tyres(v), 0.35, sign('tyre')), by('tyres', v).map(([x, z, y, c, g]) => [...spot(x, z, y, 0, -0.5), y, c, g]), 260, 46); }
   { const [goals, earth] = pitch(); F('LT_pitch', [[{ geometry: goals, material: mat }]], L.pitch, 260, 80); F('LT_earth_summer', [[{ geometry: earth, material: mat }]], L.pitch, 170, 60); }
-  F('LT_yurt', lit(yurt(), 0.45, [...ring, [[0.95, 2.44, 2.75], [2.75, 2.3, 3.2], 6, 0.12]], sign('kymyz')), L.yurt.map(([x, z, y]) => [...spot(x, z, y, 0, -0.7), y]), 300, 60); F('LT_work', two(yardWork(3), 0.35), L.work, 220, 36);
+  F('LT_yurt', lit(yurt(), 0.45, [...ring, [[0.95, 2.44, 2.75], [2.75, 2.3, 3.2], 6, 0.12]], sign('kymyz')), L.yurt.map(([x, z, y, c, g]) => [...spot(x, z, y, 0, -0.7), y, c, g]), 300, 60); F('LT_work', two(yardWork(3), 0.35), L.work, 220, 36);
 
   showPlaces({ F, two, by, L, sign, spot });
 
