@@ -20,6 +20,8 @@
   Cache-Control: public, max-age=86400
 /radio/*
   Cache-Control: public, max-age=86400
+/*
+  ! Link
 https://:project.pages.dev/*
   X-Robots-Tag: noindex
 https://:version.:project.pages.dev/*
