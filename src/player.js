@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { draco } from './draco.js';
 import { PLAYER_CFG, lerp, lerpAngle, clamp } from './config.js';
 import { createCarShadowMaterial } from './shaders.js';
+import { eyeOf } from './seat.js';
 import { cleanMintIdleClip, rebindMintToStandingFrame, fixMintLegWeights } from './peds.js';
 
 export const PLAYER_SKINS = [
@@ -614,12 +615,12 @@ export class PlayerController {
   _seatCamera(dt, c, turned, now) {
     const I = c.hero?.info || {}, cabin = this.view === 3 && I.seat, len = I.length || 4.6, hgt = I.height || 1.45, cam = this.camera, node = c.bodyTilt || c.root;
     const at = (this._seatAt ??= new THREE.Vector3()), to = (this._seatTo ??= new THREE.Vector3());
-    if (cabin) at.set(I.seat[0], I.seat[1] + 0.05, I.seat[2] + 0.17);
+    if (cabin) eyeOf(c, at);
     else if (I.bus) at.set(0, hgt * 0.62, len / 2 + 0.15);      // a bus has no bonnet: from its flat face
     else at.set(0, hgt * 0.80 + 0.05, I.seat ? I.seat[2] + 1.18 : len * 0.215);      // over the bonnet, just ahead of the windscreen
     const idle = now - this._mouseMovedAt > 1200; this.camYaw += turned;
     let rel = Math.atan2(Math.sin(this.camYaw - c.yaw - Math.PI), Math.cos(this.camYaw - c.yaw - Math.PI));
-    if (idle) { const k = 1 - Math.exp(-7 * dt); rel += ((c.drive?.hands || 0) * (cabin ? 0.16 : 0.08) - rel) * k; this.camPitch += ((cabin ? 0.01 : -0.09) - this.camPitch) * k; }
+    if (idle) { const k = 1 - Math.exp(-7 * dt); rel += ((c.drive?.hands || 0) * (cabin ? 0.16 : 0.08) - rel) * k; this.camPitch += ((cabin ? 0.01 + (c.cabTilt || 0) : -0.09) - this.camPitch) * k; }
     rel = clamp(rel, -2.5, 2.5); this.camYaw = c.yaw + Math.PI + rel;
     const el = clamp(this.camPitch, -0.7, 0.42), ce = Math.cos(el);
     to.set(at.x + Math.sin(rel) * ce * 20, at.y + Math.sin(el) * 20, at.z + Math.cos(rel) * ce * 20);

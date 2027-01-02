@@ -1,3 +1,4 @@
+import { outline } from './smallCull.js';
 import * as THREE from 'three';
 import { lerpAngle } from './config.js';
 import { heroCar, heroSoon } from './fleet.js';
@@ -145,7 +146,23 @@ export class Theft {
     return h;
   }
 
+  // A car left behind is the whole model, up to 130 thousand triangles. Far away it is drawn with its larger faces only, and not at all
+  // behind the camera. The model the player drives now has the same mesh in the video card: that one stays whole.
+  _thin(h, on) {
+    if (h.old.name === this.car.model || !h.old.hero) on = false;
+    if (Boolean(h.thin) === on) return;
+    const all = []; for (const o of [...h.old.hero.body.children, ...h.old.wheels.flatMap((w) => w.pivot.children)]) o.traverse((m) => { if (m.isInstancedMesh && (m.userData.whole || m.geometry?.index?.count >= 3000)) all.push(m); });
+    if (on) { const g = all.find((m) => m.geometry.userData.far === undefined)?.geometry; if (g) { g.userData.far = outline(g, 0.9)?.geo.index || null; return; } }      // sorting the faces takes a while: one part a time
+    h.thin = on;
+    for (const m of all) {
+      const g = m.geometry;
+      if (on) { const f = g.userData.far; if (!f) continue; m.userData.whole = g.index; g.setIndex(f); m.computeBoundingSphere(); m.boundingSphere.radius += 0.6; m.frustumCulled = true; }
+      else if (m.userData.whole) { g.setIndex(m.userData.whole); m.userData.whole = null; m.frustumCulled = false; }
+    }
+  }
+
   _free(h, drop) {
+    this._thin(h, false);
     const i = this.left.indexOf(h); if (i >= 0) this.left.splice(i, 1);
     this._still(h.b); h.b.pk = null; h.b.husk = null; h.b.off = true; h.b.body = null; this.boxes.push(h.b);
     this.scene.remove(h.g); if (!drop) return;
@@ -192,6 +209,6 @@ export class Theft {
     this.target = !P.driving && !P.biking && this.open && !this.blocked() ? this._find() : null;
     if (this.target?.name && SPECS[this.target.name] && this.target.kind !== 'left') heroSoon(this.car._loader, this.target.name).catch(() => {});      // on its way while one still thinks about it
     const me = P.getFocusPosition();
-    for (const h of [...this.left]) if (Math.hypot(h.b.cx - me.x, h.b.cz - me.z) > FAR) this._free(h, true);
+    for (const h of [...this.left]) { const d = Math.hypot(h.b.cx - me.x, h.b.cz - me.z); if (d > FAR) this._free(h, true); else this._thin(h, d > (h.thin ? 52 : 60)); }
   }
 }

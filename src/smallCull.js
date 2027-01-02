@@ -11,7 +11,7 @@ const FAR_PX = 40, FAR2 = (MIN_PX / FAR_PX) ** 2, FAR_MIN2 = 85 * 85;      // sm
 
 // A prop far away needs its outline only: the same vertices, but just the biggest triangles, those that make 86 % of its surface.
 // For a street lamp that is the pole and the larger faces of the head, a fraction of the triangles; under 40 px nobody can tell.
-function outline(g, share = 0.86) {
+export function outline(g, share = 0.86) {
   const pos = g.attributes.position, idx = g.index;
   if (!idx?.array || !pos?.array) return null;
   const groups = g.groups.length ? g.groups : [{ start: 0, count: idx.count, materialIndex: 0 }], out = [], og = [];

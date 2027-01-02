@@ -1067,6 +1067,7 @@ async function boot() {
   police = new Police({ roads, chaos, player, nav, delivery, dialogue, ask, hud, sfx: chaos.sfx, busy: () => menus() || Boolean(ask.on), scene, physics, shared, loader: builder.gltfLoader });
   police.off = () => Boolean(race?.on || health?.out); if (police.heli) police.heli.prime = prime;
   if (!LITE) setTimeout(() => police.warm(prime), 6000);
+  setTimeout(() => cockpit.warm(prime).catch((e) => console.warn('cockpit', e)), 3500);
   theft = new Theft({ scene, physics, life, loose, player, car, bike, crowd, chaos, audio, hud, story, police, blocked: () => menus() || Boolean(race?.on) || Boolean(player.fallen) || physics.indoors });
   hud.theft = theft;
   blast = new Blast({ scene, shared, physics, life, loose, crowd, chaos, player, car, theft, fx, hud, audio, race: () => race }); blast.sky = () => (shared.uNight.value > 0.5 ? 0.35 : 1.15); blast.night = () => shared.uNight.value > 0.5; blast.warm();

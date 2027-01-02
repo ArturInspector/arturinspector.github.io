@@ -138,7 +138,7 @@ export class CarWear {
       const end = d.ahead > 0 ? 'bf' : 'bb';
       if (!this.gone[end]) {
         this.gone[end] = 1;
-        const paint = C.paint, col = Array.isArray(paint) ? new THREE.Color(paint[0], paint[1], paint[2]) : new THREE.Color(0.2, 0.21, 0.22);
+        const paint = C.paint, col = paint?.isColor ? paint.clone() : Array.isArray(paint) ? new THREE.Color(paint[0], paint[1], paint[2]) : new THREE.Color(0.2, 0.21, 0.22);
         const g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.45, metalness: 0.3 }), half = new THREE.Vector3(W * 0.92, 0.11, 0.16);
         const bar = new THREE.Mesh(new THREE.BoxGeometry(half.x * 2, half.y * 2, half.z * 2), mat); bar.castShadow = true; g.add(bar);
         const lip = new THREE.Mesh(new THREE.BoxGeometry(half.x * 1.7, 0.07, 0.2), new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.8 })); lip.position.set(0, -0.12, 0.02); g.add(lip);
@@ -152,7 +152,7 @@ export class CarWear {
       const k = d.left > 0 ? 'dl' : 'dr', out = Math.sign(d.left);
       if (!this.gone[k] && C.hero.doors) {
         this.gone[k] = 1;
-        const paint = C.paint, col = Array.isArray(paint) ? new THREE.Color(paint[0], paint[1], paint[2]) : new THREE.Color(0.2, 0.21, 0.22);
+        const paint = C.paint, col = paint?.isColor ? paint.clone() : Array.isArray(paint) ? new THREE.Color(paint[0], paint[1], paint[2]) : new THREE.Color(0.2, 0.21, 0.22);
         C.hero.doors((this.gone.dl ? 1 : 0) + (this.gone.dr ? 2 : 0));
         const half = new THREE.Vector3(0.05, 0.42, 0.5), g = this._door(out, col);
         const q = new THREE.Quaternion().setFromAxisAngle(v.set(0, 1, 0), C.yaw), cy = Math.cos(C.yaw), sy = Math.sin(C.yaw);

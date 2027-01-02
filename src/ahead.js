@@ -165,19 +165,31 @@ export class Ahead {
 
   note(what) { const n = this.renderer.info.programs.length; (this.log ||= []).push(`${(performance.now() / 1000).toFixed(1)} ${what}, programs ${n}`); }
 
+  // What is left of the city. During the ride: what comes near first, and of that the things that bring a shader nobody has built yet; the
+  // thousandth fence of a known kind costs nothing when it comes into view. When all that is near is ready, the far quarters get their
+  // shaders too, slowly (their pictures only on the way there, video memory is dear): before, they stood still at the border of each quarter.
   async rest() {
-    let left = []; this.scene.traverse((o) => { if (drawn(o) && o.material && !this.built.has(o)) left.push(o); });
-    while (left.length) {
+    let left = [], owed = []; const kinds = new Set(), kind = (o) => this.kindOf(o);
+    this.scene.traverse((o) => { if (drawn(o) && o.material) { if (this.built.has(o)) kinds.add(kind(o)); else left.push(o); } });
+    const pictures = async (list) => { if (this.pictures) for (const x of this.textures(list)) { await uploadPictures(this.renderer, [x]); if (this.playing) await breath(60); } };
+    while (left.length || owed.length) {
       while (this.busy) await breath(100);
-      if (this.playing) await breath(300);
-      const t = performance.now(), near = left.map((o) => [this.far(o), o]).filter((a) => !this.playing || a[0] < AHEAD || (!this.hidden.has(a[1]) && a[0] < NEAR)).sort((a, b) => a[0] - b[0]).slice(0, this.playing ? 6 : 60).map((a) => a[1]);
-      if (!near.length) { await breath(700); continue; }
-      await this.build(near, { room: this.playing ? 1 : this.room });
-      if (this.pictures) for (const x of this.textures(near)) { await uploadPictures(this.renderer, [x]); if (this.playing) await breath(60); }
-      for (const o of near) this.show(o);
-      const gone = new Set(near); left = left.filter((o) => !gone.has(o) && o.parent);
-      if (this.playing) await breath(Math.min(2500, (performance.now() - t) * 3));      // a slow video card gets longer pauses between
+      if (this.playing) await breath(150);
+      const t = performance.now(), play = this.playing, all = left.map((o) => [this.far(o), o, kinds.has(kind(o)) ? 1 : 0]);
+      if (play && owed.length) { const due = owed.filter((o) => this.far(o) < AHEAD).slice(0, 4); if (due.length) { owed = owed.filter((o) => !due.includes(o)); await pictures(due); continue; } }
+      let near = all.filter((a) => !play || a[0] < AHEAD || (!this.hidden.has(a[1]) && a[0] < NEAR)); const far = !near.length;
+      if (far) near = all;
+      if (!near.length) { await breath(1500); continue; }      // only pictures of far places are left
+      near = near.sort((a, b) => (play ? a[2] - b[2] : 0) || a[0] - b[0]).slice(0, play ? (near.some((a) => !a[2]) ? 4 : 24) : 60).map((a) => a[1]);
+      await this.build(near, { room: play ? Math.min(2, this.room >> 2) || 1 : this.room });
+      if (far && play) { if (this.pictures) owed.push(...near); } else await pictures(near);
+      for (const o of near) { this.show(o); kinds.add(kind(o)); }
+      const gone = new Set(near); left = left.filter((o) => !gone.has(o) && o.parent); owed = owed.filter((o) => o.parent);
+      if (play) await breath(Math.min(2500, (performance.now() - t) * 1.5) + (far ? 200 : 0));      // a slow video card gets longer pauses between
+      if (!left.length && !this.told) { this.told = true; this.note('rest: shaders'); }
     }
     this.note('rest'); for (const o of [...this.hidden.keys()]) this.show(o);
   }
+
+  kindOf(o) { return [[o.material].flat().map((m) => m.uuid).join(), o.isInstancedMesh, Boolean(o.instanceColor), o.isSkinnedMesh, o.receiveShadow, o.castShadow, Boolean(o.geometry?.attributes.tangent), o.geometry?.attributes.color?.itemSize].join(); }
 }

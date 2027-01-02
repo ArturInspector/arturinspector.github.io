@@ -220,8 +220,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.85, 0.9), _ts);`)
     chrome(sh, 'vWp', 'vNw', '1.0');
   });
   const glass = patch(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, roughness: 0.05, metalness: 0, envMapIntensity: 1.5 }), 'glass', lit, (sh) => {
-    sh.uniforms.uSnow = snow; sh.uniforms.uNight = night;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform float uSnow;\nuniform float uNight;\n${CAR_GLSL}`).replace('#include <color_fragment>', `#include <color_fragment>
+    sh.uniforms.uSnow = snow; sh.uniforms.uNight = night; sh.uniforms.uCabin = cabinLight;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform float uSnow;\nuniform float uCabin;\nuniform float uNight;\n${CAR_GLSL}`).replace('#include <color_fragment>', `#include <color_fragment>
 float _k = vRM.x;
 if (_k < 0.12) {
   float _ws = smoothstep(0.3, 0.6, vNl.z) * step(0.2, vNl.y);                      // the windscreen is never tinted, the sides often are
@@ -249,6 +249,9 @@ else if (_k > 0.12) {
   vec3 _nearC = (_own * _a0 * (1.0 - _F) + _gm * _F + reflectedLight.directSpecular * (1.0 - _a0)) / max(max(_a1, _sp), 0.02);
   outgoingLight = mix(outgoingLight, _nearC, _gn);
   diffuseColor.a = mix(max(_a0, clamp(max(_rf.r, max(_rf.g, _rf.b)), 0.0, 1.0)), max(_a1, _sp), _gn); }
+#ifdef FLEET_LIT
+if (uCabin > 0.0 && _k < 0.12 && distance(cameraPosition, vWp) < 2.4) diffuseColor.a *= 0.3;      // from the driver's seat a pane is clear
+#endif
 #include <opaque_fragment>`);
   });
   _plateTex ||= plateTexture();

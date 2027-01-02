@@ -2,6 +2,7 @@
 // solved from the domes, the flagpole and the monument (OSM places), so the ground of the photo could be laid out as a plan.
 // Asphalt from Chuy up to the monument, the flag on its real place, flower beds in the shape of horns, two pools of bowls, the
 // round fountain, the curved steps with planters in the south. ?alatoo=0 = the square before.
+import { outline } from './smallCull.js';
 import { skylineData } from './skyline.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -345,6 +346,7 @@ export async function buildAlaToo(builder, holder) {
   const lod = new THREE.LOD(); if (!LITE) lod.addLevel(add(part('ManasBronze'), m.bronze, lod), 0); lod.addLevel(add(part('ManasBronzeFar'), m.bronze, lod), LITE ? 0 : 75); mon.add(lod);
   physics.addBox(mx, mz + 0.35, 4.6, 8.4, 0, 14);
   const bg = part('FountainBowl').clone(); const bi = new THREE.InstancedMesh(bg, m.granite, bowls.length); bowls.forEach(([x, z, k], i) => bi.setMatrixAt(i, new THREE.Matrix4().makeScale(k, k, k).setPosition(x, 0.62, z))); bi.castShadow = bi.receiveShadow = true; bi.name = 'FountainBowls'; bi.computeBoundingSphere(); g.add(bi);
+  { const f = outline(bg, 0.9); if (f) { const whole = bi.geometry; bi.onBeforeRender = (r, sc, cam) => { const b = bi.boundingSphere, q = Math.hypot(cam.position.x - b.center.x - g.position.x, cam.position.z - b.center.z - g.position.z) - b.radius > 30 ? f.geo : whole; if (bi.geometry !== q) bi.geometry = q; }; } }      // from the avenue: the larger faces
 
   for (const [k, list] of Object.entries(P)) { const o = add(mergeGeometries(list.map((q) => (q.index ? q.toNonIndexed() : q))), m[k], g, !['water', 'glass', 'flowers'].includes(k), `AlaToo_${k}`); if (k === 'glass') o.renderOrder = 2; }
   for (const o of spray(shared, jets, sheets, drops)) g.add(o);
