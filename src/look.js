@@ -659,14 +659,15 @@ export class LookSystem {
     const thaw = this.season === 'winter' && !this.snowfall;                  // swept and driven: wet asphalt, slush at the kerb
     if (this.shared?.uThaw) this.shared.uThaw.value = thaw ? 1 : 0;
     const golden = this.goldenNow = Boolean(this.golden && !evening && (FX_CFG.fx || RICH) && !(this.wetness > 0.45) && !this.snowfall);
-    this.clearSunset = golden && this.smog < 0.3 && this.season !== 'winter';   // in winter and smog the sun sinks into haze
+    this.clearSunset = golden && this.smog < 0.3 && (this.season !== 'winter' || !LOOK_CFG.winter.flat);   // in smog the sun sinks into haze (?wsun=0: in winter too)
+    const snowSunset = this.clearSunset && this.snow > 0.3;   // white ground throws the light back: less exposure, blue shade, pink sun
     const frost = this.frost = FX_CFG.yard && this.season === 'winter' && !evening && !this.snowfall && !golden;   // a clear winter day; snowfall is overcast
     const cfg = evening ? LOOK_CFG.evening : golden ? (this.clearSunset ? LOOK_CFG.sunset : LOOK_CFG.golden) : frost ? LOOK_CFG.winter : LOOK_CFG.day;
     const rainDim = (this.wetness > 0.45 || (this.snow > 0.35 && !frost && !golden)) && !evening ? 0.84 : 1.0;
     const overcast = (this.wetness > 0.45 && this.snow < 0.2) || (this.snowfall && this.snow > 0.2);
     const sunDim = overcast ? 0.22 : 1.0;   // rain, snowfall: overcast, the sun barely gets through
     const smogDim = 1.0 - this.smog * 0.14;
-    this.renderer.toneMappingExposure = cfg.exposure * (golden ? 1.0 : frost ? 1.0 + this.snow * 0.06 : 1.0 - this.snow * (this.snowfall ? 0.10 : 0.30));
+    this.renderer.toneMappingExposure = cfg.exposure * (golden ? (snowSunset ? 0.94 : 1.0) : frost ? 1.0 + this.snow * 0.06 : 1.0 - this.snow * (this.snowfall ? 0.10 : 0.30));
     this._sunVec = sunDir(cfg.sunAzDeg, cfg.sunElDeg); this.dull = overcast || (evening && !golden) || this.smog > 1.2;
     if (this.shared?.uSunDir) this.shared.uSunDir.value.copy(this._sunVec);
     // Seasonal sun color (crisp cool winter / golden amber autumn / neutral summer)
@@ -679,16 +680,15 @@ export class LookSystem {
     const clear = evening || golden || frost || overcast ? 0 : 1 - Math.min(1, this.smog), C = LOOK_CFG.day.clear;
     this.renderer.toneMappingExposure *= lerp(1, C.exposure / LOOK_CFG.day.exposure, clear);
     // with the city map on (cityLight.js) the shade under trees and in yards is worked out for its place: the even darkening of all shade steps back
-    const known = cityOn.yes ? 0.7 : 0;
-    this.sunExtra.fill([0, 1, 2].map((i) => { const f = lerp((cfg.fill || [1, 1, 1])[i], C.fill[i], clear); return f + (1 - f) * known; }));
+    this._fill = [0, 1, 2].map((i) => lerp((snowSunset ? [0.56, 0.60, 0.76] : cfg.fill || [1, 1, 1])[i], C.fill[i], clear)); this._shade();
     this.sun.color.setRGB(sr, sg, sb);
     this.sun.intensity = lerp(cfg.sunEnergy, C.sunEnergy, clear) * rainDim * smogDim * sunDim;
     this.hemi.color.setHex(evening ? 0x324166 : (this.snow > 0.35 ? 0xd0dae6 : (rainDim < 1 ? 0x94a8c0 : 0x8ab0e2)));
     this.hemi.groundColor.setHex(evening ? 0x4a3524 : (this.snow > 0.35 ? 0x929cac : 0x5c4f40));
     this.hemi.intensity = evening ? 0.34 : (this.snow > 0.35 ? 0.44 : 0.38);
-    if (frost) { this.hemi.color.setHex(0xd2d2d0); this.hemi.groundColor.setHex(0x9c948a); this.hemi.intensity = 0.95; }
+    if (frost) { this.hemi.color.setHex(cfg.flat ? 0xd2d2d0 : 0xa8c4f4); this.hemi.groundColor.setHex(cfg.flat ? 0x9c948a : 0xb4b8c4); this.hemi.intensity = cfg.hemi; }
     if (golden) { this.hemi.color.setHex(0x9fb0cc); this.hemi.groundColor.setHex(this.snow > 0.35 ? 0x8d8780 : 0x5c4f40); this.hemi.intensity = 0.55; }
-    if (this.clearSunset) { this.hemi.color.setHex(0x8c9fd6); this.hemi.groundColor.setHex(0x7a5a42); this.hemi.intensity = 0.42; }
+    if (this.clearSunset) { this.hemi.color.setHex(0x8c9fd6); this.hemi.groundColor.setHex(snowSunset ? 0xa394b4 : 0x7a5a42); this.hemi.intensity = snowSunset ? 0.34 : 0.42; }
     this.hemi.intensity *= lerp(1, C.hemi, clear);
     const smogFog = golden ? 0 : this.smog;                                  // the golden haze is smog already
     if (this.shared?.uSmog) this.shared.uSmog.value = smogFog;
@@ -707,14 +707,14 @@ export class LookSystem {
     this.bloomPass.strength = cfg.bloomStrength;
     this.bloomPass.threshold = cfg.bloomThreshold;
     this.bloomPass.radius = cfg.bloomRadius;
-    this.lutPass.lut = evening ? this.lutEvening : (golden && !this.clearSunset) || frost ? this.lutPhone : this.lutDay;
+    this.lutPass.lut = evening ? this.lutEvening : (golden && !this.clearSunset) || (frost && cfg.flat) ? this.lutPhone : this.lutDay;
     if (evening && !this.skyEvening) this.loadEvening();
     this.scene.background = (evening && this.skyEvening) || this.skyDay;
     this.scene.backgroundIntensity = (evening ? 1.0 : (rainDim < 1 ? 0.80 : 1.0)) * (1.0 - this.smog * 0.28);
     this.scene.environment = (evening && this.envEvening) || this.envDay;
     this.scene.environmentIntensity = cfg.envIntensity * (1.0 - this.smog * 0.18);
     if (frost && this.skyDay) {
-      if (!this.skyFrost) { this.skyFrost = this._back(winterSky(this._sunVec)); this.envFrost = this._once(winterSky(this._sunVec, 0.62)); }
+      if (!this.skyFrost) { this.skyFrost = this._back(winterSky(this._sunVec)); this.envFrost = this._once(winterSky(this._sunVec, cfg.flat ? 0.62 : 0.42)); }
       this.scene.background = this.skyFrost; this.scene.environment = this.envFrost;
     }
     if (this.clearSunset) {
@@ -728,6 +728,7 @@ export class LookSystem {
       this.scene.environment = this[key]; this.scene.backgroundIntensity = 1; this.scene.environmentIntensity = cfg.envIntensity;
     }
     const d = golden ? 120 : frost ? 100 : this.highQuality ? 66 : 52, sc = this.sun.shadow.camera;   // low sun: long shadows need a wider box
+    this.sun.shadow.radius = frost && !cfg.flat ? 1.1 : 2.0;   // the grain of soft edges shows on white
     if (sc.right !== d) { sc.left = sc.bottom = -d; sc.right = sc.top = d; sc.updateProjectionMatrix(); }
     this._lastSunX = 1e9;
     this.sunExtra.reset();
@@ -785,8 +786,15 @@ export class LookSystem {
     this.resize(window.innerWidth, window.innerHeight);
   }
 
+  // among the low houses of the suburbs the city map finds open sky everywhere: there the even darkening comes back (openLand: 0 city, 1 suburb)
+  _shade(open = this._open || 0) {
+    const known = cityOn.yes ? 0.7 * (1 - open) : 0; this._open = open;
+    this.sunExtra.fill(this._fill.map((f) => f + (1 - f) * known));
+  }
+
   update(dt, focusPos) {
     this._sharedTime.value += dt;
+    const open = this.openLand?.(focusPos.x, focusPos.z) ?? 0; if (Math.abs(open - (this._open || 0)) > 0.01) this._shade(open);
     // mountain air: the higher the camera, the further one sees
     this.fog.density = this._fogBase * (1 - 0.62 * Math.min(1, Math.max(0, camHeight() - 190 + this.camera.position.y * 0.5) / 260));
     this.sunExtra.follow(focusPos.x, focusPos.z, this._sunVec); this.sunExtra.drift(this.dull ? 0 : this.season === 'winter' ? 0.3 : 0.42);

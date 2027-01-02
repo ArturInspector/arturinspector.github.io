@@ -227,7 +227,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.62, 0.50, 0.14), vec3(0.56, 
 if (uSnow > 0.5 && _leaf > 0.3) {      // the picture has summer leaves: in winter a thin grey-brown crown with snow on some twigs
   float _tw = fract(sin(dot(floor(vMapUv * vec2(46.0, 60.0)), vec2(127.1, 311.7)) + vTreeId * 40.0) * 43758.5);
   if (_tw < 0.40) discard;
-  diffuseColor.rgb = mix(vec3(0.125, 0.108, 0.095) * (0.7 + 2.0 * _lum), vec3(0.44, 0.48, 0.54), smoothstep(0.62, 1.0, _tw) * 0.75);
+  diffuseColor.rgb = mix(vec3(0.125, 0.108, 0.095) * (0.7 + 2.0 * _lum), vec3(0.80, 0.83, 0.89), smoothstep(0.58, 0.95, _tw) * 0.85);
 }`);
   };
   return { geometry: geo, material: mat };

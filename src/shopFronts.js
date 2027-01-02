@@ -242,7 +242,7 @@ void front(out vec3 alb, out float ro, out float me, out vec3 em, inout vec3 n) 
     if (dr > 0.5) { float hx = sd < 0.5 ? s.x - 0.07 : 0.07; float hd = step(abs(p.x - hx), 0.016) * step(abs(p.y - 1.05), 0.17); alb = mix(alb, vec3(0.45), hd); em *= 1.0 - hd; }
   }
   if (k != ${GLASS} && k != ${LAMP} && k != ${ART}) { alb *= mix(1.0, 0.84 + 0.22 * grime, 0.8); alb = mix(alb, alb * vec3(0.66, 0.62, 0.57), low * 0.6 * step(an.y, 0.5)); }
-  if (uSnow > 0.0 && vNW.y > 0.6 && k != ${BARS}) { float sn = smoothstep(0.25, 0.55, vnoise(vWP.xz * 3.0) + 0.25) * (k == ${STEP} ? 0.55 : 0.95) * uSnow; alb = mix(alb, vec3(0.80, 0.82, 0.86), sn); ro = mix(ro, 0.95, sn); me *= 1.0 - sn; }
+  if (uSnow > 0.0 && vNW.y > 0.6 && k != ${BARS}) { float sn = smoothstep(0.25, 0.55, vnoise(vWP.xz * 3.0) + 0.25) * (k == ${STEP} ? 0.55 : 0.95) * uSnow; alb = mix(alb, vec3(0.87, 0.89, 0.93), sn); ro = mix(ro, 0.95, sn); me *= 1.0 - sn; }
 }
 `;
 

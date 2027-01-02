@@ -41,7 +41,7 @@ function solidMaterial(shared) {
       .replace('#include <color_fragment>', `#include <color_fragment>
   vec2 su = vec2(vSW.x + vSW.z, vSW.y);
   diffuseColor.rgb *= (0.9 + 0.17 * fbm(su * vec2(0.35, 0.22))) * (1.0 - 0.10 * smoothstep(0.5, 0.9, vnoise(vec2(su.x * 3.0, su.y * 0.12))));
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.54, 0.60), uSnow * smoothstep(0.4, 0.7, vSU));`);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), uSnow * smoothstep(0.4, 0.7, vSU));`);
   };
   return m;
 }
@@ -62,7 +62,7 @@ function groundMaterial(shared) {
     float j = 1.0 - smoothstep(0.03, 0.06 + px * 2.0, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
     gc = mix(vec3(0.36, 0.33, 0.30), vec3(0.43, 0.36, 0.32), h21(floor(q) + 2.0)) * (0.8 + 0.35 * gn); gc *= 1.0 - 0.45 * j * clamp(1.3 - px * 9.0, 0.0, 1.0);
   } else gc = mix(vec3(0.17, 0.115, 0.07), vec3(0.26, 0.185, 0.12), vnoise(vGU * 5.0)) * (0.8 + 0.4 * vnoise(vGU * 23.0));
-  gc *= 1.0 - 0.35 * uWetness; gc = mix(gc, vec3(0.50, 0.54, 0.60), uSnow * 0.92);
+  gc *= 1.0 - 0.35 * uWetness; gc = mix(gc, vec3(0.87, 0.89, 0.93), uSnow * 0.92);
   diffuseColor.rgb = gc;`);
   };
   return m;

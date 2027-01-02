@@ -107,7 +107,7 @@ function thujas({ d, root, b, fields }) {
       .replace('#include <color_fragment>', `#include <color_fragment>
 float tn = tH(vT * vec3(34.0, 22.0, 34.0)) * 0.6 + tH(vT * vec3(13.0, 9.0, 13.0)) * 0.4;
 diffuseColor.rgb = mix(vec3(0.018, 0.045, 0.014), vec3(0.075, 0.135, 0.040), tn);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.66, 0.72), uSnow * step(0.45, tn) * 0.8);`);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), uSnow * step(0.45, tn) * 0.8);`);
   };
   fields.push(new Field(root, 'Thuja', M, [{ parts: [{ geometry: shape(11, 9), material: mat }], maxDist: 60, castShadow: true }, { parts: [{ geometry: shape(6, 4), material: mat }], maxDist: 420 }], { step: 8 }));
 }

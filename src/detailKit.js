@@ -154,7 +154,7 @@ else if (vSf == 2.0) {
   dC *= 0.94 + 0.08 * dn(vWp * 40.0); dR = 0.95;
 }
 else dC *= 0.8 + 0.35 * dn(vWp * 6.0);
-dC = mix(dC, vec3(0.62, 0.66, 0.72), uSnow * smoothstep(0.55, 0.85, vUp) * step(vSf, 1.5));
+dC = mix(dC, vec3(0.87, 0.89, 0.93), uSnow * smoothstep(0.55, 0.85, vUp) * step(vSf, 1.5));
 diffuseColor.rgb = dC;`)
       // the kit gives every point its outward normal, so the winding does not matter: only what is really seen from behind turns
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal); if (dot(normal, normalize(vViewPosition)) < -0.12) normal = -normal; nonPerturbedNormal = normal;')

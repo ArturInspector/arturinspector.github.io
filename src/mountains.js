@@ -103,7 +103,7 @@ function rangeMaterial(sat, relief, kind, shared) {
         snow *= mix(1.0, 0.86, smoothstep(0.35, 0.60, steep) * step(uSnow, 0.4));
         snow *= smoothstep(-1700.0, -900.0, y - line);
         snow = max(snow * (1.0 - 0.6 * kind.r), smoothstep(0.3, 0.7, kind.b));
-        col = mix(col, mix(vec3(0.80, 0.85, 0.92), vec3(0.62, 0.68, 0.78), smoothstep(0.1, 0.8, uSnow)), snow);
+        col = mix(col, mix(vec3(0.80, 0.85, 0.92), vec3(0.80, 0.85, 0.93), smoothstep(0.1, 0.8, uSnow)), snow);
 
         col *= hillLight(n, uSunDir, uNight);
         col = rangeAir(col, length(vWorld - cameraPosition), y, uNight, normalize(vWorld - cameraPosition));

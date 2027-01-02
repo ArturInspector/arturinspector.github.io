@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { clad } from './cladding.js';
 import { WASH, WASH_PARS, washUniforms } from './wallWash.js';
 
-const GLOW = `{ float a = P.x, h = vW.y - uClad4.z; vec3 n = cN; ${WASH} }`;
+export const GLOW = `{ float a = P.x, h = vW.y - uClad4.z; vec3 n = cN; ${WASH} }`;
 
 const MARBLE = { w: 1.2, h: 0.6, shift: 0.5, joint: 0.003, bevel: 0.009, dark: 0.42, tones: [0xd2cfc6, 0xe2dfd7, 0xc0bdb5], rare: 0.05, grain: 0.10, gloss: [0.30, 0.52], tilt: 0.014, streak: 0.35, bounce: 0.10,
   code: 'if (s1 > 0.0) { float vn = vnoise(P * 2.1 + 3.0 * vnoise(P * 0.9 + k * 30.0) + k * 50.0); c *= 1.0 - 0.13 * s1 * (1.0 - smoothstep(0.0, 0.06, abs(vn - 0.5))); }' };

@@ -238,7 +238,7 @@ function patch(mat, shared, key, color, rough = '') {
   };
   return mat;
 }
-const SNOW = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.66, 0.72), uSnow * smoothstep(0.5, 0.9, vUp) * 0.92);';
+const SNOW = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), uSnow * smoothstep(0.5, 0.9, vUp) * 0.92);';
 const WALL_GLSL = `
 { vec3 c = diffuseColor.rgb; vec2 f = vFa; float px = max(fwidth(f.x) + fwidth(f.y), 0.0005), near = 1.0 - smoothstep(0.03, 0.14, px);
   if (vK < 2.5) {
@@ -305,7 +305,7 @@ function buildFirs(g, physics, shared) {
   mat.customProgramCacheKey = () => 'rz-fir';
   mat.onBeforeCompile = (s) => {
     s.uniforms.uSnow = shared.uSnow;
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.64, 0.70), uSnow * 0.55 * smoothstep(0.55, 0.95, vColor.r));')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), uSnow * 0.55 * smoothstep(0.55, 0.95, vColor.r));')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');       // both sides of a bough are lit alike
   };
   const src = B.mesh(mat, 'x', true), wood = new THREE.CylinderGeometry(0.03, 0.2, H - 0.4, 8).translate(0, H / 2 - 0.2, 0);

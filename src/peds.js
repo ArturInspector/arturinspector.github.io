@@ -390,6 +390,7 @@ export class Crowd {
     if (p.near) { p.near.holder.visible = false; p.m.nearFree.push(p.near); p.near = null; }
     if (q.act) { const L = this.models.filter((m) => m.clips.pedal && (!q.sex || m.def.sex === q.sex)); if (!L.length) return false; p.m = L[this.rng.int(0, L.length - 1)]; this._dress(p); if (q.h) p.h = q.h * (q.exact ? 1 : 0.96 + this.rng.next() * 0.08); }
     else if (q.kind === 'sit') { const L = this.sitReal.length ? this.sitReal : this.sitModels; if (!L.length) return false; p.m = L[this.rng.int(0, L.length - 1)]; if (p.m.def.rb) { p.hat.w = 0; p.puff = 0; } this._dress(p); }
+    else if (q.sex) { const S = this.models.filter((m) => m.def.sex === q.sex && m.def.tex), A = q.as ? S.filter((m) => q.as.includes(m.def.id)) : S, L = A.length ? A : S; if (L.length) { p.m = L[this.rng.int(0, L.length - 1)]; this._dress(p); } }   // a bride and a groom
     p.follow = null; p.e = null; p.bench = q; q.used = 1; p.fixed = Boolean(q.still);
     if (q.cup) { p.cupT = this.rng.next() * 9; p.over = (s, o) => bend(s, o, (L) => L.sip(this._now + o.cupT)); }      // limbs.js: a cup goes up to the mouth now and then
     if (q.kalpak) p.kalpak = true;
@@ -1374,7 +1375,7 @@ ${m.def.rb ? RB_VERT('uTop', 'uBot', 'uHat', m) : `vColor.rgb = pedTint(color.rg
       if (p.d > RECYCLE_FAR) this._spawn(p, cx, cz, false);
       p.vis = Boolean(p.rag) || this._inView(p.x, p.z, cam);
       if (this.realModels.length && p.mode !== 'sit' && !p.rag && !p.pose && p.mode !== 'act') {
-        if (!p.m.def.tex && p.d < SWAP_IN && (!p.vis || p.d < NEAR_R + 3)) this._setModel(p, this._pickReal(p));
+        if (p.bench?.sex) { /* the bride stays the bride */ } else if (!p.m.def.tex && p.d < SWAP_IN && (!p.vis || p.d < NEAR_R + 3)) this._setModel(p, this._pickReal(p));
         else if (p.m.def.tex && p.d > SWAP_OUT && !p.vis && this.lowModels.length) this._setModel(p, this.lowModels[this.rng.int(0, this.lowModels.length - 1)]);
       }
     }

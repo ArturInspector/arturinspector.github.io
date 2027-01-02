@@ -118,7 +118,7 @@ void panelKit(out vec3 alb, out float rough, out vec3 nW) {
     }
   }
   nW = normalize(nW);
-  if (N.y > 0.5) { alb = mix(alb, vec3(0.50, 0.54, 0.60), uSnow * 0.95); rough = mix(rough, 0.9, uSnow); }
+  if (N.y > 0.5) { alb = mix(alb, vec3(0.87, 0.89, 0.93), uSnow * 0.95); rough = mix(rough, 0.9, uSnow); }
 }
 `;
 

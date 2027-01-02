@@ -52,7 +52,7 @@ function dress(m, shared, glow = 0) {
     s.uniforms.uSnow = shared.uSnow; s.uniforms.uNight = shared.uNight;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUp; varying float vOpen;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvUp = objectNormal.y; vOpen = step(3.0, position.y);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow, uNight; varying float vUp; varying float vOpen;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.87, 0.89), uSnow * vOpen * smoothstep(0.35, 0.7, vUp));')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), uSnow * vOpen * smoothstep(0.35, 0.7, vUp));')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${glow ? '\ntotalEmissiveRadiance *= uNight;' : ''}`);
   };
   return m;

@@ -192,7 +192,7 @@ if (uSnow > 0.01) {
   float _film = clamp((1.0 - smoothstep(0.28, 1.05, vVp.y + (_dn - 0.5) * 0.35)) * 0.88 + 0.16 * _dn, 0.0, 0.92) * (1.0 - _isGlass * 0.75) * uSnow;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.215, 0.185, 0.150) * (0.75 + 0.4 * _dn), _film); _carDirt = _film;
   float _sn = smoothstep(0.62, 0.93, vVn.y) * smoothstep(1.15, 1.45, vVp.y + _dn * 0.12) * uSnow * 0.95;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.85, 0.90), _sn);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), _sn);
 }`,
       ).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.93, _carDirt);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - _carDirt;');
   };

@@ -128,7 +128,7 @@ vRib = ${ribs ? 'position.x * length(instanceMatrix[0].xyz)' : 'uv.x'};`);
       .replace('#include <color_fragment>', `#include <color_fragment>
 float _rw = fwidth(vRib);
 diffuseColor.rgb *= 1.0 - ${ribs ? '0.34' : '0.22'} * smoothstep(0.35, 0.05, abs(fract(vRib / ${ribs ? '0.2' : '0.45'}) - 0.5)) * smoothstep(0.12, 0.03, _rw);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.54, 0.60), uSnow * smoothstep(0.3, 0.6, vUp));`);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), uSnow * smoothstep(0.3, 0.6, vUp));`);
   };
   return mat;
 }

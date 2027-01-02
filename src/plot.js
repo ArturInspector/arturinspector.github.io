@@ -63,13 +63,14 @@ export class Plot {
   fir(x, z, h) { this.firs.push([x, z, h]); this.b.physics.addCircle(x, z, 0.35, 6); }
 
   // the last word: meshes, grass map, floor for the feet
-  finish(root, { pave = [0x9a9a96, 0xb4b3ad, 0x7e7e7b], axis = null, w = 0.6, h = 0.3, gloss = [0.5, 0.75], grain = 0.9, rose = null, glow = '', bare = false } = {}) {
+  finish(root, { pave = [0x9a9a96, 0xb4b3ad, 0x7e7e7b], axis = null, w = 0.6, h = 0.3, gloss = [0.5, 0.75], grain = 0.9, rose = null, glow = '', bare = false, more = '' } = {}) {
     const { b, y, ring } = this, shared = b.shared, sq = squareMaterials(shared), add = (sk, mat, name, shadow = true) => { if (sk.empty) return null; const m = sk.mesh(mat, `Plot_${this.name}_${name}`, shadow); root.add(m); return m; };
     // slabs in blocks of two tones; the main walk has its own colour and dark cross lines
     const code = `{ vec2 g2 = mod(floor(vW.xz / vec2(2.4, 1.2)), 211.0); float dk = step(0.62, h21(g2 + 2.0)); c *= mix(1.0, 0.84, dk * near);
 ${axis ? `float ax = step(abs(vW.x - ${axis.x.toFixed(2)}), ${axis.w.toFixed(2)}) * step(${axis.z0.toFixed(1)}, vW.z) * step(vW.z, ${axis.z1.toFixed(1)}); c *= mix(vec3(1.0), ${rose ? `vec3(${rose.join(', ')})` : 'vec3(0.86, 0.88, 0.92)'}, ax);
 float ln = abs(fract(vW.z / 6.0) - 0.5) * 6.0, le = abs(abs(vW.x - ${axis.x.toFixed(2)}) - ${(axis.w - 0.45).toFixed(2)}); c *= 1.0 - 0.38 * ax * max(1.0 - smoothstep(0.28, 0.30 + a, ln), 1.0 - smoothstep(0.28, 0.30 + a, le));` : ''}
-c *= 0.86 + 0.2 * smoothstep(0.25, 0.7, fbm3(vW.xz * 0.12)); c = mix(c, c * vec3(0.72, 0.68, 0.62), smoothstep(0.62, 0.86, vnoise(vW.xz * 0.9)) * 0.35); }`;
+c *= 0.86 + 0.2 * smoothstep(0.25, 0.7, fbm3(vW.xz * 0.12)); c = mix(c, c * vec3(0.72, 0.68, 0.62), smoothstep(0.62, 0.86, vnoise(vW.xz * 0.9)) * 0.35); }
+${more}`;   // more: shade at the foot of walls (placeKit.js footShade)
     const floor = new Skin(), P = clad(shared, `plot-${this.name}`, { w, h, tones: pave, rare: 0.08, grain, gloss, tilt: 0.02, streak: 0, bounce: 0, code, glow }), K = clad(shared, 'plot-kerb', { w: 0.9, h: 0.6, tones: [0x9b9892, 0xb9b6af, 0x86837d], grain: 0.9, gloss: [0.5, 0.7], streak: 0 });
     if (!bare) { flat(floor, ring, y, [...this.lawns, ...this.holes]); add(floor, P, 'Paving', false); band(this.kerb, ring, -0.06, y + 0.004); }   // bare: beds and trees on ground that is there already
     add(this.kerb, K, 'Kerbs'); add(this.basin, K, 'Basin', false); add(this.soil, sq.flowers, 'Flowers', false); add(this.leaf, sq.leaf, 'Hedges'); add(this.water, sq.water, 'Water', false);

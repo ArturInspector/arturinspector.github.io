@@ -1127,7 +1127,7 @@ void pubWall(out vec3 alb, out float rough, out float metal, out vec3 nW, out ve
   if (side && (k <= 2 || k == 6) && part == 0) msAge(alb, uv, gy, 0.35 + 0.55 * dirt);
   else if (wallish) alb *= mix(vec3(0.78, 0.73, 0.66), vec3(1.0), smoothstep(0.0, 1.0, gy + 0.5 * vnoise(uv * vec2(3.0, 0.5))));
   float sn = uSnow * smoothstep(0.5, 0.8, N.y);
-  alb = mix(alb, vec3(0.50, 0.54, 0.60), sn); rough = mix(rough, 0.9, sn);
+  alb = mix(alb, vec3(0.87, 0.89, 0.93), sn); rough = mix(rough, 0.9, sn);
   nW = normalize(T * tn.x + B * tn.y + N * tn.z);
 }
 `;
@@ -1313,7 +1313,7 @@ function roofMaterial(shared) {
     else if (k == 2) { float w = fwidth(vRU.x), rib = 1.0 - smoothstep(0.02, 0.035 + w, abs(fract(vRU.x / 0.55) - 0.5) * 0.55); diffuseColor.rgb *= (0.84 + 0.3 * n) * (1.0 - 0.38 * rib * clamp(1.3 - w * 5.0, 0.0, 1.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.23, 0.10, 0.05), smoothstep(0.62, 0.85, fbm(vRW.xz * 0.7 + 9.0)) * 0.55); pRf = 0.55; }
     else if (k == 1) { diffuseColor.rgb *= 0.9 + 0.15 * n; pRf = 0.5; }
     else diffuseColor.rgb *= 0.85 + 0.2 * n;
-    float sn = uSnow * smoothstep(0.35, 0.7, vUpN); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.54, 0.60), sn); }`)
+    float sn = uSnow * smoothstep(0.35, 0.7, vUpN); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), sn); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = pRf;');
   };
   return m;

@@ -25,6 +25,8 @@ export class Ahead {
     const p = this._p ||= new THREE.Vector3(); p.copy(s.center).applyMatrix4(o.matrixWorld); return Math.max(0, p.distanceTo(from) - s.radius * o.matrixWorld.getMaxScaleOnAxis());
   }
 
+  size(o) { const s = o.isInstancedMesh ? o.boundingSphere : o.boundingSphere || o.geometry?.boundingSphere; return o.isSkinnedMesh || !(s?.radius > 0) ? 0 : s.radius; }
+
   // everything near that is in the picture when the camera stands as it stands now; wide: and a good deal to the sides
   seen(wide = false, out = new Set()) {
     const { scene } = this, camera = wide ? this.camera.clone() : this.camera;
@@ -165,31 +167,33 @@ export class Ahead {
 
   note(what) { const n = this.renderer.info.programs.length; (this.log ||= []).push(`${(performance.now() / 1000).toFixed(1)} ${what}, programs ${n}`); }
 
-  // What is left of the city. During the ride: what comes near first, and of that the things that bring a shader nobody has built yet; the
-  // thousandth fence of a known kind costs nothing when it comes into view. When all that is near is ready, the far quarters get their
-  // shaders too, slowly (their pictures only on the way there, video memory is dear): before, they stood still at the border of each quarter.
+  // What the eye misses goes first: the queue also holds hundreds of things that are seen already and only need their turn, and the walls of a
+  // house waited behind them for minutes. Things whose materials are all ready by now need no work at all: they are shown at once, a few at a time.
   async rest() {
-    let left = [], owed = []; const kinds = new Set(), kind = (o) => this.kindOf(o);
-    this.scene.traverse((o) => { if (drawn(o) && o.material) { if (this.built.has(o)) kinds.add(kind(o)); else left.push(o); } });
-    const pictures = async (list) => { if (this.pictures) for (const x of this.textures(list)) { await uploadPictures(this.renderer, [x]); if (this.playing) await breath(60); } };
-    while (left.length || owed.length) {
+    let left = []; this.scene.traverse((o) => { if (drawn(o) && o.material && !this.built.has(o)) left.push(o); });
+    const ready = new WeakSet(), mats = (o) => [o.material].flat(), sent = (t) => this.renderer.properties.get(t).__version === t.version;
+    this.scene.traverse((o) => { if (this.built.has(o)) for (const m of mats(o)) ready.add(m); });
+    const asked = new WeakSet(), known = new WeakSet(); this.scene.traverse((o) => { if (this.built.has(o)) for (const m of mats(o)) known.add(m); });
+    while (left.length) {
       while (this.busy) await breath(100);
-      if (this.playing) await breath(150);
-      const t = performance.now(), play = this.playing, all = left.map((o) => [this.far(o), o, kinds.has(kind(o)) ? 1 : 0]);
-      if (play && owed.length) { const due = owed.filter((o) => this.far(o) < AHEAD).slice(0, 4); if (due.length) { owed = owed.filter((o) => !due.includes(o)); await pictures(due); continue; } }
-      let near = all.filter((a) => !play || a[0] < AHEAD || (!this.hidden.has(a[1]) && a[0] < NEAR)); const far = !near.length;
-      if (far) near = all;
-      if (!near.length) { await breath(1500); continue; }      // only pictures of far places are left
-      near = near.sort((a, b) => (play ? a[2] - b[2] : 0) || a[0] - b[0]).slice(0, play ? (near.some((a) => !a[2]) ? 4 : 24) : 60).map((a) => a[1]);
-      await this.build(near, { room: play ? Math.min(2, this.room >> 2) || 1 : this.room });
-      if (far && play) { if (this.pictures) owed.push(...near); } else await pictures(near);
-      for (const o of near) { this.show(o); kinds.add(kind(o)); }
-      const gone = new Set(near); left = left.filter((o) => !gone.has(o) && o.parent); owed = owed.filter((o) => o.parent);
-      if (play) await breath(Math.min(2500, (performance.now() - t) * 1.5) + (far ? 200 : 0));      // a slow video card gets longer pauses between
-      if (!left.length && !this.told) { this.told = true; this.note('rest: shaders'); }
+      const list = left.map((o) => { const d = this.far(o), miss = this.hidden.has(o); return [d + (miss ? -Math.min(150, this.size(o) * 4) : 1e5), o, d < (miss ? AHEAD : NEAR)]; }).filter((a) => !this.playing || a[2]).sort((a, b) => a[0] - b[0]);      // walls before people and benches
+      const free = list.filter(([, o]) => this.hidden.has(o) && mats(o).every((m) => ready.has(m))).slice(0, 16).map((a) => a[1]);
+      if (free.length) { for (const o of free) { this.built.add(o); this.show(o); } const gone = new Set(free); left = left.filter((o) => !gone.has(o)); await breath(this.playing ? 120 : 0); continue; }
+      if (this.playing) await breath(300);
+      const t = performance.now(), near = list.slice(0, this.playing ? 6 : 60).map((a) => a[1]);
+      if (!near.length) {
+        // all that is near is ready: the far quarters get their shaders meanwhile, two of an unknown kind at a time, or the picture stood still at
+        // the border of each. They stay in the queue: their own pictures are sent on the way there, video memory is dear.
+        const far = this.playing ? left.filter((o) => !asked.has(o) && !mats(o).every((m) => known.has(m))).slice(0, 2) : [];
+        if (far.length) { await this.build(far, { room: Math.min(2, this.room >> 2) || 1 }); for (const o of far) { asked.add(o); for (const m of mats(o)) known.add(m); } }
+        await breath(far.length ? 200 + Math.min(2000, (performance.now() - t) * 1.5) : 700); continue;
+      }
+      const n = await this.build(near, { room: this.playing ? 1 : this.room }); let sends = 0;
+      if (this.pictures) for (const x of this.textures(near)) { if (sent(x)) continue; sends++; await uploadPictures(this.renderer, [x]); if (this.playing) await breath(60); }
+      for (const o of near) { this.show(o); for (const m of mats(o)) ready.add(m); }
+      const gone = new Set(near); left = left.filter((o) => !gone.has(o) && o.parent);
+      if (this.playing && (n || sends)) await breath(Math.min(list.some((a) => a[0] < 1e5) ? 700 : 2500, (performance.now() - t) * 3));      // a slow video card gets longer pauses between, short ones while a wall is missing
     }
     this.note('rest'); for (const o of [...this.hidden.keys()]) this.show(o);
   }
-
-  kindOf(o) { return [[o.material].flat().map((m) => m.uuid).join(), o.isInstancedMesh, Boolean(o.instanceColor), o.isSkinnedMesh, o.receiveShadow, o.castShadow, Boolean(o.geometry?.attributes.tangent), o.geometry?.attributes.color?.itemSize].join(); }
 }

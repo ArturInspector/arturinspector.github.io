@@ -4,6 +4,7 @@ import { poleAds } from './poleAds.js';
 import { busy } from './busy.js';
 import { lots } from './lots.js';
 import { greenery, GREEN } from './greenery.js';
+import { outerList } from './outerLife.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Field } from './field.js';
 import { lighter } from './lod.js';
@@ -133,13 +134,18 @@ export function board(kind, shared) {
 }
 
 // roughness and metal lie in the uv of the small models; metal above 1 is a lamp: it burns from dusk, 2 is a bulb, 1.2 embers
-const NIGHT = { value: 0 }; let night = NIGHT, clock = { value: 0 };
-export const lights = (shared) => { night = shared.uNight || NIGHT; clock = shared.uTime || clock; };
+const NIGHT = { value: 0 }; let night = NIGHT, clock = { value: 0 }, white = { value: 0 };
+export const lights = (shared) => { night = shared.uNight || NIGHT; clock = shared.uTime || clock; white = shared.uSnow || white; };
 export const vertexMat = () => {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.defines = { ...m.defines, USE_UV: '' }; m.customProgramCacheKey = () => 'street-life';
   m.onBeforeCompile = (s) => {
-    s.uniforms.uNight = night; s.uniforms.uTime = clock; s.vertexShader = WEAR.vertex(s.vertexShader);
-    s.fragmentShader = WEAR.fragment(s.fragmentShader).replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = min(1.0, mod(vUv.x, 2.0) + wrRough);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vUv.y > 1.05 ? 0.0 : vUv.y * (1.0 - min(1.0, wrRough * 2.0));').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * max(0.0, vUv.y - 1.05) * (0.12 + 5.0 * uNight);');
+    s.uniforms.uNight = night; s.uniforms.uTime = clock; s.uniforms.uSnow = white; s.vertexShader = WEAR.vertex(s.vertexShader);
+    s.fragmentShader = WEAR.fragment(s.fragmentShader).replace('#include <common>', '#include <common>\nuniform float uNight, uSnow;').replace('#include <roughnessmap_fragment>', `float stSn = 0.0;
+if (uSnow > 0.01 && vUv.x < 1.5) {   // on awnings, roofs and slabs; the counters under a roof stay clean
+  stSn = uSnow * smoothstep(0.45, 0.75, abs(normalize(vOn).y)) * (vOn.y * (gl_FrontFacing ? 1.0 : -1.0) > 0.0 ? 1.0 : 0.0) * max(smoothstep(1.9, 2.1, vOb.y), smoothstep(0.30, 0.22, vOb.y)) * 0.94;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), stSn);
+}
+float roughnessFactor = mix(min(1.0, mod(vUv.x, 2.0) + wrRough), 0.95, stSn);`).replace('#include <metalnessmap_fragment>', 'float metalnessFactor = (vUv.y > 1.05 ? 0.0 : vUv.y * (1.0 - min(1.0, wrRough * 2.0))) * (1.0 - stSn);').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * max(0.0, vUv.y - 1.05) * (0.12 + 5.0 * uNight);');
   };
   return m;
 };
@@ -176,13 +182,13 @@ const STALLS = [
 const RATE = { primary: 25, secondary: 28, tertiary: 42, residential: 90, living_street: 90, unclassified: 80 };
 
 export class Dressing {
-  constructor({ scene, physics, data, builder, shared, loader, lamps, hedges, yards }) { Object.assign(this, { physics, data, builder, shared, loader, lamps, hedges, yards }); this.root = new THREE.Group(); this.root.name = 'Dressing'; scene.add(this.root); this.summer = new THREE.Group(); this.root.add(this.summer); this.stats = {}; }
+  constructor({ scene, physics, data, builder, shared, loader, lamps, hedges, yards, outer }) { Object.assign(this, { physics, data, builder, shared, loader, lamps, hedges, yards, outer }); this.root = new THREE.Group(); this.root.name = 'Dressing'; scene.add(this.root); this.summer = new THREE.Group(); this.root.add(this.summer); this.stats = {}; }
 
   async build() {
     const lists = this._set(), F = (name, parts, list, far, tall = 60) => {
       if (!list.length) return;
       const M = new Float32Array(list.length * 16), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1);
-      list.forEach(([x, z, yaw], i) => m.compose(p.set(x, SIDEWALK_Y, z), q.setFromAxisAngle(up, yaw), s).toArray(M, i * 16));
+      list.forEach(([x, z, yaw, , y = SIDEWALK_Y], i) => m.compose(p.set(x, y, z), q.setFromAxisAngle(up, yaw), s).toArray(M, i * 16));
       this.builder.lodSets.push(new Field(/terrace|_summer/.test(name) ? this.summer : this.root, name, M, [{ parts: parts[0], maxDist: tall, castShadow: true }, { parts: parts[1] || parts[0], maxDist: far }], { step: 6 }));
       this.stats[name] = list.length;
     };
@@ -194,7 +200,7 @@ export class Dressing {
     this.posts = [];
     if (new URLSearchParams(location.search).get('busy') !== '0') busy(this, F, mat, lists);
     const way = new URLSearchParams(location.search).get('lots');
-    if (this.yards && way !== '0') this.lots = lots(this, F, mat, lists, way === 'new' ? null : await fetch('/web-assets/uptown/lots.json').then((r) => (r.ok ? r.json() : null)).catch(() => null));
+    if (this.yards && way !== '0') this.lots = lots(this, F, mat, lists, ...await Promise.all([way === 'new' ? null : fetch('/web-assets/uptown/lots.json').then((r) => (r.ok ? r.json() : null)).catch(() => null), outerList()]));
     const get = async (url) => {
       const g = await this.loader.loadAsync(url), parts = []; g.scene.updateMatrixWorld(true);
       const lo = new THREE.Box3().setFromObject(g.scene).min.y;

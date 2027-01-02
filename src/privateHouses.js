@@ -268,7 +268,7 @@ void pvSurface(out vec3 c, out float rough, out float metal, out vec3 em) {
   }
   float up = type >= 10 ? (gl_FrontFacing ? n.y : -1.0) : n.y;
   float sn = uSnow * smoothstep(0.35, 0.65, up) * smoothstep(0.10, 0.45, vnoise(vW.xz * 0.7) * 0.5 + uSnow * 0.6);
-  c = mix(c, vec3(0.50, 0.54, 0.60), sn); rough = mix(rough, 0.95, sn); metal *= 1.0 - sn;
+  c = mix(c, vec3(0.87, 0.89, 0.93), sn); rough = mix(rough, 0.95, sn); metal *= 1.0 - sn;
 }
 `;
 
@@ -317,7 +317,7 @@ flat varying float vMode;
 flat varying float vR;`)
       .replace('#include <color_fragment>', `vec3 pE = vec3(0.0); float pR = 0.62; diffuseColor.rgb = vC;
 if (vMode == 2.0) { diffuseColor.rgb = pvPane(vP, vR, 1.0, uNight, pE); pR = 0.07; }
-else diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.54, 0.60), uSnow * smoothstep(0.5, 0.8, normalize(vNw).y) * 0.9);`)
+else diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), uSnow * smoothstep(0.5, 0.8, normalize(vNw).y) * 0.9);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = pR;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += pE;');
   };

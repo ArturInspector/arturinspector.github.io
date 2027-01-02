@@ -9,6 +9,7 @@ import { buildRazzakova, onRazzakovaRoad } from './razzakova.js';
 import { ALATOO, buildAlaToo, worldMat } from './alatoo.js';
 import { SKYLINE, buildFoothills, buildSites } from './skyline.js';
 import { buildMuseum } from './museum.js';
+import { buildSights } from './sights.js';
 import { buildCircus } from './circus.js';
 import { buildVictory } from './victory.js';
 import { ringZone } from './ringGround.js';
@@ -1043,7 +1044,7 @@ vSnNorm = normalize(mat3(modelMatrix) * _snn);`,
 if (uSnow > 0.01) {
   float _ssn = smoothstep(0.35, 0.80, vSnNorm.y) * uSnow * ${strength.toFixed(2)};
   float _pat = 0.72 + 0.28 * sin(vSnPos.x * 2.1 + vSnPos.z * 1.7);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.54, 0.60), clamp(_ssn * _pat, 0.0, 0.90));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.89, 0.93), clamp(_ssn * _pat, 0.0, 0.90));
 }`,
           );
       };
@@ -1793,6 +1794,7 @@ if (uSnow > 0.01) {
       else this.pendingLandmarks.push({ x: lx, z: lz, put });
     }
     await Promise.all(now);
+    await buildSights(this, holder);
 
     const granite = new THREE.MeshStandardMaterial({ color: 0x4d1c17, roughness: 0.35, metalness: 0.1 });
     const greyGranite = new THREE.MeshStandardMaterial({ color: 0x6b6663, roughness: 0.45 });

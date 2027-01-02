@@ -78,8 +78,8 @@ float bh = texture(tMs, vec3(bv, 3.0)).g;
 // clean on the pavement side, grey with sand and splashes towards the wheels; the dirt stays in the hollows
 float bd = smoothstep(-0.55, 0.75, vE + (bm - 0.5) * 0.9) * (0.45 + 0.55 * uThaw);
 float bg = smoothstep(0.40, 0.72, bn * 0.45 + bd * 0.70 + (0.45 - bh) * 0.5);
-diffuseColor.rgb = mix(vec3(0.60, 0.62, 0.66), mix(vec3(0.40, 0.385, 0.37), vec3(0.155, 0.135, 0.115), smoothstep(0.45, 0.95, bg * 0.6 + bd * 0.5)), bg * (0.35 + 0.6 * bd)) * mix(0.86, 1.10, bh) * bt.r * 2.0;
-diffuseColor.rgb *= mix(vec3(0.60, 0.58, 0.56), vec3(1.0), smoothstep(0.02, 0.085, vTh));   // wet, half melted rim`)
+diffuseColor.rgb = mix(vec3(0.90, 0.92, 0.96), mix(vec3(0.66, 0.65, 0.645), vec3(0.30, 0.27, 0.24), smoothstep(0.55, 1.05, bg * 0.6 + bd * 0.5)), bg * (0.20 + 0.55 * bd)) * mix(0.90, 1.06, bh) * mix(1.0, bt.r * 2.0, 0.6);
+diffuseColor.rgb *= mix(vec3(0.72, 0.71, 0.71), vec3(1.0), smoothstep(0.02, 0.07, vTh));   // wet, half melted rim`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.82, 0.55, bg * uThaw);')
       .replace('#include <normal_fragment_maps>', `vec3 bW = normalize(vNw + vec3(bt.g * 2.0 - 1.0, 0.0, bt.b * 2.0 - 1.0) * 0.85);
 normal = normalize((viewMatrix * vec4(bW, 0.0)).xyz);`);

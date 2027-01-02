@@ -12,6 +12,19 @@ import { msUniforms, MS_PARS } from './weather.js';
 import { LAWN_GLSL, lawnUniforms, preciseNoise, WINTER_GLSL, winterUniforms } from './lawn.js';
 
 // Shared noise helpers (ported directly from godot/shaders/chuy/noise.gdshaderinc)
+// crystals of fresh snow: a few pixels wide at any distance, they flash and go out as you move; the shade puts them out by itself
+const SPARK_GLSL = /* glsl */ `
+// slope of a value noise in one go
+float drH(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec2 driftD(vec2 p) {
+  vec2 i = floor(p), f = p - i, u = f * f * (3.0 - 2.0 * f); float a = drH(i), b = drH(i + vec2(1.0, 0.0)), c = drH(i + vec2(0.0, 1.0)), d = drH(i + 1.0);
+  return 6.0 * f * (1.0 - f) * (vec2(b - a, c - a) + (a - b - c + d) * u.yx);
+}
+float snowSpark(vec3 w) {
+  vec3 v = cameraPosition - w; float d = length(v); if (d > 70.0) return 0.0;
+  float s = exp2(floor(log2(250.0 / max(d, 2.0)))); vec2 q = w.xz * s, c = floor(q); vec3 a = fract(vec3(c.xyx) * 0.1031); a += dot(a, a.yzx + 33.33); float h = fract((a.x + a.y) * a.z);
+  return step(0.90, h) * smoothstep(0.88, 1.0, fract(h * 61.0 + dot(v / d, vec3(5.3, 3.7, 4.9)) * 2.0)) * smoothstep(0.5, 0.15, length(fract(q) - 0.5)) * (1.0 - smoothstep(30.0, 70.0, d));
+}`;
 export const NOISE_GLSL = /* glsl */ `
 float h21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -241,7 +254,7 @@ export function createGroundMaterial(tex, blockRect, shared, contextMode = false
       .replace(
         '#include <common>',
         `#include <common>
-${real ? preciseNoise(NOISE_GLSL) : NOISE_GLSL}
+${(real ? preciseNoise(NOISE_GLSL) : NOISE_GLSL) + SPARK_GLSL}
 ${cut ? LAWN_GLSL + WINTER_GLSL : ''}
 ${HORIZ_NORMAL_FN}
 ${contextMode ? '' : SQUARE_GLSL + PAVE_GLSL + ERK_GLSL + ERK_PAVE_GLSL}
@@ -512,17 +525,19 @@ if (uSnow > 0.01) {
   if (uThaw > 0.5) {
     // trodden paving is dark and wet with crusts of old snow, lawns show earth here and there, the kerb side is dirty
     float _t0 = fbm3(_p * 0.42 + 21.0), _t1 = fbm3(_p * 2.1 + 3.0), _t2 = fbm3(_p * 7.3);
-    float _walk = _w_pave * smoothstep(0.62, 0.44, _t0 * 0.55 + _t1 * 0.33 + _t2 * 0.12 + 0.16 * smoothstep(1.4, 0.2, min(_d_road, _d_wall)));
-    float _bare = (1.0 - _w_pave) * smoothstep(0.60, 0.70, _t0 * 0.5 + _t1 * 0.35 + _t2 * 0.15 + 0.10 * smoothstep(1.6, 0.2, _d_wall)) * 0.85;
+    float _walk = _w_pave * 0.92 * smoothstep(0.54, 0.40, _t0 * 0.55 + _t1 * 0.33 + _t2 * 0.12 + 0.16 * smoothstep(1.4, 0.2, min(_d_road, _d_wall)));
+    float _bare = (1.0 - _w_pave) * smoothstep(0.68, 0.76, _t0 * 0.5 + _t1 * 0.35 + _t2 * 0.15 + 0.10 * smoothstep(1.6, 0.2, _d_wall)) * 0.7;
     _gone = max(_walk, _bare);
-    _soil = mix(vec3(1.0), vec3(0.50, 0.43, 0.36), clamp(smoothstep(2.6, 0.2, _d_road) * 0.75 * smoothstep(0.35, 0.62, _t1 + 0.2 * _t2) + 0.22 * smoothstep(0.45, 0.7, _t2) + _w_pave * 0.35, 0.0, 0.9));
+    _soil = mix(vec3(1.0), vec3(0.56, 0.50, 0.44), clamp(smoothstep(1.5, 0.1, _d_road) * 0.50 * smoothstep(0.40, 0.66, _t1 + 0.2 * _t2) + _w_pave * 0.16 * smoothstep(0.4, 0.7, _t2), 0.0, 0.7));
     _col *= mix(1.0, 0.50, _gone); _sn *= 1.0 - _gone;
   } else _soil = vec3(1.0);
-  float _glint = step(0.96, vnoise(_p * 26.0)) * 0.12 * (1.0 - uNight);
-  vec3 _snowCol = vec3(0.46, 0.50, 0.56) * (0.86 + 0.22 * fbm3(_p * 0.45)) * _soil + vec3(_glint);
+  vec3 _snowCol = vec3(0.87, 0.89, 0.93) * (0.95 + 0.09 * fbm3(_p * 0.45)) * _soil + vec3(snowSpark(vWPos) * 5.0 * (1.0 - uNight));
   _col = mix(_col, _snowCol, _sn);
   _rough = mix(_rough, 0.92, _sn);
-  _nrm = mix(_nrm, vec3(0.5, 0.5, 1.0), _sn * 0.7);
+  _nrm = mix(_nrm, vec3(0.5, 0.5, 1.0), _sn * 0.8);
+  // soft drifts: the low sun draws every hump
+  float _dk = _sn * (1.0 - smoothstep(30.0, 90.0, distance(vWPos, cameraPosition)));
+  if (_dk > 0.01) { vec2 _dg = driftD(_p * 0.9) + 1.215 * driftD(_p * 2.43); _nrm.xy += vec2(-_dg.x, _dg.y) * 0.051 * _dk; }
 }
 diffuseColor.rgb = _col;
 `,
@@ -584,7 +599,7 @@ export function createAsphaltMaterial(tex, blockRect, shared) {
         '#include <common>',
         `#include <common>
 ${SQUARE_GLSL}
-${real ? preciseNoise(NOISE_GLSL) + WINTER_GLSL : NOISE_GLSL}
+${(real ? preciseNoise(NOISE_GLSL) + WINTER_GLSL : NOISE_GLSL) + SPARK_GLSL}
 ${HORIZ_NORMAL_FN}
 ${HEIGHT_SMOG_GLSL}
 uniform float uTime;
@@ -731,7 +746,7 @@ if (uSnow > 0.01 && uThaw > 0.5) {
     + (_n0 - 0.5) * 0.75 + (_na - 0.5) * 0.65 + (_nb - 0.5) * 0.45 + (_fine - 0.5) * 0.22 + _str * 0.42 * (1.0 - _off) + 0.385;
   float _slu = smoothstep(0.52, 0.62, _cv), _icy = smoothstep(0.33, 0.50, _cv) * (1.0 - _slu);
   vec3 _wet = _col * vec3(0.36, 0.35, 0.34);
-  vec3 _dirt = mix(vec3(0.150, 0.130, 0.110), vec3(0.50, 0.505, 0.53), smoothstep(0.34, 0.60, _na * 0.40 + _nb * 0.32 + _fine * 0.26 + _slu * 0.08 + _off * 0.08 - _trk * 0.2));
+  vec3 _dirt = mix(vec3(0.235, 0.215, 0.195), vec3(0.84, 0.855, 0.89), smoothstep(0.28, 0.52, _na * 0.40 + _nb * 0.32 + _fine * 0.26 + _slu * 0.08 + _off * 0.08 - _trk * 0.2));
   _col = mix(_wet, _wet * 0.8 + vec3(0.085, 0.088, 0.094) * (0.6 + 0.8 * _fine), _icy);
   _col = mix(_col, _dirt, _slu * 0.94);
   _rough = mix(mix(0.62, 0.42, smoothstep(0.45, 0.62, _n0 + 0.25 * _trk)), 0.34, _icy);
@@ -751,8 +766,8 @@ if (uSnow > 0.01 && uThaw > 0.5) {
   float _shoulder = smoothstep(2.6, 0.4, _d_in) * 0.48;
   float _sn = clamp(smoothstep(0.24, 0.80, fbm3(_p * 0.22 + 11.0) * 0.65 + _shoulder + uSnow * 0.54) * uSnow * (1.0 - _rut * 0.82), 0.0, 0.95);
   vec3 _slush = vec3(0.22, 0.21, 0.19) * (0.85 + 0.3 * _rn);
-  vec3 _snowCol = vec3(0.45, 0.49, 0.55);
-  ${real ? '_snowCol = vec3(0.75, 0.79, 0.85); float _mz = fbm3(_p * 2.3); _sn *= mix(0.25, 0.95, smoothstep(0.42, 0.62, _mz + _shoulder * 0.35)); _slush *= 0.8; _snowCol = mix(vec3(0.42, 0.40, 0.375), _snowCol, smoothstep(0.35, 0.75, fbm3(_p * 5.1) + _shoulder * 0.4)); _col = mix(_col, _slush, 0.7);' : ''}
+  vec3 _snowCol = vec3(0.87, 0.89, 0.93) + vec3(snowSpark(vWPos) * 4.0 * (1.0 - uNight));
+  ${real ? '_snowCol = vec3(0.87, 0.89, 0.93); float _mz = fbm3(_p * 2.3); _sn *= mix(0.25, 0.95, smoothstep(0.42, 0.62, _mz + _shoulder * 0.35)); _slush *= 0.8; _snowCol = mix(vec3(0.55, 0.53, 0.51), _snowCol, smoothstep(0.35, 0.75, fbm3(_p * 5.1) + _shoulder * 0.4)); _col = mix(_col, _slush, 0.7);' : ''}
   _col = mix(_col, _slush, clamp(_rut * uSnow * 0.65, 0.0, 0.6));
   _col = mix(_col, _snowCol, _sn);
   _rough = mix(_rough, 0.90, _sn);
@@ -1421,7 +1436,7 @@ if (vRCol.a > 0.5) {
 }
 if (uSnow > 0.01) {
   float _rsn = smoothstep(0.18, 0.72, fbm3(_p * 0.14) * 0.6 + uSnow * 0.68) * uSnow;
-  _col = mix(_col, vec3(0.50, 0.54, 0.60), _rsn);
+  _col = mix(_col, vec3(0.87, 0.89, 0.93), _rsn);
   _rough = mix(_rough, 0.92, _rsn);
 }
 diffuseColor.rgb = _col;
@@ -1508,7 +1523,7 @@ if (vWPos.y < 0.3 && pinkKerb(vWPos.xz)) _conc = pinkGranite(vWPos.xz + vWPos.y,
 float _csn = 0.0;
 if (uSnow > 0.01) {
   _csn = smoothstep(0.45, 0.85, vWNorm.y) * smoothstep(0.18, 0.72, fbm3(vWPos.xz * 0.9) * 0.55 + uSnow * 0.72) * uSnow;
-  _conc = mix(_conc, vec3(0.84, 0.87, 0.92), _csn);
+  _conc = mix(_conc, vec3(0.87, 0.89, 0.93), _csn);
 }
 diffuseColor.rgb = _conc;
 `,
@@ -1804,7 +1819,8 @@ float _worn = vnoise(vBUv * vec2(14.0, 26.0) + vTid * 5.0);
 vec3 _white = mix(vec3(0.66, 0.66, 0.62), vec3(0.46, 0.44, 0.40), _worn * 0.6 + smoothstep(0.35, 0.0, vWy) * 0.45);
 _white *= mix(vec3(1.0), vec3(0.60, 0.54, 0.46), smoothstep(0.34, 0.0, vWy + 0.10 * vnoise(vBUv * vec2(18.0, 3.0))) * 0.75) * (0.86 + 0.20 * vnoise(vec2(vBUv.x * 40.0, vWy * 2.0)));
 vec3 _bc = mix(_b, _white, _lime * smoothstep(0.18, 0.52, _worn + 0.25));
-_bc = mix(_bc, vec3(0.78, 0.82, 0.88), uSnow * smoothstep(2.5, 6.0, vWy) * 0.28 * ${FX_CFG.yard ? '0.0' : '1.0'});${FX_CFG.yard ? ' _bc *= mix(1.0, mix(0.42, 0.95, _lime), uSnow);' : ''}
+_bc = mix(_bc, vec3(0.87, 0.89, 0.93), uSnow * smoothstep(2.5, 6.0, vWy) * 0.28 * ${FX_CFG.yard ? '0.0' : '1.0'});${FX_CFG.yard ? ' _bc *= mix(1.0, mix(0.42, 0.95, _lime), uSnow);' : ''}
+if (uSnow > 0.01) { float _up = (vec4(normalize(vNormal), 0.0) * viewMatrix).y; _bc = mix(_bc, vec3(0.87, 0.89, 0.93), uSnow * smoothstep(0.30, 0.62, _up + 0.25 * (_worn - 0.5)) * smoothstep(0.6, 1.8, vWy)); }   // it lies on top of every branch
 diffuseColor.rgb = _bc;`,
       )
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = applyHeightSmog(gl_FragColor.rgb, vWPos, uSmog, uNight, uSunDir);');
@@ -1985,7 +2001,7 @@ vec3 _ironOut = mix(_ic, vec3(0.02), _slot);
 float _isn = 0.0;
 if (uSnow > 0.01) {
   _isn = clamp((smoothstep(0.45, 0.96, _r) * 0.78 + 0.25 * fbm3(vWPos.xz * 5.0)) * uSnow, 0.0, 0.85);
-  _ironOut = mix(_ironOut, vec3(0.76, 0.80, 0.86), _isn);
+  _ironOut = mix(_ironOut, vec3(0.87, 0.89, 0.93), _isn);
 }
 diffuseColor.rgb = _ironOut;
 `,
@@ -2065,7 +2081,7 @@ float _psn = 0.0;
 if (uSnow > 0.01) {
   _psn = smoothstep(0.42, 0.82, vWNorm.y) * smoothstep(0.35, 0.68, vWPos.y) * (0.58 + 0.42 * fbm3(vWPos.xz * 2.4)) * uSnow;
   _psn = clamp(_psn, 0.0, 0.92);
-  _pcol = mix(_pcol, vec3(0.84, 0.87, 0.92), _psn);
+  _pcol = mix(_pcol, vec3(0.87, 0.89, 0.93), _psn);
 }
 diffuseColor.rgb = _pcol;
 `,
