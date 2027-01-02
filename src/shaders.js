@@ -1,3 +1,4 @@
+import { CAR_GLSL, coat } from './carShade.js';
 import { screenAtlas } from './screens.js';
 import { FARWALL_GLSL } from './farWall.js';
 import { ERK_GLSL, ERK_PAVE_GLSL, ERK_ON } from './erkindik.js';
@@ -671,9 +672,10 @@ _rgh = mix(_rgh, _r3, 0.45 * _wz);
 _base = mix(_base, _base * vec3(0.80, 0.82, 0.88), smoothstep(0.4, 0.7, fbm3(_p * 0.11 + 4.0)));
 _base *= mix(vec3(1.0), vec3(1.06, 0.95, 0.86), smoothstep(190.0, 110.0, abs(_p.x)) * smoothstep(120.0, 70.0, abs(_p.y - 40.0)));
 
-float _tw = exp(-pow((_d_lane - 0.85) / 0.36, 2.0)) * smoothstep(2.4, 1.8, _d_lane);
+float _twd = (_d_lane - 0.85) / 0.36;   // x * x, not pow(x, 2.0): with isnan() in the noise above a video card of Apple counts pow() of a negative number honestly, and the answer is no number at all: black
+float _tw = exp(-_twd * _twd) * smoothstep(2.4, 1.8, _d_lane);
 // noise is counted only where its mask lets it show (the same picture, a good part of the work gone); textures stay outside the branches
-float _coil = exp(-pow(_d_lane / 0.22, 2.0)); if (_coil > 0.002) _coil *= 0.6 + 0.4 * fbm3(_p * 0.4); else _coil = 0.0;
+float _coil = exp(-(_d_lane / 0.22) * (_d_lane / 0.22)); if (_coil > 0.002) _coil *= 0.6 + 0.4 * fbm3(_p * 0.4); else _coil = 0.0;
 _base = mix(_base, _base * 0.74, _tw * 0.70);
 // Keep wheel tracks subtle & matte on dry roads so low evening sun never creates neon pink stripes
 _rgh = mix(_rgh, max(_rgh * 0.90, 0.58), _tw);
@@ -684,9 +686,9 @@ vec2 _cell = floor(_p / vec2(7.0, 4.5));
 vec2 _fc = fract(_p / vec2(7.0, 4.5));
 float _ph = h21(_cell);
 vec2 _lo = h22(_cell) * 0.35;
-vec2 _hi = 0.6 + h22(_cell + 5.0) * 0.4;
+vec2 _hi = 0.5 + h22(_cell + 5.0) * 0.3;      // a patch is a couple of metres, not a whole black lane
 float _pm = step(0.86, _ph) * step(_lo.x, _fc.x) * step(_fc.x, _hi.x) * step(_lo.y, _fc.y) * step(_fc.y, _hi.y);
-_base = mix(_base, _base * (h21(_cell + 3.0) < 0.6 ? 0.66 : 1.28), _pm);   // new patches are black, old ones have gone grey
+_base = mix(_base, _base * (h21(_cell + 3.0) < 0.6 ? 0.76 : 1.2), _pm);   // new patches are black, old ones have gone grey
 float _seam = _pm * (1.0 - smoothstep(0.0, 0.015, min(min(_fc.x - _lo.x, _hi.x - _fc.x), min(_fc.y - _lo.y, _hi.y - _fc.y))));
 _base = mix(_base, vec3(0.06), _seam);
 
@@ -736,7 +738,7 @@ if (_water > 0.0) _nrm = mix(_nrm, vec3(0.5 + (vnoise(_p * 5.0 + uTime * 0.4) - 
 if (uSnow > 0.01 && uThaw > 0.5) {
   // driven winter road: wet black tyre paths, thin ice between them, dirty slush where nobody drives, heaps at the kerb
   ${real ? '_d_lane = _inside ? (1.0 - texture2D(splat_tex, _buv).a) * 2.5 : 2.5;' : ''}
-  float _trk = exp(-pow((_d_lane - 0.80) / 0.52, 2.0)), _off = smoothstep(1.9, 2.4, _d_lane), _edgeS = smoothstep(1.9, 0.3, _d_in);
+  float _trkd = (_d_lane - 0.80) / 0.52, _trk = exp(-_trkd * _trkd), _off = smoothstep(1.9, 2.4, _d_lane), _edgeS = smoothstep(1.9, 0.3, _d_in);
   float _n0 = fbm3(_p * 0.31 + 5.0), _na = fbm3(_p * 1.35 + 17.0), _nb = fbm3(_p * 6.1);
   float _px = 1.0 - smoothstep(10.0, 45.0, length(vWPos - cameraPosition));
   float _fine = mix(0.5, vnoise(_p * 23.0) * 0.6 + vnoise(_p * 57.0) * 0.4, _px), _str = vnoise(vec2(_d_lane * 6.5, dot(_p, vec2(0.21, 0.17)))) - 0.5;   // tyre streaks run along the lane
@@ -1284,7 +1286,7 @@ if (_l.in_win < 0.5 && !_giant) {
     vec3 _brk = vec3(0.66, 0.64, 0.60) * mix(vec3(_tl), _td, 0.15);
     _col = mix(_col, _brk * (0.9 + 0.15 * _big), 0.85 * (1.0 - _peelW));
   } else if (_ly == 0) {
-    _col *= mix(1.0, pow(_tl, 2.0), 0.8 * (1.0 - _peelW));
+    _col *= mix(1.0, _tl * _tl, 0.8 * (1.0 - _peelW));
   } else {
     _col *= mix(vec3(1.0), mix(vec3(_tl), _td, _ly == 3 ? 0.6 : 0.2), 0.9);
   }
@@ -2022,7 +2024,7 @@ export function createCarpaintMaterial(detailTex = null, fixedPaint = null, useI
     side: THREE.DoubleSide,
   });
   mat.userData.isCarPaint = true;
-  const key = `chuy-carpaint-v3-${detailTex ? 1 : 0}-${useInstancingColor ? 1 : 0}`;
+  const key = `chuy-carpaint-v4-${detailTex ? 1 : 0}-${useInstancingColor ? 1 : 0}`;
   mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = (shader) => {
     let uPaintVal = new THREE.Vector4(-1, 0, 0, 0);
@@ -2031,7 +2033,7 @@ export function createCarpaintMaterial(detailTex = null, fixedPaint = null, useI
       uPaintVal.set(lc.r, lc.g, lc.b, fixedPaint[3] ?? 0.5);
     }
     shader.uniforms.uPaint = { value: uPaintVal };
-    shader.uniforms.uDust = { value: 0.45 };
+    shader.uniforms.uDust = { value: 0.26 };
     shader.uniforms.uSnow = shared?.uSnow || { value: 0.0 };
     shader.uniforms.uNight = shared?.uNight || { value: 0.0 };
     shader.vertexShader = shader.vertexShader
@@ -2054,7 +2056,7 @@ vWNorm = normalize(mat3(modelMatrix) * _snN);
 `,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform float uDust;\nuniform float uSnow;\nuniform float uNight;\nvarying vec3 vLocal;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\nvarying vec4 vPaint;`)
+      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nuniform float uDust;\nuniform float uSnow;\nuniform float uNight;\n${CAR_GLSL}\n#ifndef COAT_AO\n#define COAT_AO 1.0\n#endif\nvarying vec3 vLocal;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\nvarying vec4 vPaint;`)
       .replace(
         '#include <color_fragment>',
         '// instanceColor handled inside map_fragment',
@@ -2068,12 +2070,12 @@ float _mp = clamp(vPaint.a, 0.0, 1.0);
 #ifdef USE_MAP
 _pbase *= mix(vec3(1.0), diffuseColor.rgb, 0.55);
 #endif
-float _fl = h21(floor(vLocal.xz * 260.0 + vLocal.y * 220.0));
-// metallic paint: deeper towards the edges, with a grain of flakes close by
+float _fl = 1.0 - smoothstep(1.5, 7.0, distance(cameraPosition, vWPos));
+// metallic paint: bright where one looks straight at it, deep towards the edges
 float _face = abs(dot(normalize(cameraPosition - vWPos), normalize(vWNorm)));
-vec3 _pcol = _pbase * mix(1.0, mix(0.55, 1.22, _face), _mp * 0.75) * (1.0 + (_fl - 0.5) * 0.30 * _mp * (1.0 - smoothstep(2.0, 9.0, distance(cameraPosition, vWPos))));
+vec3 _pcol = _pbase * mix(1.0, mix(0.42, 1.18, pow(_face, 1.3)), _mp * 0.85);
 float _pd = smoothstep(0.62, 0.14, vLocal.y + (fbm3(vLocal.xz * 3.0 + vLocal.y * 2.0) - 0.5) * 0.30);
-_pd = max(_pd * uDust, smoothstep(0.6, 0.8, fbm3(vLocal.xy * 1.5 + 4.0)) * 0.14 * uDust);
+_pd = min(_pd * uDust, 0.9);
 _pcol = mix(_pcol, vec3(0.30, 0.26, 0.21), _pd * 0.72);
 float _psn = 0.0;
 if (uSnow > 0.01) {
@@ -2084,24 +2086,30 @@ if (uSnow > 0.01) {
 diffuseColor.rgb = _pcol;
 `,
       )
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(mix(mix(0.24, 0.84, _pd), 0.92, _psn), 0.05, 1.0);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(mix(mix(mix(0.42, 0.30, _mp), 0.84, _pd), 0.92, _psn), 0.05, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = clamp(mix(0.08, 0.68, _mp) * (1.0 - _pd) * (1.0 - _psn), 0.0, 1.0);')
       .replace(
         '#include <lights_physical_fragment>',
         `#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
+material.clearcoatF0 = vec3(0.075);
 material.clearcoat = clamp((1.0 - _pd) * (1.0 - _psn), 0.0, 1.0);
-material.clearcoatRoughness = clamp(mix(0.06, 0.58, _pd), 0.05, 1.0);
+material.clearcoatRoughness = clamp(mix(0.045, 0.58, _pd), 0.045, 1.0);
 #endif
 `,
       )
+      // flakes of aluminium under the lacquer: every one lies a little askew and flashes when it catches the sun
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+if (_fl * _mp > 0.02) { vec3 _fq = vLocal * 850.0; float _fw = 1.0 - smoothstep(0.35, 1.1, length(fwidth(_fq)) * 0.6);
+  vec3 _fr = h33(floor(_fq) + 200.0) - 0.5, _fs = h33(floor(vLocal * 240.0) + 90.0) - 0.5; normal = normalize(normal + (_fr * 0.20 * _fw + _fs * 0.016) * _fl * _mp * (1.0 - _pd)); }`)
       // street lamps run over the body at night
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 if (uNight > 0.01) {
   vec3 _v = normalize(vWPos - cameraPosition), _n = normalize(vWNorm), _r = reflect(_v, dot(_v, _n) > 0.0 ? -_n : _n);
-  float _la = atan(_r.z, _r.x), _lp = pow(max(0.0, sin(_la * 9.0 + vWPos.x * 0.35 + vWPos.z * 0.35)), 60.0) * exp(-pow((_r.y - 0.24) / 0.045, 2.0));
+  float _la = atan(_r.z, _r.x), _lp = pow(max(0.0, sin(_la * 9.0 + vWPos.x * 0.35 + vWPos.z * 0.35)), 60.0) * exp(-((_r.y - 0.24) / 0.045) * ((_r.y - 0.24) / 0.045));
   totalEmissiveRadiance += vec3(1.0, 0.70, 0.36) * _lp * uNight * 1.6 * (1.0 - _pd) * (0.25 + 0.75 * pow(1.0 - abs(dot(_v, _n)), 2.0));
 }`);
+    coat(shader, 'vWPos', 'vWNorm', 'COAT_AO', 'max(_pd, _psn)');
   };
   return mat;
 }

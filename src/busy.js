@@ -272,7 +272,7 @@ export function busy(dr, F, mat, lists) {
   F('SL_flags', [[{ geometry: cloths(), material: flagMat(dr.shared) }, { geometry: arms(), material: mat }]], flags, 230, 110);
 
   // who sits at the tables of the cafes, on the benches, who buys at the stalls that were here before
-  lists.terrace.flat().forEach(([x, z, yaw], n) => { for (let i = 0; i < 4; i++) { if (rnd(n, i * 7.3) < 0.42) continue; const a = i * PI / 2 + PI / 4 + (i % 2) * 0.22 + yaw, s = Math.sin(a), c = Math.cos(a); posts.push({ x: x + s * 0.72, z: z + c * 0.72, yaw: a + PI, kind: 'sit', summer: 1 }); } });
+  lists.terrace.flat().forEach(([x, z, yaw], n) => { for (let i = 0; i < 4; i++) { if (rnd(n, i * 7.3) < 0.42) continue; const a = i * PI / 2 + PI / 4 + (i % 2) * 0.22 + yaw, s = Math.sin(a), c = Math.cos(a); posts.push({ x: x + s * 0.72, z: z + c * 0.72, yaw: a + PI, kind: 'sit', summer: 1, cup: rnd(n * 3.1, i) < 0.75 ? 1 : 0 }); } });
   for (const [x, z, yaw] of lists.bench) posts.push(...benchPosts(x, z, yaw));
   lists.stall.forEach((q, k) => q.forEach(([x, z, yaw]) => { const r = [0.95, 1.75, 1.45, 0.95, 1.45, 1.8][k]; if (k === 0 || k === 2 || k === 3) { const [a, b] = spot(x, z, yaw, 0, -r + 0.1); posts.push({ x: a, z: b, yaw, kind: 'stand', still: true, seller: 1 }); } buyers(x, z, yaw, r, 2, x); }));
   dr.stats.posts = posts.length; dr.stats.busyMs = Math.round(performance.now() - t0);

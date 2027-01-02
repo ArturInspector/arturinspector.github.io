@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { send } from './field.js';
+import { lod, watchLod } from './lodBias.js';
 
 // A level's `shade` part is drawn into the shadow map only (apart from `parts`, which others read as what the thing looks like): a car near the camera has 30-56 thousand
 // triangles and its shadow needs a tenth of them. three.js has no such switch, so the draw range is open only during the shadow pass.
@@ -43,6 +44,7 @@ export class InstanceLodSet {
       if (colors) colors[i].toArray(this.cols, i * 3);
     }
     this.pick = new Int8Array(n).fill(-2);
+    watchLod(this);
     // per level: cell id of each instance + the cell meshes
     this.lv = levels.map((L, li) => {
       const size = L.cell ?? cell;
@@ -80,11 +82,13 @@ export class InstanceLodSet {
 
   // Re-bucket around (x, z). Skips unless the camera moved `step` metres, and skips the uploads
   // unless some instance changed level.
+  rebias() { this._lastX = 1e9; }
+
   update(x, z, step = 3.0) {
     if (Math.abs(x - this._lastX) < step && Math.abs(z - this._lastZ) < step) return;
     this._lastX = x; this._lastZ = z;
     const L = this.levels, nL = L.length;
-    const lim2 = L.map((l) => l.maxDist * l.maxDist);
+    const lim2 = L.map((l, i) => (l.maxDist * (i === nL - 1 ? lod.far : lod.k)) ** 2);
     let changed = false;
     for (let i = 0; i < this.n; i++) {
       const ex = this.pos[i * 2] - x, ez = this.pos[i * 2 + 1] - z;

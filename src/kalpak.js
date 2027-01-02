@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // Ak-kalpak: the white felt cap some men wear in the street. One instanced mesh for the whole crowd.
 const MAX = 48;
 
-function capGeometry() {
+export function capGeometry() {
   // outer side of the crown from the top down, then the turned-up brim: [radius, height, black?]
   const P = [[0.004, 0.268, 1], [0.022, 0.262, 0], [0.046, 0.228, 0], [0.072, 0.165, 0], [0.090, 0.100, 0], [0.098, 0.056, 0], [0.103, 0.050, 1], [0.117, 0.056, 1], [0.121, 0.050, 1], [0.119, 0.040, 0], [0.108, -0.004, 0], [0.097, -0.006, 1]];
   const N = 16, pos = [], col = [], idx = [];

@@ -842,8 +842,10 @@ export class LookSystem {
 
   render() {
     setCamera(this.camera.position);
-    // sun shadows every second frame: the matrix moves together with the map, so nothing swims
-    this._shadowTick = !this._shadowTick;
+    // sun shadows every second frame (shadowEvery: every third on the weakest rung of autoQuality.js): the matrix moves together
+    // with the map, so nothing swims
+    this._shadowN = ((this._shadowN || 0) + 1) % Math.max(2, this.shadowEvery || 2);
+    this._shadowTick = this._shadowN === 0;
     const sm = this.renderer.shadowMap;
     sm.autoUpdate = false;
     const near = this.sun.shadow.needsUpdate = this._shadowTick || Boolean(this.shadowEveryFrame);

@@ -6,6 +6,7 @@ const KEY = 'bishkek_settings_v1';
 
 export class Settings {
   // rows: { id, group, label, options: () => [[value, text]], get, set } or { id, group, label, range: true, get, set } (0..100)
+  // open: the row shows its value on one button that opens a panel of its own (the garage); ←→ still go through the options
   constructor(rows, { onOpen, canOpen, summary }) {
     this.rows = rows; this.onOpen = onOpen; this.canOpen = canOpen; this.summary = summary;
     this.open = false; this.sel = 0; this.openedAt = 0;
@@ -25,6 +26,7 @@ export class Settings {
     this.el.addEventListener('click', (e) => {
       if (e.timeStamp - this.openedAt < 350) return;   // the tail of the tap that opened it: ✕ appears under the finger
       if (e.target.closest('.set-close')) { this.toggle(false); return; }
+      const go = e.target.closest('button[data-open]'); if (go) { this.rows[Number(go.closest('.set-row').dataset.i)].open(); return; }
       const b = e.target.closest('button[data-val]');
       if (b) this._set(Number(b.closest('.set-row').dataset.i), b.dataset.val);
     });
@@ -93,6 +95,9 @@ export class Settings {
         if (!ctl.firstChild) ctl.innerHTML = `<input type="range" min="0" max="100" step="5" tabindex="-1" aria-label="${t(r.label)}"><output></output>`;
         ctl.firstChild.value = cur; ctl.lastChild.textContent = `${Math.round(cur)}%`;
         ctl.firstChild.style.setProperty('--v', `${cur}%`);
+      } else if (r.open) {
+        const txt = t(r.options().find(([v]) => v === cur)?.[1] || '');
+        if (ctl.dataset.sig !== txt) { ctl.dataset.sig = txt; ctl.innerHTML = `<button data-open tabindex="-1">${txt} ›</button>`; }
       } else {
         const o = r.options(), sig = o.map((x) => x.join()).join('|');
         if (ctl.dataset.sig !== sig) {   // «Дождь» reads «Снегопад» in winter
@@ -109,6 +114,7 @@ export class Settings {
     e.preventDefault(); e.stopImmediatePropagation();   // no driving, no hotkeys behind the panel
     const n = this.rows.length, r = this.rows[this.sel];
     if (e.code === 'KeyV' || e.code === 'Escape') { if (!e.repeat) this.toggle(false); return; }
+    if (r.open && (e.code === 'Enter' || e.code === 'Space')) { if (!e.repeat) r.open(); return; }
     const dir = { ArrowRight: 1, KeyD: 1, Enter: 1, Space: 1, ArrowLeft: -1, KeyA: -1 }[e.code];
     if (dir) {
       if (r.range) this._set(this.sel, Math.max(0, Math.min(100, r.get() + dir * 5)));

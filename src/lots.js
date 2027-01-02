@@ -227,7 +227,8 @@ export function lots(dr, F, mat, lists, baked, outer) {
     return null;
   };
   const laid = new Near(16); for (const [a, b, , k] of dr.yards || []) laid.add(a, b, k === 1 ? 13 : 6.5); const onYard = (x, z) => laid.any(x, z, 0);   // the yards may have been laid anew since the baking
-  if (baked) for (const [k, x, z, yaw, c] of baked) { const n = names[k], [w, dd] = SETS[n]; if (fits(n, x, z) && !onYard(x, z) && free(x, z, 0.3) && free(...spot(x, z, yaw, w * 0.9, dd * 0.9), 0.3) && free(...spot(x, z, yaw, -w * 0.9, -dd * 0.9), 0.3)) settled(n, x, z, yaw, c); }
+  if (baked) for (const [k, x, z, yaw, c] of baked) { const n = names[k], [w, dd] = SETS[n]; if (n === 'picnic_summer') continue;      // nobody has a picnic by the road any more: people sit at the tables of the cafes (dressing.js)
+    if (fits(n, x, z) && !onYard(x, z) && free(x, z, 0.3) && free(...spot(x, z, yaw, w * 0.9, dd * 0.9), 0.3) && free(...spot(x, z, yaw, -w * 0.9, -dd * 0.9), 0.3)) settled(n, x, z, yaw, c); }
   else (d.lanes || []).forEach((l, li) => {
     if (l.gorge || !l.pts || !/primary|secondary|tertiary|residential|living|unclassified/.test(l.hw)) return;
     const col = l.hw === 'primary' || l.hw === 'secondary' ? 2 : 3; let run = 0, s = 30 * rnd(li, 8), n = 0;
@@ -251,6 +252,7 @@ export function lots(dr, F, mat, lists, baked, outer) {
     const kinds = SUBURB(names), list = outer || (ANEW ? findOuter(dr.outer, ph, SETS, VAR, names) : []);
     if (ANEW) window.__outer = JSON.stringify(list);
     for (const [k, x, z, yaw, c] of list) {
+      if (names[k] === 'picnic_summer') continue;      // none here either
       const from = [posts.length, out.lights.length, out.smoke.length], down = groundAt(z) - SIDEWALK_Y; level = groundAt(z);
       if (k === 99) { lists.bench.push([x, z, yaw, 0, level]); ph.addCircle(x, z, 0.5, 0.9); posts.push(...benchPosts(x, z, yaw)); }
       else if (kinds.has(k)) { L[names[k]].push([x, z, yaw, c, level]); crews[names[k]](x, z, yaw, Math.floor(rnd(z, x) * 997), c); }

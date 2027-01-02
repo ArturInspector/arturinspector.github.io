@@ -248,7 +248,10 @@ export class Dressing {
           if (big && dice < 0.22) { const [x, z] = at(0.95); if (room(x, z, 0.62, 0.1)) { put(L.adlight, x, z, yaw + (pick < 0.5 ? 0 : PI), 0.55, 2.5); continue; } }
           if (dice < (big ? 0.46 : 0.18)) {
             const k = Math.floor(pick * STALLS.length) % STALLS.length, r = STALLS[k][2]; let ok = false;
-            for (const w of [r + 0.45, r + 3.4, r + 4.8, r + 6.4]) { const [x, z] = at(w); if (room(x, z, r, 0.35)) { put(L.stall[k], x, z, w < r + 1 ? out : out + PI, r, 2.6); L.spots.push([x, z]); ok = true; break; } }
+            for (const w of [r + 0.45, r + 3.4, r + 4.8, r + 6.4]) { const [x, z] = at(w); if (room(x, z, r, 0.35)) { put(L.stall[k], x, z, w < r + 1 ? out : out + PI, r, 2.6); L.spots.push([x, z]); ok = true;
+              // coffee is drunk sitting down: a table or two under an umbrella beside the cart
+              if (STALLS[k][0] === 'SL_coffee') { let n = 0; for (const al of [2.7, -2.7, 5.0, -5.0]) { const [tx, tz] = at(w + 0.25, al); if (n < 2 && room(tx, tz, 1.15, 0.2)) { put(L.terrace[Math.floor(pick * 7) % 3], tx, tz, yaw + al, 1.0, 2.3); n++; } } }
+              break; } }
             if (ok) continue;
           }
           if (dice < (big ? 0.64 : 0.4)) {

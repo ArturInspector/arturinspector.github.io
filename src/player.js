@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { draco } from './draco.js';
 import { PLAYER_CFG, lerp, lerpAngle, clamp } from './config.js';
 import { createCarShadowMaterial } from './shaders.js';
+import { eyeOf } from './seat.js';
 import { cleanMintIdleClip, rebindMintToStandingFrame, fixMintLegWeights } from './peds.js';
 
 export const PLAYER_SKINS = [
@@ -154,6 +155,8 @@ function buildThermalBackpack() {
 const GRIP = { x: 0.39, y: 1.15, z: 0.215 };
 const BAR_O = new THREE.Vector3(0, 1.083, 0.353), BAR_AX = new THREE.Vector3(0, 0.946, -0.325).normalize();
 
+const SEAT_NEAR = 0.14;      // from the driver's seat the wheel and the door are an arm away
+
 export class PlayerController {
   constructor(scene, camera, physics) {
     this.scene = scene;
@@ -179,6 +182,7 @@ export class PlayerController {
     this.carrying = false;
     this.shotLock = false;
     this._mouseMovedAt = 0;
+    this.view = 0; this._near = camera.near;      // cycleView(): behind, further, bonnet, cabin
     this._springCur = PLAYER_CFG.camSpringFoot;
     this._zoomOffset = 0;
     this._pivPos = new THREE.Vector3();
@@ -398,9 +402,10 @@ export class PlayerController {
     const at = (o, v) => o.getWorldPosition(v).applyMatrix4(T.m);
     at(arm, T.s); at(fore, T.e); at(hand, T.w);
     const l1 = T.s.distanceTo(T.e), l2 = T.e.distanceTo(T.w);
-    T.t.set(side * GRIP.x, GRIP.y, GRIP.z);
+    const M = this.bike?.moto, H = M && this.bike.spec.hand;
+    if (H) T.t.set(side * H[0], H[1], H[2]); else T.t.set(side * GRIP.x, GRIP.y, GRIP.z);
     // the grips go round with the handlebar
-    if (this.bike?.steer) T.t.sub(BAR_O).applyAxisAngle(BAR_AX, this.bike.steer).add(BAR_O);
+    if (this.bike?.steer) { const o = M ? M.bars.position : BAR_O; T.t.sub(o).applyAxisAngle(M ? this.bike._ax : BAR_AX, this.bike.steer).add(o); }
     T.d.subVectors(T.t, T.s);
     const d = Math.min(T.d.length(), (l1 + l2) * 0.995), k = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - k * k));
     T.d.normalize(); T.n.set(side * 0.55, -0.8, -0.2); T.n.addScaledVector(T.d, -T.n.dot(T.d)).normalize();      // elbows out and down
@@ -423,6 +428,39 @@ export class PlayerController {
     return [0, 1, 2, 3, 4].every((i) => by[i]?.[2]) && by;
   }
 
+  // On a motorcycle: the pelvis exactly on the saddle, feet on the pegs, the back as far forward as this machine wants it. The body hangs
+  // into the bend, tucks down behind the screen at speed, the head stays level and looks where the road goes.
+  _rideMoto(e, b, B, F, s, lean, still) {
+    const S = B.spec, T = (this._mo ??= { m: new THREE.Matrix4(), h: new THREE.Vector3(), k: new THREE.Vector3(), a: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), n: new THREE.Vector3(), q: new THREE.Quaternion(), X: new THREE.Vector3(1, 0, 0) }), a = T.a;
+    e.baseQ ??= e.root.quaternion.clone();
+    F.foot += (still - F.foot) * (still ? 0.1 : 0.2); const f = F.foot * F.foot * (3 - 2 * F.foot), fast = clamp((s - 6) / 26, 0, 1);
+    const want = lerp(S.back[0], S.back[1], fast) - clamp((B.ride.ax || 0) * 0.02, -0.12, 0.10); F.z += (want - F.z) * 0.09;
+    const tip = Math.atan(F.z), hip = tip * 0.42;                           // the pelvis takes a part of the bow, the spine the rest
+    e.root.quaternion.copy(T.q.setFromAxisAngle(T.X, hip)).multiply(e.baseQ); e.root.position.set(e.baseX, e.baseY, e.baseZ);
+    this.avatarYaw.updateWorldMatrix(true, true); T.m.copy(this.avatarYaw.matrixWorld).invert();
+    const at = (o, v) => o.getWorldPosition(v).applyMatrix4(T.m), hang = clamp(lean, -0.8, 0.8);
+    at(b.hips, T.h); e.root.position.x += hang * 0.10 - T.h.x; e.root.position.y += S.hips[0] - 0.02 * fast - T.h.y; e.root.position.z += S.hips[1] - 0.05 * fast - T.h.z;
+    this.avatarYaw.updateWorldMatrix(true, true);
+    this._aimBone(b.spine, b.neck, a.set(hang * 0.26, 1, F.z + Math.abs(B.steer) * 0.2).normalize());
+    if (b.head) this._aimBone(b.neck, b.head, a.set(clamp(-lean * 0.62, -0.5, 0.5), 1, 0.12 + F.z * 0.28).normalize());
+    this._legTo(b.lUpLeg, b.lLeg, b.lFoot, 1, T.c.set(lerp(S.foot[0], 0.34, f), lerp(S.foot[1], 0.10, f), lerp(S.foot[2], S.hips[1] + 0.30, f)), S.knee + Math.max(0, hang) * 0.5, at, T);
+    this._legTo(b.rUpLeg, b.rLeg, b.rFoot, -1, T.c.set(-S.foot[0], S.foot[1], S.foot[2]), S.knee + Math.max(0, -hang) * 0.5, at, T);
+    this._holdBar(b.lArm, b.lFore, b.lHand, 1); this._holdBar(b.rArm, b.rFore, b.rHand, -1);
+    // the box of the courier rides on his back
+    if (this.bag) { at(b.spine, T.h); at(b.neck, T.k); T.d.subVectors(T.k, T.h).normalize(); const t = Math.atan2(T.d.z, T.d.y); this.bag.visible = true; this.bag.rotation.set(t, 0, -Math.asin(clamp(T.d.x, -1, 1))); this.bag.position.copy(T.h).addScaledVector(T.d, 0.15); this.bag.position.y += Math.sin(t) * 0.25; this.bag.position.z -= Math.cos(t) * 0.25; }
+  }
+
+  // hip -> ankle at `to`, the knee forward and out by `out`; the sole stays nearly level
+  _legTo(up, low, foot, side, to, out, at, T) {
+    if (!up || !low || !foot) return;
+    at(up, T.h); at(low, T.k); const l1 = T.h.distanceTo(T.k), l2 = T.k.distanceTo(at(foot, T.n));
+    T.d.subVectors(to, T.h); const d = Math.min(T.d.length(), (l1 + l2) * 0.998), k = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - k * k)); T.d.normalize();
+    T.n.set(side * out, 0.35, 1); T.n.addScaledVector(T.d, -T.n.dot(T.d)).normalize();
+    this._aimBone(up, low, T.a.copy(T.d).multiplyScalar(k).addScaledVector(T.n, h).normalize());
+    at(low, T.k); this._aimBone(low, foot, T.a.subVectors(to, T.k).normalize());
+    const toe = foot.userData.toe ??= foot.children.find((o) => o.isBone) || false; if (toe) this._aimBone(foot, toe, T.a.set(side * 0.16, -0.42, 0.9).normalize());
+  }
+
   _applyPedRidePose() {
     const e = this._skinEntry;
     if (!e || !this.avatarYaw) return;
@@ -432,9 +470,11 @@ export class PlayerController {
       // e.baseY - 0.14 seats Bip01_Pelvis at ~0.75m (scooter seat) and Bip01_Head at ~1.48m clearly above the bag!
       e.root.position.set(e.baseX, e.baseY - 0.08, e.baseZ - 0.06);
       this.avatarYaw.updateMatrixWorld(true);
+      if (e.baseQ) e.root.quaternion.copy(e.baseQ);
       // the rider is alive: leans in, tucks down at speed, braces under the brakes, keeps the head level, puts a foot down at the lights
       const B = this.bike, s = Math.abs(B?.speed || 0), lean = -(B?._lean || 0), a = this._aim ??= new THREE.Vector3();
       const F = this._pose ??= { foot: 0, z: 0.28 }, still = s < 0.7 && !(B?.ride.pedal > 0.05) ? 1 : 0;
+      if (B?.moto) { this._rideMoto(e, b, B, F, s, lean, still); return; }
       F.foot += (still - F.foot) * (still ? 0.1 : 0.2); F.z += (0.26 + clamp(s / 19, 0, 1) * 0.2 - clamp((B?.ride.ax || 0) * 0.018, -0.09, 0.06) - F.z) * 0.12;
       const f = F.foot * F.foot * (3 - 2 * F.foot);
       this._aimBone(b.spine, b.neck, a.set(lean * 0.24, 0.96, F.z + Math.abs(B?.steer || 0) * 0.32).normalize());
@@ -506,7 +546,10 @@ export class PlayerController {
       next.reset().setEffectiveWeight(1.0).play();
       if (prev) prev.stop();
     } else {
-      next.reset().fadeIn(0.22).play();
+      // heroMotion.js: between a walk and a run the same foot goes on leading, nothing starts from its first frame
+      const gait = (n) => n === 'walk' || n === 'run';
+      if (prev && gait(name) && gait(this.curAnim) && this.motion?.sync(this.curAnim, name, prev, next.reset())) next.fadeIn(0.2).play();
+      else next.reset().fadeIn(0.22).play();
       if (prev) prev.fadeOut(0.22);
     }
     this.curAnim = name;
@@ -519,7 +562,75 @@ export class PlayerController {
   onMouseDelta(dx, dy) {
     this.camYaw -= dx * PLAYER_CFG.mouseSens * this.lookSens;
     this.camPitch = clamp(this.camPitch - dy * PLAYER_CFG.mouseSens * this.lookSens, -0.95, 0.42);
-    this._mouseMovedAt = performance.now();
+    // A hand that only rests on the mouse or a palm on the trackpad moves it by a pixel now and then: that is no wish to look round,
+    // and the camera behind the car must not let go of it for that.
+    const now = performance.now(); if (now - (this._nudgeAt || 0) > 160) this._nudge = 0;
+    this._nudge = (this._nudge || 0) + Math.abs(dx) + Math.abs(dy); this._nudgeAt = now;
+    if (this._nudge > 5 || !(this.driving || this.biking)) this._mouseMovedAt = now;
+  }
+
+  // The views from a car: behind it, further behind, over the bonnet, from the driver's eyes. On a motorcycle the first two.
+  cycleView(step = 1) {
+    const n = this.driving ? 5 : 3; this.view = ((this.view || 0) % n + step + n) % n; this._pivInit = false;
+    this._cine = null;
+    this.camera.fov = this.driving && this.view === 3 ? 70 : this.driving && this.view === 2 ? 60 : PLAYER_CFG.camFov; this.camera.updateProjectionMatrix();      // a cut, not a zoom
+    if (this.driving && this.car) { this.camYaw = this.car.yaw + Math.PI; this.camPitch = this.view === 3 ? 0.01 : this.view === 2 ? -0.09 : -0.14; }
+    return (this.driving ? ['Камера: сзади', 'Камера: издалека', 'Камера: с капота', 'Камера: из кабины', 'Камера: кино'] : ['Камера: сзади', 'Камера: издалека', 'Камера: кино'])[this.view];
+  }
+  get filming() { return this.view === (this.driving ? 4 : 2) && (this.driving || this.biking); }
+  get inCabin() { return this.driving && this.view === 3 && Boolean(this._seated); }
+
+  // The film: the drive seen from the roadside, from a wheel, from a crane. Every shot lasts a few seconds, ends sooner when a house
+  // comes between, and never follows one of its own kind.
+  _filmCamera(dt, v) {
+    const cam = this.camera, p = v.position, len = v.size?.len || 2.2, spd = Math.abs(v.speed), s = Math.sin(v.yaw), c = Math.cos(v.yaw), ty = p.y + (len > 7 ? 1.7 : 0.85);
+    const clear = (x, y, z) => { const dx = x - p.x, dy = y - ty, dz = z - p.z, l = Math.hypot(dx, dy, dz) || 1; return this.physics.cameraClearDist(p.x, ty, p.z, dx / l, dy / l, dz / l, l) >= l - 0.5; };
+    let F = this._cine; if (F) F.t += dt;
+    if (F) { F.hid = clear(cam.position.x, cam.position.y, cam.position.z) ? 0 : (F.hid || 0) + dt; if (F.t > F.T || F.hid > 0.25 || (F.kind === 0 && F.t > 1 && Math.hypot(p.x - F.x, p.z - F.z) > 75)) F = null; }
+    if (!F) {
+      const was = this._cine?.kind ?? -1, kinds = (spd > 4 ? [0, 1, 2, 3] : [2, 3]).filter((k) => k !== was).sort(() => Math.random() - 0.5);
+      for (const kind of kinds) for (let n = 0; n < 5 && !F; n++) {
+        const side = Math.random() < 0.5 ? 1 : -1, q = { kind, side, t: 0, T: [6, 5, 7, 6][kind] };
+        if (kind === 0) { const f = 16 + spd * (1.1 + Math.random() * 0.7), w = side * (4.5 + Math.random() * 5); q.x = p.x + s * f + c * w; q.z = p.z + c * f - s * w; q.y = this.physics.groundHeight(q.x, q.z, p.y + 1) + 0.5 + Math.random() * Math.random() * 4; if (!clear(q.x, q.y, q.z)) continue; }
+        if (kind === 2) q.a = Math.random() * 6.28;
+        F = q;
+      }
+      F ??= { kind: 3, side: 1, t: 0, T: 3 }; this._cine = F;
+    }
+    const e = (this._filmAt ??= new THREE.Vector3()), to = (this._filmTo ??= new THREE.Vector3()); let fov = 40;
+    const at = (x, y, z) => e.set(p.x + c * x + s * z, p.y + y, p.z - s * x + c * z);
+    to.set(p.x + s * len * 0.1, ty, p.z + c * len * 0.1);
+    if (F.kind === 0) { e.set(F.x, F.y, F.z); fov = clamp(2 * Math.atan((len * 1.15) / Math.max(4, e.distanceTo(p))) * 57.3, 14, 58); }      // stands by the road and zooms
+    else if (F.kind === 1) { at(F.side * ((v.size?.wid || 0.9) / 2 + 0.55), 0.42, -len * 0.5 - 0.7); to.set(p.x + s * 14, p.y + 0.8, p.z + c * 14); fov = 62; }                  // low by the rear wheel
+    else if (F.kind === 2) { const a = F.a + F.side * F.t * 0.22, r = len * 1.5 + 2.2; e.set(p.x + Math.sin(a) * r, p.y + 1.1 + F.t * 0.12, p.z + Math.cos(a) * r); fov = 42; }      // goes round it
+    else { at(F.side * (3 + F.t * 0.5), 5.5 + len * 0.5 + F.t * 0.35, -len * 1.4 - 4); to.x += s * 5; to.z += c * 5; fov = 46; }                                                    // from a crane
+    const g = this.physics.groundHeight(e.x, e.z, e.y) + 0.3; if (e.y < g) e.y = g;
+    cam.position.copy(e); cam.up.set(0, 1, 0); cam.lookAt(to.x, to.y + height(to.x, to.z) - height(e.x, e.z), to.z);
+    if (Math.abs(cam.fov - fov) > 0.02) { cam.fov = F.t < 0.05 ? fov : lerp(cam.fov, fov, 1 - Math.exp(-5 * dt)); cam.updateProjectionMatrix(); }
+    this._pivInit = false;
+  }
+
+  // The view from the car itself. The camera is screwed to the body: the body stands still in the picture and the street leans and
+  // dives. The mouse or the right stick turns the head, left alone it looks ahead again, a little into the bend.
+  _seatCamera(dt, c, turned, now) {
+    const I = c.hero?.info || {}, cabin = this.view === 3 && I.seat, len = I.length || 4.6, hgt = I.height || 1.45, cam = this.camera, node = c.bodyTilt || c.root;
+    const at = (this._seatAt ??= new THREE.Vector3()), to = (this._seatTo ??= new THREE.Vector3());
+    if (cabin) eyeOf(c, at);
+    else if (I.bus) at.set(0, hgt * 0.62, len / 2 + 0.15);      // a bus has no bonnet: from its flat face
+    else at.set(0, hgt * 0.80 + 0.05, I.seat ? I.seat[2] + 1.18 : len * 0.215);      // over the bonnet, just ahead of the windscreen
+    const idle = now - this._mouseMovedAt > 1200; this.camYaw += turned;
+    let rel = Math.atan2(Math.sin(this.camYaw - c.yaw - Math.PI), Math.cos(this.camYaw - c.yaw - Math.PI));
+    if (idle) { const k = 1 - Math.exp(-7 * dt); rel += ((c.drive?.hands || 0) * (cabin ? 0.16 : 0.08) - rel) * k; this.camPitch += ((cabin ? 0.01 + (c.cabTilt || 0) : -0.09) - this.camPitch) * k; }
+    rel = clamp(rel, -2.5, 2.5); this.camYaw = c.yaw + Math.PI + rel;
+    const el = clamp(this.camPitch, -0.7, 0.42), ce = Math.cos(el);
+    to.set(at.x + Math.sin(rel) * ce * 20, at.y + Math.sin(el) * 20, at.z + Math.cos(rel) * ce * 20);
+    node.updateWorldMatrix(true, false);
+    at.applyMatrix4(node.matrixWorld); to.applyMatrix4(node.matrixWorld);
+    if (this._shake > 0.004) { at.x += (Math.random() - 0.5) * this._shake * 0.4; at.y += (Math.random() - 0.5) * this._shake * 0.4; this._shake *= Math.exp(-8.5 * dt); } else this._shake = 0;
+    cam.up.set(0, 1, 0).transformDirection(node.matrixWorld); cam.position.copy(at); cam.lookAt(to);
+    const spd = Math.abs(c.speed), fov = (cabin ? 70 : 60) + clamp(spd * 0.3, 0, PLAYER_CFG.camFovBoost * 0.8), next = lerp(cam.fov, fov, 1 - Math.exp(-3.6 * dt));
+    if (Math.abs(next - cam.fov) > 0.02 || cam.near !== SEAT_NEAR) { cam.fov = next; cam.near = SEAT_NEAR; cam.updateProjectionMatrix(); }
+    this._pivInit = false; this._seated = true;
   }
 
   enterCar() {
@@ -531,7 +642,7 @@ export class PlayerController {
     this.camYaw = this.car.yaw + Math.PI;
     this.camPitch = -0.14;
     this._zoomOffset = 0;
-    this._pivInit = false;
+    this._pivInit = false; this._cine = null;
     this.listeners.enter.forEach((fn) => fn());
   }
 
@@ -539,15 +650,14 @@ export class PlayerController {
     if (!this.car || !this.driving) return;
     this.driving = false;
     this.car.setActive(false);
-    const sx = -Math.cos(this.car.yaw);
-    const sz = Math.sin(this.car.yaw);
-    const ex = this.car.position.x + sx * 1.85;
-    const ez = this.car.position.z + sz * 1.85;
+    // out of the driver's door, on the left; by the other one when a wall or another car stands there
+    const c = Math.cos(this.car.yaw), s = Math.sin(this.car.yaw), P = this.car.position, w = (this.car.size?.wid || 1.84) / 2 + 0.55; let ex, ez;
+    for (const k of [1, -1, 1.5]) { ex = P.x + c * w * k + s * 0.25; ez = P.z - s * w * k + c * 0.25; if (!this.physics.resolveCircle(ex, ez, 0.3, P.y).hit) break; }
     const gy = this.physics.surface(ex, ez, this.root.position.y);
     this.root.position.set(ex, gy + 0.05, ez);
     if (this.avatarYaw) {
       this.avatarYaw.position.set(0, 0, 0);
-      this.avatarYaw.rotation.set(0, this.yaw, 0);
+      this.avatarYaw.rotation.set(0, this.yaw, 0); this.avatarYaw.scale.setScalar(1);
     }
     this.vx = this.vy = this.vz = 0;
     this.root.visible = true;
@@ -582,7 +692,7 @@ export class PlayerController {
     this.root.position.set(ex, gy + 0.04, ez);
     if (this.avatarYaw) {
       this.avatarYaw.position.set(0, 0, 0);
-      this.avatarYaw.rotation.set(0, this.bike.yaw, 0);
+      this.avatarYaw.rotation.set(0, this.bike.yaw, 0); this.avatarYaw.scale.setScalar(1);
     }
     if (this._skinEntry) this._skinEntry.root.position.set(this._skinEntry.baseX, this._skinEntry.baseY, this._skinEntry.baseZ);
     this.vx = this.vy = this.vz = 0;
@@ -650,7 +760,9 @@ export class PlayerController {
     }
     if (this._skinEntry && this._skinEntry.root.position.z !== this._skinEntry.baseZ) {
       this._skinEntry.root.position.set(this._skinEntry.baseX, this._skinEntry.baseY, this._skinEntry.baseZ);
+      if (this._skinEntry.baseQ) this._skinEntry.root.quaternion.copy(this._skinEntry.baseQ);
     }
+    if (this.bag && this.bag.rotation.x) { this.bag.rotation.set(0, 0, 0); this.bag.position.set(0, 1.24, -0.22); }
     if (this.bag) this.bag.visible = true;
     if (this.footAO) this.footAO.visible = true;
 
@@ -668,17 +780,24 @@ export class PlayerController {
     const wx = dl > 0.01 ? (dx / Math.max(dl, 1e-4)) * targetSpd * Math.min(1, dl) : 0;
     const wz = dl > 0.01 ? (dz / Math.max(dl, 1e-4)) * targetSpd * Math.min(1, dl) : 0;
 
-    // Move toward target velocity
-    const step = PLAYER_CFG.accel * dt;
-    const dvx = wx - this.vx, dvz = wz - this.vz;
+    // Move toward target velocity; led (theft.js): to the door of a car, whatever the keys say
+    const L = this.led, lx = L ? L.x - this.root.position.x : 0, lz = L ? L.z - this.root.position.z : 0, ld = Math.hypot(lx, lz) || 1, lv = L ? Math.min(5, ld * 7) / ld : 0;
+    const step = PLAYER_CFG.accel * dt * (L ? 3 : 1);
+    const dvx = (L ? lx * lv : wx) - this.vx, dvz = (L ? lz * lv : wz) - this.vz;
     const dvl = Math.hypot(dvx, dvz);
-    if (dvl <= step) { this.vx = wx; this.vz = wz; }
+    if (dvl <= step) { this.vx += dvx; this.vz += dvz; }
     else { this.vx += (dvx / dvl) * step; this.vz += (dvz / dvl) * step; }
 
     let nx = this.root.position.x + this.vx * dt;
     let nz = this.root.position.z + this.vz * dt;
     const col = this.physics.resolveCircle(nx, nz, PLAYER_CFG.radius, this.root.position.y);
     nx = col.x; nz = col.z;
+    // nothing with wheels is walked through (main.js): the traffic, patrol cars, his own car and moped at the kerb
+    const car = this.solid?.(nx, nz, PLAYER_CFG.radius, this.root.position.y);
+    if (car?.hit) {
+      const w = this.physics.resolveCircle(car.x, car.z, PLAYER_CFG.radius, this.root.position.y); nx = w.x; nz = w.z;
+      const vn = this.vx * car.nx + this.vz * car.nz; if (vn < 0) { this.vx -= vn * car.nx; this.vz -= vn * car.nz; }
+    }
 
     const targetGround = this.physics.surface(nx, nz, this.root.position.y);
     if (this.onFloor) {
@@ -706,7 +825,8 @@ export class PlayerController {
 
     const spd = Math.hypot(this.vx, this.vz);
     if (this.avatarYaw) {
-      if (spd > 0.2) {
+      if (L && ld < 0.35) { this.yaw = lerpAngle(this.yaw, L.yaw, 1 - Math.exp(-14 * dt)); this.avatarYaw.rotation.y = this.yaw; this._play('idle'); }
+      else if (spd > 0.2) {
         const face = Math.atan2(this.vx, this.vz);
         this.yaw = lerpAngle(this.yaw, face, 1 - Math.exp(-12 * dt));
         this.avatarYaw.rotation.y = this.yaw;
@@ -723,35 +843,51 @@ export class PlayerController {
         this._play('idle');
       }
     }
+    if (this.face != null && this.avatarYaw) { this.yaw = lerpAngle(this.yaw, this.face, 1 - Math.exp(-26 * dt)); this.avatarYaw.rotation.y = this.yaw; }   // fists.js: looks at whom he hits
     if (this.mixer) this.mixer.update(dt);
+    this.motion?.update(dt);          // heroMotion.js: lean, bank, landing
+    this.over?.();
     this._updateCamera(dt);
   }
 
-  _updateCamera(dt) {
-    if (this.shotLock) return;
+  // late: the call of the frame (main.js), after what is drawn has been put between the last two steps of the physics
+  _updateCamera(dt, late = false) {
+    if (this.shotLock || (this.camLate && !late)) return;
     const now = performance.now();
+    if (this._seated) { this._seated = false; this.camera.up.set(0, 1, 0); this.camera.near = this._near; this.camera.updateProjectionMatrix(); }
     const sinY = Math.sin(this.camYaw), cosY = Math.cos(this.camYaw);
     let tgtX, tgtY, tgtZ, pitch, targetDist, targetFov, dampRate;
 
     if (this.driving && this.car) {
-      const spd = Math.abs(this.car.speed);
+      const spd = Math.abs(this.car.speed), c = this.car;
+      // how far the car has turned since the last frame (nothing after a pause or when it was set down elsewhere)
+      const turned = now - (this._carSeenAt || 0) < 250 ? clamp(Math.atan2(Math.sin(c.yaw - this._carYawWas), Math.cos(c.yaw - this._carYawWas)), -0.12, 0.12) : 0;
+      this._carYawWas = c.yaw; this._carSeenAt = now;
+      if (this.filming && !this.lookBack) { this.camYaw = c.yaw + Math.PI; this._filmCamera(dt, c); return; }
+      if (this.view > 1 && this.view < 4 && !this.lookBack && !c.tumble?.on && !c.dead) { this._seatCamera(dt, c, turned, now); return; }
+      const far = this.view === 1 ? 1 : 0;
       if (now - this._mouseMovedAt > 1200 && spd > 1.2) {
         // half way between where the car points and where it goes: a slide is seen from the side
-        const c = this.car, vf = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw), vl = c.vx * Math.cos(c.yaw) - c.vz * Math.sin(c.yaw);
+        const vf = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw), vl = c.vx * Math.cos(c.yaw) - c.vz * Math.sin(c.yaw);
         const off = vf > 4 ? clamp(Math.atan2(vl, vf), -0.9, 0.9) * 0.6 : 0;
-        this.camYaw = lerpAngle(this.camYaw, c.yaw + off + Math.PI, 1 - Math.exp(-(3.0 + Math.min(1.4, spd * 0.05)) * dt));
-      }
+        // Half of every turn the camera makes with the car at once, the other half it comes round a little later: the turn is seen and
+        // the car shows its side in a bend, but the road ahead stays in the picture and the view is still again soon after the bend.
+        this.camYaw += turned * 0.5;
+        this.camYaw = lerpAngle(this.camYaw, c.yaw + off + Math.PI, 1 - Math.exp(-(3.0 + Math.min(1.0, spd * 0.03)) * dt));
+      } else if (spd > 1.2) this.camYaw += turned;      // looking round with the mouse: the view turns with the car and does not stay behind in the street
       // GTA V style low heroic chase framing: Camry anchors lower third, horizon at upper 35-40%
       const ahead = clamp(spd * 0.14, 0.0, 2.2);
       tgtX = this.car.position.x + Math.sin(this.car.yaw) * ahead;
-      tgtY = this.car.position.y + 1.56;
+      const big = Math.max(0, (this.car.size?.len || 4.6) - 5.6);      // a bus: the camera stands further back and higher, or it would sit among the seats
+      tgtY = this.car.position.y + 1.56 + big * 0.28 + far * 0.55;
       tgtZ = this.car.position.z + Math.cos(this.car.yaw) * ahead;
-      pitch = clamp(this.camPitch, -0.38, 0.12) - 0.02;
-      targetDist = clamp(PLAYER_CFG.camSpringCar + this._zoomOffset, 4.8, 10.5);
+      pitch = clamp(this.camPitch, -0.38, 0.12) - 0.02 - far * 0.07;
+      targetDist = clamp(PLAYER_CFG.camSpringCar + this._zoomOffset, 4.8, 10.5) + big * 1.15 + far * 3.4;
       targetFov = PLAYER_CFG.camFov + clamp(spd * 0.42, 0, PLAYER_CFG.camFovBoost);
       dampRate = 9.5;
     } else if (this.biking && this.bike) {
       const spd = Math.abs(this.bike.speed);
+      if (this.filming && !this.lookBack && !this.fallen) { this.camYaw = this.bike.yaw + Math.PI; this._filmCamera(dt, this.bike); return; }
       if (!this.fallen && now - this._mouseMovedAt > 1000 && spd > 0.8) {
         this.camYaw = lerpAngle(this.camYaw, this.bike.yaw - this.bike.ride.slide * 0.6 + Math.PI, 1 - Math.exp(-3.8 * dt));
       }
@@ -760,7 +896,7 @@ export class PlayerController {
       tgtY = this.bike.position.y + 1.48;
       tgtZ = this.bike.position.z + Math.cos(this.bike.yaw) * ahead;
       pitch = clamp(this.camPitch, -0.42, 0.16) - 0.02;
-      targetDist = clamp(PLAYER_CFG.camSpringBike + this._zoomOffset, 3.2, 6.8);
+      targetDist = clamp(PLAYER_CFG.camSpringBike + this._zoomOffset, 3.2, 6.8) + (this.view === 1 ? 2.6 : 0);
       if (this.fallen && this.fallAt) { tgtX = this.fallAt.x; tgtY = this.fallAt.y + 0.75; tgtZ = this.fallAt.z; pitch = clamp(this.camPitch, -0.5, 0.1) - 0.1; targetDist = 5; }
       targetFov = PLAYER_CFG.camFov + clamp(spd * 0.65, 0, 10.0);
       dampRate = 10.5;
@@ -777,21 +913,29 @@ export class PlayerController {
       dampRate = 12.0;
     }
 
-    if (!this._pivInit) {
+    if (this._cine) { this._cine = null; this.camera.fov = PLAYER_CFG.camFov; this.camera.updateProjectionMatrix(); }      // out of the film
+    const T = this._pivTgt ??= new THREE.Vector3();
+    if (!this._pivInit || !(dt > 0)) {
       this._pivPos.set(tgtX, tgtY, tgtZ);
       this._springCur = targetDist;
       this._pivInit = true;
     } else {
-      const pk = 1 - Math.exp(-dampRate * dt);
-      this._pivPos.x = lerp(this._pivPos.x, tgtX, pk);
-      this._pivPos.y = lerp(this._pivPos.y, tgtY, pk);
-      this._pivPos.z = lerp(this._pivPos.z, tgtZ, pk);
+      // The pivot trails what it follows by speed / dampRate metres, whatever the length of the frame: a plain step towards
+      // the target trailed by half a frame more or less, and at 120 km/h uneven frames shook the car against the picture.
+      const g = Math.exp(-dampRate * dt), P = this._pivPos, most = this.driving ? 1.6 : 1.2;
+      for (const k of ['x', 'y', 'z']) {
+        const to = k === 'x' ? tgtX : k === 'y' ? tgtY : tgtZ, lag = -clamp((to - T[k]) / dt, -200, 200) / dampRate;
+        P[k] = to + clamp(lag + (P[k] - T[k] - lag) * g, -most, most);
+      }
     }
+    T.set(tgtX, tgtY, tgtZ);
 
+    // the key held: what is behind
+    const back = this.lookBack && (this.driving || this.biking), look = back ? (this.driving ? this.car : this.bike).yaw : this.camYaw;
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const dirX = Math.sin(this.camYaw) * cp;
+    const dirX = Math.sin(look) * cp;
     const dirY = -sp;
-    const dirZ = Math.cos(this.camYaw) * cp;
+    const dirZ = Math.cos(look) * cp;
     const clear = this.physics.cameraClearDist(this._pivPos.x, this._pivPos.y, this._pivPos.z, dirX, dirY, dirZ, targetDist);
     // Pull in fast on collision, relax smoothly back out
     const sk = clear < this._springCur ? 18 : 6;

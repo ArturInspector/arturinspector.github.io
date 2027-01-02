@@ -57,7 +57,7 @@ void main() {
   // --- banks the shovels and the plough left along the edge
   float gap = smoothstep(0.5, 1.4, car) * (1.0 - smoothstep(0.10, 0.45, T3.r)) * smoothstep(0.6, 1.6, wall);
   float amp = smoothstep(0.36, 0.66, vnoise(p * 0.21 + 60.0)) * (0.55 + 0.9 * vnoise(p * 0.9 + 7.0));
-  float bank = exp(-pow((dr + 0.55) / 0.62, 2.0)) * amp * gap;
+  float bank = exp(-((dr + 0.55) / 0.62) * ((dr + 0.55) / 0.62)) * amp * gap;   // not pow(x, 2.0): see the asphalt in shaders.js
   float hb = bank * (0.50 + 0.34 * (n2 - 0.4) + lump(p * 2.6 + wob * 2.0) * 0.20 + lump(p * 6.5) * 0.08);
   float h = mix(hs, hr, road) + hb;
   float wet = road * smoothstep(0.085, 0.0, h + 0.012 - hb) * smoothstep(0.35, 0.65, vnoise(p * 0.35 + 20.0) * 0.6 + pot * 5.0 + rut * 0.18);

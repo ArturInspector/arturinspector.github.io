@@ -173,6 +173,7 @@ export class Ahead {
     let left = []; this.scene.traverse((o) => { if (drawn(o) && o.material && !this.built.has(o)) left.push(o); });
     const ready = new WeakSet(), mats = (o) => [o.material].flat(), sent = (t) => this.renderer.properties.get(t).__version === t.version;
     this.scene.traverse((o) => { if (this.built.has(o)) for (const m of mats(o)) ready.add(m); });
+    const asked = new WeakSet(), known = new WeakSet(); this.scene.traverse((o) => { if (this.built.has(o)) for (const m of mats(o)) known.add(m); });
     while (left.length) {
       while (this.busy) await breath(100);
       const list = left.map((o) => { const d = this.far(o), miss = this.hidden.has(o); return [d + (miss ? -Math.min(150, this.size(o) * 4) : 1e5), o, d < (miss ? AHEAD : NEAR)]; }).filter((a) => !this.playing || a[2]).sort((a, b) => a[0] - b[0]);      // walls before people and benches
@@ -180,7 +181,13 @@ export class Ahead {
       if (free.length) { for (const o of free) { this.built.add(o); this.show(o); } const gone = new Set(free); left = left.filter((o) => !gone.has(o)); await breath(this.playing ? 120 : 0); continue; }
       if (this.playing) await breath(300);
       const t = performance.now(), near = list.slice(0, this.playing ? 6 : 60).map((a) => a[1]);
-      if (!near.length) { await breath(700); continue; }
+      if (!near.length) {
+        // all that is near is ready: the far quarters get their shaders meanwhile, two of an unknown kind at a time, or the picture stood still at
+        // the border of each. They stay in the queue: their own pictures are sent on the way there, video memory is dear.
+        const far = this.playing ? left.filter((o) => !asked.has(o) && !mats(o).every((m) => known.has(m))).slice(0, 2) : [];
+        if (far.length) { await this.build(far, { room: Math.min(2, this.room >> 2) || 1 }); for (const o of far) { asked.add(o); for (const m of mats(o)) known.add(m); } }
+        await breath(far.length ? 200 + Math.min(2000, (performance.now() - t) * 1.5) : 700); continue;
+      }
       const n = await this.build(near, { room: this.playing ? 1 : this.room }); let sends = 0;
       if (this.pictures) for (const x of this.textures(near)) { if (sent(x)) continue; sends++; await uploadPictures(this.renderer, [x]); if (this.playing) await breath(60); }
       for (const o of near) { this.show(o); for (const m of mats(o)) ready.add(m); }

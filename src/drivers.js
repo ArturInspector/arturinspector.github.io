@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, lerp } from './config.js';
+import { shunt, weigh } from './impact.js';
 
 // How a driver of life.js minds everybody who is not traffic: the player (car, moped, on foot) and people on a crossing.
 // Follows a moving one, stops for a standing one, loses patience, honks, goes round; reacts to being hit. Mixed into StreetLife.
@@ -16,6 +17,8 @@ export const Drivers = {
     was.vx = d < 5 ? lerp(was.vx, (fp.x - was.x) * k, 0.2) : 0; was.vz = d < 5 ? lerp(was.vz, (fp.z - was.z) * k, 0.2) : 0;
     was.x = fp.x; was.z = fp.z;
     if (Math.hypot(fp.x - pc.x, fp.z - pc.z) > 1) out.push({ id: 'me', x: fp.x, y: fp.y, z: fp.z, vx: was.vx, vz: was.vz, len: 0.9, wid: 0.9, yaw: 0, foot: true });
+    // parked cars that were knocked onto the road
+    for (const o of this.loose?.moved || []) if ((o.x - fp.x) ** 2 + (o.z - fp.z) ** 2 < 14400) out.push({ id: o, x: o.x, y: 0, z: o.z, vx: o.vx, vz: o.vz, len: o.hl * 2, wid: o.hw * 2, yaw: o.yaw });
     for (const p of this.crowd?.peds || []) {
       if (!p.e?.road || p.mode !== 'walk' || (p.x - fp.x) ** 2 + (p.z - fp.z) ** 2 > PEOPLE_R * PEOPLE_R) continue;
       const go = p.pauseT > 0 ? 0 : p.speed * (p.fwd ? 1 : -1);
@@ -181,32 +184,76 @@ export const Drivers = {
     return true;
   },
 
-  // Knocked by the player: the car is shoved aside, its driver stands with the hazards on, honks, then drives back onto the lane
-  _shove(c, nx, nz, dv, ax, az) {
-    const m = c.bus ? 0.12 : 0.55, k = c.kick ??= { x: 0, z: 0, a: 0, vx: 0, vz: 0, va: 0 };
-    const x = ax - c.node.position.x, z = az - c.node.position.z;
-    k.vx = clamp(k.vx + nx * dv * m, -9, 9); k.vz = clamp(k.vz + nz * dv * m, -9, 9);
-    k.va = clamp(k.va + ((z * nx - x * nz) * dv * m) / (0.11 * c.len * c.len + 0.5), -2.5, 2.5);
-    if (dv > 2.5 && this._now > (c.hurtAt || 0)) {
+  // The cars of the traffic as bodies for impact.js: near (x, z) on the same level
+  bodies(x, z, R, y, out = []) {
+    for (const c of this.cars) {
+      if (c.lane < 0 || !c.node.visible || Math.abs(c.y - y) > 3.3) continue;
+      const p = c.node.position, r = R + c.len / 2; if ((p.x - x) ** 2 + (p.z - z) ** 2 < r * r) out.push(this._body(c));
+    }
+    return out;
+  },
+
+  _body(c) {
+    const p = c.node.position, s = Math.sin(c.yaw), z = Math.cos(c.yaw), k = c.kick; let b = c.body;
+    if (!b) {
+      const m = weigh(c.fleet?.info?.kg, c.len, c.width, c.fleet?.info?.height, c.bus);
+      b = c.body = { c, m, i: (m * (c.len ** 2 + c.width ** 2)) / 12, hw: c.width / 2 - 0.04, hl: c.len / 2 - 0.02 };
+      b.shift = (dx, dz) => { const q = this._kick(c); q.x += dx; q.z += dz; c.node.position.x += dx; c.node.position.z += dz; b.x += dx; b.z += dz; };
+      b.struck = (jx, jz, x0, z0, v, quiet) => this._struck(c, b, jx, jz, x0, z0, v, quiet);
+    }
+    b.x = p.x; b.z = p.z; b.yaw = c.yaw; b.vx = s * c.v + (k?.vx || 0); b.vz = z * c.v + (k?.vz || 0); b.va = k?.va || 0;
+    return b;
+  },
+
+  _kick(c) { return (c.kick ??= { x: 0, z: 0, a: 0, vx: 0, vz: 0, va: 0 }); },
+
+  // An impulse (N·s) at a point: a light touch only changes the speed, a blow tears the car off its lane and it slides where it was thrown.
+  // Then the driver stands with the hazards on, honks, and drives back onto the lane.
+  _struck(c, b, jx, jz, x, z, v, quiet) {
+    const dx = jx / b.m, dz = jz / b.m, dv = Math.hypot(dx, dz), s = Math.sin(c.yaw), n = Math.cos(c.yaw), along = dx * s + dz * n;
+    if (dv < 0.8 && !c.kick) c.v = Math.max(0, c.v + along);
+    else {
+      const k = this._kick(c), f = dv > 1.6 || k.off ? 1 : 0;              // the wheels have lost the road: all of its speed is a slide now
+      if (f) { k.vx += s * c.v; k.vz += n * c.v; c.v = 0; k.off = true; }
+      k.vx += dx; k.vz += dz; k.va = clamp(k.va + ((z - b.z) * jx - (x - b.x) * jz) / b.i, -5, 5);
+      const q = Math.hypot(k.vx, k.vz); if (q > 24) { k.vx *= 24 / q; k.vz *= 24 / q; }
+      b.vx = s * c.v + k.vx; b.vz = n * c.v + k.vz; b.va = k.va;
+    }
+    if (c.sus) { c.sus.vp -= along * 0.10; c.sus.vr += (dx * n - dz * s) * 0.13; }     // rocks on its springs
+    if (!(c.touchT > this._now)) c.wait = Math.max(c.wait, 0.8);          // one pause per touch, or it would stand there for ever
+    c.touchT = this._now + 6;
+    if (v > 11 && (x - b.x) * s + (z - b.z) * n > c.len * 0.2) c.steam = this._now + 16 + 12 * this.rng.next();      // a real blow: the radiator is gone, it stands there steaming (main.js)
+    if (v > 2.2 && this._now > (c.hurtAt || 0)) {
       c.hurtAt = this._now + 6;
       c.hazard = this._now + 6 + 4 * this.rng.next();
       c.wait = Math.max(c.wait, 3 + 3 * this.rng.next());
-      this.onHorn?.(c, true);
+      if (!quiet || this.rng.next() < 0.4) this.onHorn?.(c, true);
     }
   },
 
   _kickStep(c, dt) {
     const k = c.kick;
     if (!k) return;
-    const v = Math.hypot(k.vx, k.vz), f = Math.max(0, 1 - (6.5 * dt) / Math.max(v, 1e-3)), g = Math.max(0, 1 - (4 * dt) / Math.max(Math.abs(k.va), 1e-3));
+    const v = Math.hypot(k.vx, k.vz), ice = 1 - 0.6 * (this.shared?.uSnow?.value || 0) * (1 - 0.3 * (this.shared?.uWetness?.value || 0));
+    if (v > 0.8) {      // on its way it meets others
+      const b = this._body(c), O = this._others ??= []; O.length = 0;
+      shunt(b, this.physics, c.y, this.bodies(b.x, b.z, 3, c.y, O), c.y > -1 ? this.loose : null, this.onKnock);
+    }
+    const w = Math.hypot(k.vx, k.vz), f = Math.max(0, 1 - ((c.bus ? 5.5 : 6.6) * ice * dt) / Math.max(w, 1e-3)), g = Math.max(0, 1 - (4.2 * ice * dt) / Math.max(Math.abs(k.va), 1e-3));
     k.x += k.vx * dt; k.z += k.vz * dt; k.a += k.va * dt; k.vx *= f; k.vz *= f; k.va *= g;
+    // what it slid along the lane is simply way made
+    if (!c.bez && c.tail && Math.abs(k.a) < 2) {
+      const s = Math.sin(c.tail.yaw), n = Math.cos(c.tail.yaw), a = k.x * s + k.z * n, to = clamp(c.s + a, 0.5, Math.max(0.5, this.laneLen[c.lane].at(-1) - 0.4)), d = to - c.s;
+      c.s = to; k.x -= s * d; k.z -= n * d;
+    }
     const d = Math.hypot(k.x, k.z);
-    if (d > 3) { k.x *= 3 / d; k.z *= 3 / d; }
-    k.a = clamp(wrap(k.a), -1.2, 1.2);
+    if (d > 8) { k.x *= 8 / d; k.z *= 8 / d; }
+    k.a = clamp(wrap(k.a), -2.6, 2.6);
+    if (w < 0.3) k.off = false;
     // the way back to the lane is driven, not slid
     const b = Math.exp(-c.v * dt * 0.22);
     k.x *= b; k.z *= b; k.a *= Math.exp(-c.v * dt * 0.35);
-    if (v < 0.05 && d < 0.02 && Math.abs(k.a) < 0.01) c.kick = null;
+    if (w < 0.05 && d < 0.02 && Math.abs(k.a) < 0.01) c.kick = null;
   },
 
   // Position from the lane; the rear axle is dragged behind it like a real one, so the tail follows and never slides
