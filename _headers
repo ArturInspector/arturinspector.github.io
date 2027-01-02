@@ -1,0 +1,26 @@
+/
+  Cache-Control: public, max-age=600
+/index.html
+  Cache-Control: public, max-age=600
+/styles.css
+  Cache-Control: public, max-age=600
+/src/*
+  Cache-Control: public, max-age=600
+/assets/*
+  Cache-Control: public, max-age=600
+/web-assets/*
+  Cache-Control: public, max-age=600
+/story/*
+  Cache-Control: public, max-age=600
+/api/*
+  Cache-Control: public, max-age=600
+/three/*
+  Cache-Control: public, max-age=86400
+/vendor/*
+  Cache-Control: public, max-age=86400
+/radio/*
+  Cache-Control: public, max-age=86400
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex
+https://:version.:project.pages.dev/*
+  X-Robots-Tag: noindex
